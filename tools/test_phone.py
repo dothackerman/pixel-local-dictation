@@ -31,11 +31,18 @@ LAB, OWNER = 'layout=test;' + BUILD, 'layout=owner;' + BUILD
 OTHER_LAB = 'layout=test;commit=' + '3' * 40 + ';hash=' + '4' * 64
 # The lab folder; plus what Android and androidx write on their own.
 LAB_RUN_CLASS = NS + '.labrun.PipelineTest'
+LAB_RUN_METHOD = 'savedTakesThroughTheServicePipeline'
 NOT_FINGERPRINTED = ('files/lab', 'cache', 'code_cache', 'files/profileInstalled')
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def junit_method(test_class, method, *receipts):
+    fields = f'INSTRUMENTATION_STATUS: class={test_class}\nINSTRUMENTATION_STATUS: test={method}\n'
+    evidence = ''.join(f'INSTRUMENTATION_STATUS: stream={line}\n\nINSTRUMENTATION_STATUS_CODE: 0\n' for line in receipts)
+    return fields + 'INSTRUMENTATION_STATUS_CODE: 1\n' + evidence + fields + 'INSTRUMENTATION_STATUS_CODE: 0\n'
 
 
 def tar_bytes(files):
@@ -80,7 +87,8 @@ class FakeDevice:
         self.release_ime = {'enabled': True, 'selected': False, 'bound': False, 'input_shown': False}
         self.calls = []
         self.during_run = lambda: None
-        self.report = 'INSTRUMENTATION_STATUS: stream=LAB RUN completed: fake\n'  # what a Lab run's harness reports
+        self.report = None
+        self.summary = 'OK (1 test)\nINSTRUMENTATION_CODE: -1\n'
         self.place(self.build(APP, LAB, True, b'lab app'))
         self.place(self.build(TEST, LAB, True, b'lab tests'))
 
@@ -218,12 +226,13 @@ class FakeDevice:
         else:
             self.data = data
 
-    def instrument(self, classes, extras, timeout):
+    def instrument(self, classes, extras, timeout, stdout):
         self.calls.append(('instrument', classes, tuple(extras)))
         self.attempt('instrument')
         self.data['files/lab/result.json'] = b'{"ok":true}'
         self.during_run()
-        return self.report + 'INSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n'
+        default = junit_method(LAB_RUN_CLASS, LAB_RUN_METHOD, f'LAB RUN completed: PipelineTest.{LAB_RUN_METHOD}')
+        stdout.write((default if self.report is None else self.report) + self.summary)
 
 
 class PhoneCase(unittest.TestCase):
@@ -532,6 +541,10 @@ class LabBuildGuardTests(PhoneCase):
         self.assertEqual(self.call('run', NS + '.NormalBaselineTest')['outcome'], 'passed')
         self.assertEqual(self.did('fingerprint', 'copy'), [])
 
+    def test_run_keeps_junit_summary_semantics(self):
+        self.device.summary = 'OK (0 tests)\nINSTRUMENTATION_CODE: -1\nextra footer\n'
+        self.assertEqual(self.call('run', NS + '.NormalBaselineTest')['outcome'], 'passed')
+
 
 class MeasureTests(PhoneCase):
     """`measure` runs Lab run classes only, on what `push` put in the lab folder; it reports completed
@@ -556,18 +569,52 @@ class MeasureTests(PhoneCase):
         self.refused('inputs= is gone', 'measure', LAB_RUN_CLASS, 'inputs=files/benchmark')
         self.assertEqual(self.did('instrument'), [])
 
-    def test_the_outcome_is_completed_only_when_every_lab_run_said_so(self):
-        done, short = 'INSTRUMENTATION_STATUS: stream=LAB RUN completed: a\n', 'INSTRUMENTATION_STATUS: stream=LAB RUN incomplete: b\n'
-        for report, expected in ((done, 'completed'), (done + done, 'completed'), (done + short, 'incomplete'),
-                                 (short, 'incomplete'), ('', 'incomplete')):
-            with self.subTest(report):
+    def test_runner_selection_arguments_are_refused_for_both_verbs(self):
+        for verb, test_class in (('measure', LAB_RUN_CLASS), ('run', NS + '.NormalBaselineTest')):
+            for key in ('class', 'testFile', 'package', 'notClass', 'numShards', 'tests_regex', 'runnerBuilder'):
+                with self.subTest(verb=verb, key=key):
+                    self.refused('runner argument is reserved', verb, test_class, key + '=other')
+        self.assertEqual(self.did('instrument'), [])
+
+    def test_every_executed_method_requires_its_own_completion_receipt(self):
+        self.device.summary = 'OK (2 tests)\nINSTRUMENTATION_CODE: -1\n'
+        first = junit_method(LAB_RUN_CLASS, 'first', 'LAB RUN completed: PipelineTest.first')
+        done = 'LAB RUN completed: PipelineTest.second'
+        for receipts, expected in (((done,), 'completed'),
+                                   ((done, done), 'incomplete'),
+                                   (('LAB RUN completed: PipelineTest.first',), 'incomplete'),
+                                   (('LAB RUN incomplete: PipelineTest.second: Warning: LAB RUN completed',), 'incomplete'),
+                                   (('ordinary output reports ' + done,), 'incomplete'),
+                                   ((), 'incomplete')):
+            report = first + junit_method(LAB_RUN_CLASS, 'second', *receipts)
+            with self.subTest(receipts=receipts):
                 self.device.report = report
                 result = self.call('measure', LAB_RUN_CLASS)
                 self.assertEqual(result['outcome'], expected)
-                self.assertNotIn(result['outcome'], ('passed', 'failed'))
-        self.device.report = done
-        self.device.instrument = lambda *a: done + 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n'
+        self.device.report = first + junit_method(LAB_RUN_CLASS, 'second', 'LAB RUN completed: PipelineTest.second')
+        self.assertEqual(self.call('measure', LAB_RUN_CLASS + '#first,' + LAB_RUN_CLASS + '#other')['outcome'], 'incomplete')
+        self.device.summary = 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n'
         self.assertEqual(self.call('measure', LAB_RUN_CLASS)['outcome'], 'incomplete')
+
+    def test_measure_timeout_preserves_partial_output(self):
+        partial = junit_method(LAB_RUN_CLASS, LAB_RUN_METHOD, f'LAB RUN completed: PipelineTest.{LAB_RUN_METHOD}')
+
+        def runner(argv, stdout, stderr, text, timeout, input):
+            self.assertEqual(argv[-2], 'shell')
+            self.assertIn('am instrument -w -r', argv[-1])
+            self.assertEqual(stderr, subprocess.PIPE)
+            stdout.write(partial)
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+        adapter = phone.Device('/sdk', runner=runner)
+        adapter.serial = 'test-serial'
+        self.device.instrument = adapter.instrument
+        result = self.call('measure', LAB_RUN_CLASS)
+        folder = Path(result['path'])
+        self.assertEqual(result['outcome'], 'incomplete')
+        self.assertEqual(result['lab_runs_completed'], 1)
+        self.assertEqual((folder / 'instrumentation.txt').read_text(), partial)
+        self.assertIn('timed out', (folder / 'instrumentation-error.txt').read_text())
 
     def test_the_result_names_the_output_files_never_model_files(self):
         def lab_run():

@@ -73,6 +73,11 @@ LAB_RUN_INPUTS = LAB_FOLDER + '/labrun-inputs'
 # One line per Lab run in the instrumentation output, written by the harness (labrun/LabRun.kt).
 LAB_RUN_COMPLETED, LAB_RUN_INCOMPLETE = 'LAB RUN completed', 'LAB RUN incomplete'
 CLASSES = re.compile(r'[A-Za-z0-9_.]+(?:#[A-Za-z0-9_]+)?(?:,[A-Za-z0-9_.]+(?:#[A-Za-z0-9_]+)?)*')
+# AndroidJUnitRunner settings that can change which tests run or how they are dispatched.
+RUNNER_EXTRAS = frozenset('class classpathToScan notClass size log annotation notAnnotation numShards shardIndex '
+                          'suiteAssignment listener filter runnerBuilder package notPackage testFile notTestFile '
+                          'appListener classLoader remoteMethod targetProcess orchestratorService listTestsForOrchestrator '
+                          'testDiscoveryService testRunEventsService temporary_testPlatformMigration tests_regex'.split())
 
 
 class Refused(Exception):
@@ -81,6 +86,52 @@ class Refused(Exception):
 
 class Failed(Exception):
     """Device or transport failure; the call may be retried."""
+
+
+def lab_run_receipts(classes, output):
+    """Associate each harness receipt with the JUnit method that emitted it."""
+    selected = set(classes.split(','))
+    statuses, started, finished = {}, set(), set()
+    active, receipt = None, None
+    completed = incomplete = 0
+    matching = True
+    for line in output.splitlines():
+        if line.startswith('INSTRUMENTATION_STATUS: '):
+            key, _, value = line.removeprefix('INSTRUMENTATION_STATUS: ').partition('=')
+            statuses[key] = value
+            continue
+        if not line.startswith('INSTRUMENTATION_STATUS_CODE: '):
+            continue
+        code = line.removeprefix('INSTRUMENTATION_STATUS_CODE: ')
+        test_class, method = statuses.get('class'), statuses.get('test')
+        stream = statuses.get('stream', '')
+        statuses.clear()
+        if code == '1' and test_class and method:
+            identity = (test_class, method)
+            matching &= active is None and identity not in started
+            started.add(identity)
+            active, receipt = identity, None
+        elif code == '0' and stream.startswith((LAB_RUN_COMPLETED + ': ', LAB_RUN_INCOMPLETE + ': ')):
+            result, _, name = stream.partition(': ')
+            if active and name.partition(': ')[0] == active[0].rsplit('.', 1)[-1] + '.' + active[1] and receipt is None:
+                receipt = result
+            else:
+                matching = False
+        elif test_class and method:
+            identity = (test_class, method)
+            if identity == active and code == '0' and receipt:
+                finished.add(identity)
+                completed += receipt == LAB_RUN_COMPLETED
+                incomplete += receipt == LAB_RUN_INCOMPLETE
+            else:
+                matching = False
+            active, receipt = None, None
+    covered = set()
+    for test_class, method in started:
+        choices = selected.intersection((test_class, test_class + '#' + method))
+        matching &= bool(choices)
+        covered.update(choices)
+    return completed, incomplete, matching and selected == covered and started == finished
 
 
 def name(value, root=None):
@@ -139,10 +190,11 @@ class Device:
         self.runner = runner
         self.serial = None
 
-    def run(self, *args, timeout=60, binary=False, check=True, stdin=None):
+    def run(self, *args, timeout=60, binary=False, check=True, stdin=None, stdout=None):
         argv = [str(self.adb)] + (['-s', self.serial] if self.serial else []) + list(args)
+        capture = {'capture_output': True} if stdout is None else {'stdout': stdout, 'stderr': subprocess.PIPE}
         try:
-            result = self.runner(argv, capture_output=True, text=not binary, timeout=timeout, input=stdin)
+            result = self.runner(argv, **capture, text=not binary, timeout=timeout, input=stdin)
         except subprocess.TimeoutExpired:
             raise Failed('device command timed out after %ds' % timeout) from None
         except OSError as error:
@@ -412,9 +464,10 @@ class Device:
         finally:
             self.shell('rm -f -- ' + remote)
 
-    def instrument(self, classes, extras, timeout):
+    def instrument(self, classes, extras, timeout, stdout):
         args = ' '.join('-e %s %s' % (shlex.quote(k), shlex.quote(v)) for k, v in extras)
-        return self.shell('am instrument -w -r -e class %s %s %s' % (shlex.quote(classes), args, RUNNER), timeout=timeout)
+        self.shell('am instrument -w -r -e class %s %s %s' % (shlex.quote(classes), args, RUNNER),
+                   timeout=timeout, stdout=stdout)
 
 
 def validate_directory(directory):
@@ -794,18 +847,33 @@ class Phone:
             key, eq, value = item.partition('=')
             if not eq or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', key) or len(value) > 256:
                 raise Refused('extras are key=value with a short value')
+            if key in RUNNER_EXTRAS:
+                raise Refused('runner argument is reserved: ' + key)
             pairs.append((key, value))
         return pairs
 
     def instrumented(self, verb, classes, pairs, timeout, **record):
-        """One instrumentation with its output and our app's logcat kept: (folder, output, whether it ended in order)."""
+        """Keep instrumentation output as it arrives, including on timeout or interruption."""
         folder = self.meta(verb, classes=classes, extras=pairs, **record)
         since = self.device.device_time()
         uid = self.app()['uid']
-        output = self.device.instrument(classes, pairs, timeout)
-        (folder / 'instrumentation.txt').write_text(output)
-        (folder / 'logcat.txt').write_text(self.device.logcat(uid, since=since))
-        return folder, output, bool(re.search(r'^OK \(\d+ tests?\)', output, re.M)) and 'INSTRUMENTATION_CODE: -1' in output
+        output_path = folder / 'instrumentation.txt'
+        error = None
+        try:
+            with output_path.open('w') as stdout:
+                self.device.instrument(classes, pairs, timeout, stdout)
+        except Failed as failure:
+            error = str(failure)
+            (folder / 'instrumentation-error.txt').write_text(error + '\n')
+            if verb != 'measure':
+                raise
+        try:
+            (folder / 'logcat.txt').write_text(self.device.logcat(uid, since=since))
+        except Failed:
+            if error is None:
+                raise
+        output = output_path.read_text(errors='replace')
+        return folder, output, error
 
     def run(self, classes, extras, timeout=1800):
         if not CLASSES.fullmatch(classes):
@@ -817,7 +885,8 @@ class Phone:
         self.lab_build('run')
         self.not_live('run')
         self.not_live('run', of=PKG)  # nor while the owner dictates on release
-        folder, _, ok = self.instrumented('run', classes, pairs, timeout)
+        folder, output, _ = self.instrumented('run', classes, pairs, timeout)
+        ok = re.search(r'^OK \(\d+ tests?\)', output, re.M) and 'INSTRUMENTATION_CODE: -1' in output
         return {'outcome': 'passed' if ok else 'failed', 'path': str(folder),
                 'lab': self.device.inventory(LAB_FOLDER)}
 
@@ -835,13 +904,20 @@ class Phone:
         self.not_live('measure')
         model = set(self.kept_model())
         before = self.device.inventory(LAB_FOLDER) or {}
-        folder, output, ok = self.instrumented('measure', classes, pairs, timeout)
-        after = self.device.inventory(LAB_FOLDER) or {}
-        completed, incomplete = output.count(LAB_RUN_COMPLETED), output.count(LAB_RUN_INCOMPLETE)
-        return {'outcome': 'completed' if ok and completed and not incomplete else 'incomplete',
+        folder, output, error = self.instrumented('measure', classes, pairs, timeout)
+        try:
+            after = self.device.inventory(LAB_FOLDER) or {}
+        except Failed:
+            if error is None:
+                raise
+            after = {}
+        completed, incomplete, matching = lab_run_receipts(classes, output)
+        summary = re.search(r'^OK \(([1-9]\d*) tests?\)\s*$', output, re.M)
+        ok = not error and summary and output.rstrip().endswith('\nINSTRUMENTATION_CODE: -1')
+        return {'outcome': 'completed' if ok and matching and int(summary[1]) == completed and not incomplete else 'incomplete',
                 'lab_runs_completed': completed, 'lab_runs_incomplete': incomplete,
                 'outputs': sorted(path for path, digest in after.items() if before.get(path) != digest and path not in model),
-                'path': str(folder)}
+                'path': str(folder), **({'error': error} if error else {})}
 
     def logs(self, since=None):
         app = self.app()
