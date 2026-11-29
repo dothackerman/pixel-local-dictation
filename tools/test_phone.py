@@ -1244,6 +1244,30 @@ class SwitchTests(PhoneCase):
         self.device.place(self.device.build(RELEASE, None, True, b'0.2.4 app'))
         self.refused('no switch copy', 'install', self.release_apk(), '--promote')
 
+    def test_promotion_refuses_missing_or_changed_switch_artifacts(self):
+        copy = self.switch_copy()
+        folder = Path(copy['path'])
+        release = self.release_apk()
+        for filename in ('data.tar', 'app.apk', 'test.apk'):
+            path = folder / filename
+            original = path.read_bytes()
+            with self.subTest(filename=filename, damage='changed'):
+                path.write_bytes(original + b'changed')
+                self.refused('verify ' + filename, 'install', release, '--promote')
+            with self.subTest(filename=filename, damage='missing'):
+                path.unlink()
+                self.refused('verify ' + filename, 'install', release, '--promote')
+            path.write_bytes(original)
+        self.assertEqual(self.did('install'), [])
+
+    def test_promotion_accepts_a_switch_copy_taken_without_the_test_package(self):
+        self.device.uninstall(SWITCH_TEST)
+        copy = self.switch_copy()
+        self.assertIsNone(copy['test_sha256'])
+        self.assertFalse((Path(copy['path']) / 'test.apk').exists())
+        result = self.call('install', self.release_apk(), '--promote')
+        self.assertEqual((result['switch'], result['promoted']), ('switch', True))
+
     def test_after_the_switch_nothing_reads_release_data(self):
         self.switch_copy()
         self.call('install', self.release_apk(), '--promote')

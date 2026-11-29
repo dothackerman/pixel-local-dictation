@@ -685,7 +685,7 @@ class Phone:
         return self.identity()
 
     def switch_copy(self, release):
-        """The switch copy of the installed unmarked build whose fingerprint is the current one; else refuse."""
+        """Verify the switch copy of the installed unmarked build with the current fingerprint."""
         copies = []
         for path in sorted((self.state / 'snapshots').glob('*/snapshot.json')):
             record = json.loads(path.read_text())
@@ -699,7 +699,19 @@ class Phone:
         if not current:
             raise Refused('install refused: app data changed since the switch copy %s was taken; '
                           'snapshot --switch again under a new name' % copies[-1]['name'])
-        return current[-1]
+        record = current[-1]
+        folder = self.state / 'snapshots' / record['name']
+        for filename, key in (('data.tar', 'data_sha256'), ('app.apk', 'app_sha256'), ('test.apk', 'test_sha256')):
+            if filename == 'test.apk' and record[key] is None:  # no test package was installed
+                continue
+            try:
+                actual = sha_file(folder / filename)
+            except OSError:
+                actual = None
+            if actual is None or actual != record[key]:
+                raise Refused('install refused: could not verify %s in switch copy %s (missing, unreadable or changed); '
+                              'snapshot --switch again under a new name' % (filename, record['name']))
+        return record
 
     def install_release(self, app_apk, info, release, current, promote):
         """An update of release, never an uninstall. Over the unmarked build it is the one-time switch:
