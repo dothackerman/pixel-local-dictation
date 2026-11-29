@@ -1116,6 +1116,17 @@ class ReleaseInstalledTests(PhoneCase):
         self.assertEqual(self.call('logs')['logs'], 'log for uid 10123')
         self.assertNotIn(('run_as', RELEASE), self.device.calls)
 
+    def test_logs_use_the_release_uid_when_the_lab_app_is_absent(self):
+        self.without_lab_app()
+        since = '11-20 08:00:00.000'
+        uid = self.device.packages[RELEASE]['uid']
+        self.assertEqual(self.call('logs', '--since', since)['logs'], 'log for uid %s' % uid)
+        self.assertEqual(self.device.calls, [('logcat', uid, since, False)])
+        self.device.calls.clear()
+        self.device.packages[RELEASE]['installed'] = False
+        self.refused('neither the lab app nor release is installed', 'logs')
+        self.assertEqual(self.device.calls, [])
+
     def test_the_same_release_installs_again_and_another_one_only_as_a_promotion(self):
         result = self.call('install', self.release)
         self.assertEqual((result['outcome'], result['promoted']), ('installed', False))

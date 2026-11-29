@@ -846,7 +846,9 @@ class Phone:
     def logs(self, since=None):
         app = self.app()
         if not app['installed']:
-            raise Refused('the lab app is not installed')
+            app = self.device.package(PKG)
+        if not app['installed']:
+            raise Refused('neither the lab app nor release is installed')
         return {'logs': self.device.logcat(app['uid'], since=since)}
 
     def crash(self):
@@ -965,7 +967,8 @@ USAGE = """App-scoped phone access for release (ch.og.dictation) and the lab app
                                   in files/lab (inputs under files/lab/labrun-inputs/). Reports completed
                                   or incomplete, never passed or failed, and the files/lab files the run
                                   wrote or changed
-  logs [--since 'MM-DD HH:MM:SS.mmm'] | crash    the lab app's logcat | crash buffer
+  logs [--since 'MM-DD HH:MM:SS.mmm']           logcat for the lab app if installed, otherwise release
+  crash                                       the lab app's crash buffer
   stop                            force-stop the lab app
   snapshot --switch NAME          one-time switch: all app data but the speech model, and both APKs,
                                   of the unmarked debuggable build
