@@ -31,12 +31,12 @@ import org.junit.runner.RunWith
 /**
  * Stage 2 of the experiment loop: runs the variant that `phone push DIR`
  * put under files/lab/ through the app's own classes (Pipeline, VadSegmenter,
- * TakeTranscriber) on the copies of owner recordings that `phone measure` placed in the lab-run input
+ * TakeTranscriber) on the copies of owner recordings staged with `phone push DIR` in the lab-run input
  * folder (`LabRun.inputs("benchmark")`), and writes files/lab/result.json:
  * chunk texts and decode times for every take (fed unpaced, 640 samples at a time, like the
  * laptop twin), a paced run of the longest and the shortest take for the wait after Stop,
  * peak memory, thermal status. No UI, no microphone, nothing leaves the phone.
- * Run with: .claude/hooks/phone measure ch.og.dictation.labrun.LabTest inputs=files/benchmark [k=v] (ADR-024)
+ * Run with: .claude/hooks/phone measure ch.og.dictation.labrun.LabTest (ADR-024)
  */
 @RunWith(AndroidJUnit4::class)
 class LabTest {
@@ -54,7 +54,7 @@ class LabTest {
             return
         }
         val takes = takesDir.listFiles { f -> f.name.endsWith(".wav") }.orEmpty().sortedBy { it.name }
-        assumeTrue("no takes in the lab-run input folder: phone measure … inputs=files/benchmark", takes.isNotEmpty())
+        assumeTrue("no takes in the lab-run input folder: stage WAVs in DIR/labrun-inputs/benchmark/ and run phone push DIR", takes.isNotEmpty())
         val variantFile = File(labDir, "variant.json")
         assumeTrue("no files/lab/variant.json: run phone push DIR first", variantFile.isFile)
         val v = Variant.parse(variantFile.readText())

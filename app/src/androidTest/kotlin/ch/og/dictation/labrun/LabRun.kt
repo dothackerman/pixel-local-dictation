@@ -11,9 +11,8 @@ import java.io.File
  * Every class of this package runs through `phone measure` only, and each `@Test` is
  * `@Test fun name() = LabRun.measure("…") { lab -> … }`.
  *
- * Inputs come only from the lab folder: what `phone push` put there, and under [INPUTS] the copies of the
- * lab app's recordings or receipts that `phone measure … inputs=…` placed for this run and removes after
- * it. Results go to the lab folder. tools/device_classes.py checks all of this on the laptop.
+ * Inputs come from the lab folder. Stage copies of recordings or receipts under [INPUTS]
+ * with `phone push DIR` before measuring. Results go to the lab folder.
  */
 object LabRun {
     /** Inside the lab folder; `LAB_RUN_INPUTS` in tools/phone names the same folder. */
@@ -26,10 +25,7 @@ object LabRun {
 
     val lab: File get() = instrumentation.targetContext.wiring.storage.labFolder
 
-    /**
-     * The copies `phone measure` placed for this run: `inputs("benchmark")` holds what
-     * `inputs=files/benchmark…` named, `inputs("timing-receipts")` the receipts. Absent when none was named.
-     */
+    /** The inputs staged by `phone push DIR` under `DIR/labrun-inputs/`. */
     fun inputs(kind: String): File = File(File(lab, INPUTS), kind)
 
     /**

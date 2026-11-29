@@ -21,7 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Runs the copies of owner recordings that `phone measure … inputs=files/benchmark` placed in the
+ * Runs the copies of owner recordings staged with `phone push DIR` in the
  * lab-run input folder through the classes the keyboard service uses (Engine, VadSegmenter,
  * TakeTranscriber), fed in recorder-sized chunks without pacing. Writes files/lab/pipeline.json.
  * No UI, no microphone.
@@ -35,7 +35,7 @@ class PipelineTest {
 
     private fun replay(lab: File) {
         val takes = dir.listFiles { f -> f.name.endsWith(".wav") }.orEmpty().sortedBy { it.name }
-        assumeTrue("no takes in the lab-run input folder: phone measure … inputs=files/benchmark", takes.isNotEmpty())
+        assumeTrue("no takes in the lab-run input folder: stage WAVs in DIR/labrun-inputs/benchmark/ and run phone push DIR", takes.isNotEmpty())
         ctx.wiring.engine.warmUp()
         val out = JSONArray()
         for (f in takes) {

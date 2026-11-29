@@ -29,7 +29,7 @@ import org.json.JSONObject
 
 /** Separate diagnostic protocol. LabTest's historical full-run procedure remains available. */
 class MeasurementRun(private val context: Context, private val lab: File) {
-    /** Inputs are read only from the lab folder: pushed fixtures, or the copies `phone measure` placed under [LabRun.INPUTS]. */
+    /** Inputs are read from the lab folder, including copies staged with `phone push DIR` under [LabRun.INPUTS]. */
     private fun isInput(file: File) = file.toPath().startsWith(lab.canonicalFile.toPath())
 
     /** Preflight only: keep hashing outside the historical load/timing sequence. */
