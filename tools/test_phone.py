@@ -603,6 +603,39 @@ class CallerTests(PhoneCase):
         self.assertEqual(status, 0)
         self.assertEqual(json.loads((self.main / 'corpus/lab/last.json').read_text()), json.loads(output))
 
+    def test_last_result_is_replaced_atomically_with_the_lock_held(self):
+        state = self.main / 'corpus/lab'
+        last = state / 'last.json'
+        self.main_call('--home', str(self.main), 'status')
+        previous = last.read_text()
+        replace = phone.os.replace
+
+        def publish(source, destination):
+            self.assertEqual(destination, last)
+            self.assertEqual(last.read_text(), previous)
+            with self.assertRaisesRegex(phone.Refused, 'another phone command is running'):
+                phone.Phone(self.device, state).lock()
+            self.assertEqual(Path(source).parent, state)
+            self.assertIn('release', json.loads(Path(source).read_text()))
+            replace(source, destination)
+
+        with patch.object(phone.os, 'replace', side_effect=publish):
+            _, output = self.main_call('--home', str(self.main), 'app')
+        self.assertEqual(json.loads(last.read_text()), json.loads(output))
+        self.assertEqual(sorted(path.name for path in state.glob('.last-*')), [])
+
+    def test_failed_result_publication_preserves_last_and_cleans_up(self):
+        state = self.main / 'corpus/lab'
+        last = state / 'last.json'
+        self.main_call('--home', str(self.main), 'status')
+        previous = last.read_text()
+        with patch.object(phone.os, 'replace', side_effect=OSError('cannot publish result')), \
+             self.assertRaisesRegex(OSError, 'cannot publish result'):
+            self.main_call('--home', str(self.main), 'app')
+        self.assertEqual(last.read_text(), previous)
+        self.assertEqual(sorted(path.name for path in state.glob('.last-*')), [])
+        self.assertEqual(self.main_call('--home', str(self.main), 'app')[0], 0)
+
     def test_device_verbs_refuse_without_a_main_checkout_named(self):
         worktree = self.root / 'worktree'
         worktree.mkdir()
@@ -614,13 +647,18 @@ class CallerTests(PhoneCase):
         self.assertFalse((self.main / 'corpus').exists())
 
     def test_a_second_caller_is_refused_while_one_holds_the_lock(self):
-        held = phone.Phone(self.device, self.main / 'corpus/lab').lock()
+        state = self.main / 'corpus/lab'
+        self.main_call('--home', str(self.main), 'status')
+        last = state / 'last.json'
+        previous = last.read_text()
+        held = phone.Phone(self.device, state).lock()
         self.addCleanup(held.close)
-        for verb in (['app'], ['run', NS + '.NormalBaselineTest'], ['uninstall']):
+        for verb in (['status'], ['app'], ['run', NS + '.NormalBaselineTest'], ['uninstall']):
             with self.subTest(verb[0]), self.assertRaises(phone.Refused) as caught:
                 self.main_call('--home', str(self.main), *verb)
             self.assertIn('another phone command is running', str(caught.exception))
         self.assertEqual(self.did('instrument', 'uninstall'), [])
+        self.assertEqual(last.read_text(), previous)
         held.close()
         self.assertEqual(self.main_call('--home', str(self.main), 'app')[0], 0)
 

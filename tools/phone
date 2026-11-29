@@ -1080,16 +1080,18 @@ def main(argv):
         raise Refused('device verbs run only through the shim, which names the main checkout (--home)')
     state = home_checkout(home) / 'corpus' / 'lab'
     phone = Phone(device, state)
-    handle = phone.lock() if verb != 'status' else None
-    try:
+    with phone.lock():
         result = dispatch(argv, phone)
-    finally:
-        if handle:
-            handle.close()
-    text = json.dumps(result, indent=1, sort_keys=True)
-    state.mkdir(parents=True, exist_ok=True)
-    (state / 'last.json').write_text(text)  # the shim must run alone; read this instead of piping
-    print(text)
+        text = json.dumps(result, indent=1, sort_keys=True)
+        receipt = tempfile.NamedTemporaryFile(mode='w', dir=state, prefix='.last-', delete=False)
+        try:
+            with receipt:
+                receipt.write(text)
+            # The shim must run alone. Readers can open last.json at any time.
+            os.replace(receipt.name, state / 'last.json')
+        finally:
+            Path(receipt.name).unlink(missing_ok=True)
+        print(text)
     return 0
 
 
