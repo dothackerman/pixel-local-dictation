@@ -6,6 +6,7 @@ import ch.og.dictation.Wiring
 import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.HistoryNotice
+import ch.og.dictation.history.copyHistoryText
 import ch.og.dictation.history.copyTranscript
 import ch.og.dictation.history.historyNotices
 import ch.og.dictation.overrideWiring
@@ -17,12 +18,14 @@ import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowApplication
+import org.robolectric.shadows.ShadowToast
 
 /** Release is the owner's daily build: literal owner paths and the owner marker. */
 @RunWith(RobolectricTestRunner::class)
@@ -70,15 +73,16 @@ class ReleaseStorageTest {
         base.deleteRecursively()
     }
 
-    @Test fun copyPutsPlainTextOnTheSystemClipboard() {
+    @Test fun historyCopyPutsPlainTextOnTheSystemClipboardAndLetsAndroidConfirm() {
         val system = app.getSystemService(ClipboardManager::class.java)
         system.clearPrimaryClip()
-        copyTranscript(app, "Owner transcript")
+        copyHistoryText(app, "Owner transcript")
+        assertNull(ShadowToast.getTextOfLatestToast())
         val clip = system.primaryClip!!
         assertEquals("Owner transcript", clip.getItemAt(0).text.toString())
         assertEquals("Transcript", clip.description.label.toString())
         assertFalse("no sensitive-content flag, by owner decision", clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) ?: false)
-        app.wiring.storage.clipboard.copy("Second owner transcript")
+        copyTranscript(app, "Second owner transcript")
         assertEquals("Second owner transcript", system.primaryClip!!.getItemAt(0).text.toString())
         // A temporary root stands in for the system clipboard too, so host tests leave the real one alone.
         val base = Files.createTempDirectory("storage").toFile()

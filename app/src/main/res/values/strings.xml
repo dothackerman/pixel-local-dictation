@@ -95,7 +95,7 @@
     <string name="history_cancel_delete_error">Couldn’t delete a transcript. It is still listed; delete it again.</string>
     <string name="history_receipt_error">Couldn’t save an insertion status. Check the field before pasting a copy.</string>
     <string name="history_notice_dismiss">Dismiss</string>
-    <string name="history_copy">Copy</string>
+    <string name="history_lab_copy_confirmation">Copied to the lab clipboard</string>
     <string name="history_delete">Delete</string>
     <string name="history_copy_transcript">Copy transcript</string>
     <string name="history_delete_transcript">Delete transcript</string>

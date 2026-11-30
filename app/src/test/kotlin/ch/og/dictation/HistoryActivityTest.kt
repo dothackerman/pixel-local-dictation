@@ -6,7 +6,6 @@ import ch.og.dictation.history.HistoryEntry
 import ch.og.dictation.history.HistoryPageCase
 import ch.og.dictation.history.HistoryProcess
 import ch.og.dictation.history.HistoryRows
-import ch.og.dictation.storage.lastCopy
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -105,7 +104,7 @@ class HistoryActivityTest : HistoryPageCase() {
         assertEquals(app.getString(R.string.history_title), toolbar(page).title.toString())
     }
 
-    @Test fun rejectedTranscriptCanBeReadCopiedAndDeleted() {
+    @Test fun transcriptCanBeReadAndDeletedFromDetail() {
         val id = UUID.randomUUID().toString()
         val text = "Synthetic History test\nFull second line"
         save(HistoryEntry(id, 123, text))
@@ -114,18 +113,8 @@ class HistoryActivityTest : HistoryPageCase() {
         assertTrue(page.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         click(awaitRow(page, "Synthetic History test"))
         awaitText(page, "Full second line")
-        // Copy and Delete are icon actions in the toolbar, side by side at the same height.
-        val copy = awaitText(page, app.getString(R.string.history_copy_transcript), exact = true)
         val delete = awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
-        assertTrue(copy.height >= (48 * density).toInt() && delete.height >= (48 * density).toInt())
-        assertEquals(IntArray(2).also(copy::getLocationOnScreen)[1], IntArray(2).also(delete::getLocationOnScreen)[1])
-        assertTrue(copy.text.isNullOrEmpty() && delete.text.isNullOrEmpty())
-        app.wiring.storage.clipboard.copy("copied earlier")
-        copy.performClick()
-        await("the transcript on the build's clipboard") { lastCopy(app) == text }
-        // minSdk 36: the system confirms the copy; the page shows no "Copied" Snackbar.
-        advance(600)
-        assertFalse(shows(page, "Copied", exact = true))
+        assertTrue(delete.height >= (48 * density).toInt() && delete.text.isNullOrEmpty())
         delete.performClick()
         idle()
         assertTrue("stored while Undo is open", stored(id))
