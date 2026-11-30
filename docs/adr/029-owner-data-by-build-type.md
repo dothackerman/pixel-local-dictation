@@ -203,3 +203,17 @@ On FUTO Keyboard 0.1.30-playstore, the voice key uses Android's first voice-inpu
 keyboard-handoff tests, the owner keeps FUTO selected and uses Android's on-screen keyboard
 settings to disable Local dictation and enable Local dictation lab. Afterwards the owner enables
 Local dictation and disables Local dictation lab to restore the daily route.
+
+## Status (2026-11-30, #92): release promotion
+
+The owner verified the History long-press copy confirmation and the removal of the detail copy icon
+in the lab build, then restored the daily FUTO route. Nine of 11 Pixel checks passed. As in the #98
+reference, `NormalBaselineTest` found a take 3 hash mismatch and `HistoryProcessTest` could not reach
+the later synthetic fixture boundary.
+
+Installed release from commit `4b1f23adcc6e565f04ababc79ab3cb605e7199c4` (APK SHA-256
+`a9aba361dd90db4b31995821367e7473088133afa4b048b58c74b5fae30251b1`). The wrapper reported
+`facts_changed: []`.
+
+The owner passed all three release Smoke checks. Ordinary dictation via FUTO inserted on Stop,
+History contained the take, and the Dictionary count stayed the same.
