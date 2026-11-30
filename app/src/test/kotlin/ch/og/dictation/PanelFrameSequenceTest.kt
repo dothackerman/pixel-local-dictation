@@ -1,8 +1,6 @@
 package ch.og.dictation
 
 import ch.og.dictation.panel.GoldenFrames
-import ch.og.dictation.take.ROTATION_HOLD_GAP_MS
-import ch.og.dictation.take.ROTATION_SETTLE_MS
 import android.view.Surface
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -42,27 +40,12 @@ class PanelFrameSequenceTest {
     }
 
     @Test fun rotateWhileRecording() = scenario("rotate-while-recording") {
-        step("open on a text field") { open() }
-        step("speech") { speak() }
-        step("rotate to landscape") { rotate(Surface.ROTATION_90) }
-        step("rotation settled") { advance(ROTATION_HOLD_GAP_MS * 2) }
-        step("more speech") { speak(second = true) }
-        step("rotate back to portrait") { rotate(Surface.ROTATION_0) }
-        step("rotation settled") { advance(ROTATION_HOLD_GAP_MS * 2) }
-        step("Stop") { press(R.id.microphone) }
-        step("microphone released") { releaseMicrophone() }
-        step("text prepared") { finish() }
+        rotateWhileRecordingSteps(::step) { step("microphone released") { releaseMicrophone() } }
         assertEquals(1, commits())
     }
 
     @Test fun stopThenRotate() = scenario("stop-then-rotate") {
-        step("open on a text field") { open() }
-        step("speech") { speak() }
-        step("Stop") { press(R.id.microphone) }
-        step("rotate to landscape") { rotate(Surface.ROTATION_90) }
-        step("microphone released") { releaseMicrophone() }
-        step("text prepared") { finish() }
-        step("rotation settled") { advance(ROTATION_SETTLE_MS); finish() }
+        stopThenRotateSteps(::step) { step("microphone released") { releaseMicrophone() } }
         assertEquals(1, commits())
     }
 

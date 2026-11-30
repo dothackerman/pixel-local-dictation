@@ -40,6 +40,13 @@ _TEST = re.compile(r'@Test\b')
 _THROUGH_HARNESS = re.compile(r'@Test\s+fun\s+\w+\s*\(\s*\)\s*=\s*LabRun\.measure\(')
 _STORAGE = re.compile(r'\bstorage\b(?!\s*\.\s*labFolder\b)')
 _STORAGE_IMPORT = re.compile(r'^import\s+ch\.og\.dictation\.storage\b', re.M)
+_ANDROID_STORAGE = re.compile(
+    r'\b(?:dataDir|filesDir|noBackupFilesDir|cacheDir|codeCacheDir|externalCacheDirs?|obbDirs?|'
+    r'deviceProtectedDataDir|credentialProtectedDataDir|'
+    r'get(?:DataDir|FilesDir|NoBackupFilesDir|CacheDir|CodeCacheDir|External(?:Cache|Files)Dirs?|'
+    r'ObbDirs?|Dir|FileStreamPath|DatabasePath|SharedPreferences)|'
+    r'openFile(?:Input|Output)|deleteFile|fileList|openOrCreateDatabase|deleteDatabase|databaseList)\b'
+)
 
 
 def device_classes(root):
@@ -97,7 +104,7 @@ def problems(root=ROOT):
                          'completed or incomplete, never passed or failed')
         if inside(name):
             for number, line in enumerate(text.splitlines(), 1):
-                if _STORAGE.search(line) or _STORAGE_IMPORT.search(line):
+                if _STORAGE.search(line) or _STORAGE_IMPORT.search(line) or _ANDROID_STORAGE.search(line):
                     found.append(f'{path}:{number}: Lab run code reads app storage only as storage.labFolder: {line.strip()}')
     for name in sorted(set(kinds) - set(classes)):
         found.append(f'{CLASSIFICATION}: {name} is classified but no such class exists')

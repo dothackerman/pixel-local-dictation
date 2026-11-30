@@ -3,10 +3,17 @@ package ch.og.dictation.dictionary
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import ch.og.dictation.recognition.Engine
+import ch.og.dictation.storage.lastCopy
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.button.MaterialButton
@@ -319,6 +326,57 @@ class DictionaryEditorRecoveryTest {
             toolbar.menu.performIdentifierAction(R.id.dictionary_add_item, 0)
             shadowOf(Looper.getMainLooper()).idle()
             assertNotNull(ShadowDialog.getLatestDialog().findViewById<android.view.View>(R.id.dictionary_entry))
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun portraitDictionaryFieldsUseTheLabClipboard() = checkDictionaryClipboard()
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land")
+    fun landscapeDictionaryFieldsUseTheLabClipboard() = checkDictionaryClipboard()
+
+    private fun checkDictionaryClipboard() {
+        val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
+        try {
+            val page = controller.get()
+            idle(ViewModelProvider(page)[DictionaryModel::class.java])
+            val system = app.getSystemService(ClipboardManager::class.java)
+            system.setPrimaryClip(ClipData.newPlainText("fixture", "outside text"))
+            val search = page.findViewById<TextInputEditText>(R.id.dictionary_search)
+            assertTrue(search.requestFocus())
+            search.setText("test word")
+            search.setSelection(5, 9)
+            assertFalse(search.createAccessibilityNodeInfo().actionList
+                .contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE))
+            search.onTextContextMenuItem(android.R.id.paste)
+            assertEquals("an empty lab clipboard leaves the field alone", "test word", search.text.toString())
+            assertTrue(search.onTextContextMenuItem(android.R.id.copy))
+            assertEquals("word", lastCopy(app))
+            assertEquals("test word", search.text.toString())
+            assertEquals("outside text", system.primaryClip?.getItemAt(0)?.text?.toString())
+
+            if (page.resources.getBoolean(R.bool.dictionary_add_in_toolbar)) {
+                page.findViewById<MaterialToolbar>(R.id.dictionary_toolbar).menu
+                    .performIdentifierAction(R.id.dictionary_add_item, 0)
+            } else page.findViewById<View>(R.id.dictionary_add).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            val entry = ShadowDialog.getLatestDialog().findViewById<TextInputEditText>(R.id.dictionary_entry)
+            entry.setText("first draft")
+            entry.setSelection(6, 11)
+            assertTrue(entry.onTextContextMenuItem(android.R.id.cut))
+            assertEquals("first ", entry.text.toString())
+            assertEquals("draft", lastCopy(app))
+            assertEquals("outside text", system.primaryClip?.getItemAt(0)?.text?.toString())
+            system.clearPrimaryClip()
+            entry.setSelection(entry.length())
+            val paste = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_V, 0, KeyEvent.META_CTRL_ON)
+            assertTrue(entry.onKeyShortcut(KeyEvent.KEYCODE_V, paste))
+            assertEquals("first draft", entry.text.toString())
+            assertTrue(entry.createAccessibilityNodeInfo().actionList
+                .contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE))
+            entry.setSelection(0, 5)
+            assertTrue(entry.performAccessibilityAction(AccessibilityNodeInfo.ACTION_PASTE, null))
+            assertEquals("draft draft", entry.text.toString())
+            assertFalse(system.hasPrimaryClip())
         } finally { controller.pause().stop().destroy() }
     }
 }

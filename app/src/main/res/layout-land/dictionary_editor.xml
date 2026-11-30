@@ -10,7 +10,7 @@
         <com.google.android.material.textfield.TextInputLayout android:id="@+id/dictionary_entry_layout"
             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
             app:hintEnabled="false" app:errorEnabled="false">
-            <com.google.android.material.textfield.TextInputEditText android:id="@+id/dictionary_entry" android:layout_width="match_parent" android:layout_height="wrap_content"
+            <ch.og.dictation.dictionary.DictionaryInput android:id="@+id/dictionary_entry" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:hint="@string/dictionary_entry_hint" android:paddingTop="4dp" android:paddingBottom="4dp"
                 android:inputType="textCapSentences|textNoSuggestions" android:imeOptions="actionDone|flagNoPersonalizedLearning|flagNoExtractUi" android:singleLine="true" android:maxLength="200" android:importantForAutofill="no" />
         </com.google.android.material.textfield.TextInputLayout>

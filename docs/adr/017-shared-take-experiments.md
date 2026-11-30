@@ -125,3 +125,10 @@ incomplete. The self-rotation probe is split: its assertions stay a test, its tr
 #90 (2026-11-25): the self-rotation probe's assertions are host controller tests now; its device test class is
 retired and its trace summary stays a Lab run. The named phone batch keeps one rotation-continuity and one
 rotation-finishing case.
+
+## Amendment (2026-11-30, #99): Lab run inputs are pushed
+
+Supersedes the #81 workflow for Lab run inputs. The wrapper's data verbs now address the separate
+lab app. Inputs go under `DIR/labrun-inputs/` and `phone push DIR` puts them in
+`files/lab/labrun-inputs/`. `phone measure` runs on those files and reports the changed outputs.
+It rejects `inputs=` and neither stages owner data nor removes the pushed inputs.

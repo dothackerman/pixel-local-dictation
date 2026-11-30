@@ -21,7 +21,7 @@
                     android:layout_marginHorizontal="24dp" android:layout_marginBottom="16dp" app:layout_scrollFlags="scroll|enterAlways" app:hintEnabled="false"
                     app:boxBackgroundMode="none" android:background="?attr/colorSurfaceContainerHigh" app:endIconMode="clear_text"
                     app:startIconDrawable="@drawable/ic_search">
-                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/dictionary_search" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    <ch.og.dictation.dictionary.DictionaryInput android:id="@+id/dictionary_search" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:paddingTop="16dp" android:paddingBottom="16dp" android:background="@null"
                         android:hint="@string/dictionary_search" android:textColorHint="?attr/colorOnSurfaceVariant" android:inputType="text" android:imeOptions="actionSearch|flagNoPersonalizedLearning|flagNoExtractUi" android:maxLines="1" android:singleLine="true" android:importantForAutofill="no" />
                 </com.google.android.material.textfield.TextInputLayout>

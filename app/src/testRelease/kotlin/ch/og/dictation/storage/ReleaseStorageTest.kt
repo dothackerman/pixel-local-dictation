@@ -4,6 +4,7 @@ import ch.og.dictation.DictationApplication
 import ch.og.dictation.R
 import ch.og.dictation.Wiring
 import ch.og.dictation.diagnostics.BenchmarkStore
+import ch.og.dictation.dictionary.DictionaryInput
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.copyHistoryText
@@ -11,9 +12,11 @@ import ch.og.dictation.history.copyTranscript
 import ch.og.dictation.history.historyNotices
 import ch.og.dictation.overrideWiring
 import ch.og.dictation.wiring
+import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
+import android.view.ContextThemeWrapper
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
@@ -90,6 +93,25 @@ class ReleaseStorageTest {
         assertEquals("Temporary transcript", File(base, "clipboard").readText())
         assertEquals("Second owner transcript", system.primaryClip!!.getItemAt(0).text.toString())
         base.deleteRecursively()
+    }
+
+    @Test fun dictionaryEditingKeepsTheNativeClipboard() {
+        val field = DictionaryInput(ContextThemeWrapper(app, R.style.Theme_Dictation), null)
+        assertTrue(field.requestFocus())
+        val system = app.getSystemService(ClipboardManager::class.java)
+        system.setPrimaryClip(ClipData.newPlainText("fixture", "entry"))
+        field.setText("test draft")
+        field.setSelection(5, 10)
+        assertTrue(field.onTextContextMenuItem(android.R.id.paste))
+        assertEquals("test entry", field.text.toString())
+        field.setSelection(5, 10)
+        assertTrue(field.onTextContextMenuItem(android.R.id.copy))
+        assertEquals("entry", system.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("test entry", field.text.toString())
+        field.setSelection(0, 5)
+        assertTrue(field.onTextContextMenuItem(android.R.id.cut))
+        assertEquals("test ", system.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("entry", field.text.toString())
     }
 
     @Test fun aTemporaryRootKeepsThePaths() {

@@ -152,6 +152,26 @@ class DeviceClassTests(unittest.TestCase):
                    '    @Test fun collects() = LabRun.measure("x") {}\n    @Test fun asserts() { assertTrue(false) }\n}\n')
         self.assert_one_problem('labrun/PipelineRun.kt', 'LabRun.measure', 'never passed or failed')
 
+    def test_lab_run_code_cannot_open_app_storage_directly_through_android(self):
+        for planted in (
+                'File(context.filesDir, "benchmark")',
+                'File(context.noBackupFilesDir, "history")',
+                'File(context.applicationInfo.dataDir, "files/benchmark")',
+                'context.getFileStreamPath("benchmark")',
+                'context.openFileInput("settings")',
+                'context.getDir("recordings", Context.MODE_PRIVATE)',
+                'context.getExternalFilesDir(null)',
+                'context.getSharedPreferences("settings", Context.MODE_PRIVATE)'):
+            with self.subTest(planted):
+                self.write('labrun/PipelineRun.kt', (LAB_RUN % 'PipelineRun').replace(
+                    'LabRun.inputs("benchmark")', planted))
+                self.assert_one_problem('labrun/PipelineRun.kt', 'storage.labFolder')
+
+        self.write('labrun/PipelineRun.kt', LAB_RUN % 'PipelineRun')
+        self.write('Keys.kt', 'package ch.og.dictation\nclass Keys {\n'
+                   '    fun sample(context: Context) = File(context.filesDir, "sample")\n}\n')
+        self.assertEqual(self.problems(), [])
+
     def test_the_wrapper_and_the_harness_must_name_the_same_package_folder_and_lines(self):
         for old, new, words in (
                 ('"labrun-inputs"', '"inputs"', ('INPUTS', 'files/lab/labrun-inputs')),

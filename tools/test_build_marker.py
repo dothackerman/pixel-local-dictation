@@ -100,6 +100,15 @@ class IdentityTests(unittest.TestCase):
         self.assertIn('commit=' + head, after)
         self.assertNotEqual(before.split(';')[1], after.split(';')[1])
 
+    def test_effective_native_abi_filters_are_hashed_as_a_set(self):
+        arm = build_marker.identity(self.root, native_abis=('arm64-v8a',))
+        emulator = build_marker.identity(self.root, native_abis=('x86_64',))
+        both = build_marker.identity(self.root, native_abis=('arm64-v8a', 'x86_64'))
+        unfiltered = build_marker.identity(self.root, native_abis=())
+        self.assertEqual(4, len({arm, emulator, both, unfiltered}))
+        self.assertEqual(arm.split(';')[0], emulator.split(';')[0])
+        self.assertEqual(both, build_marker.identity(self.root, native_abis=('x86_64', 'arm64-v8a')))
+
 
 class ManifestTests(unittest.TestCase):
     def manifest(self, directory, name, marker):

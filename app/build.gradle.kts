@@ -24,13 +24,6 @@ val signingProblem: String? = when {
 val runtimeAarOverride = providers.gradleProperty("nativeRoleProfilerAar").map { file(it) }.orNull
 val runtimeAar = runtimeAarOverride ?: file("libs/sherpa-onnx-1.13.8.aar")
 
-// Build marker (ADR-029): layout word, commit and a hash over the build's inputs; the same value in the
-// app and its test APK. The phone wrapper tells release (`owner`) from the lab build (`test`) by it.
-val buildIdentity: String = providers.exec {
-    commandLine("python3", rootProject.layout.projectDirectory.file("tools/build_marker.py").asFile.path)
-    runtimeAarOverride?.let { args("--runtime-aar", it.path) }
-}.standardOutput.asText.get().trim()
-
 android {
     namespace = "ch.og.dictation"
     compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -58,7 +51,6 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
-            manifestPlaceholders["buildMarker"] = "layout=owner;$buildIdentity"
         }
         // The lab build: its own app beside release (#98), so Android gives it its own storage; debuggable
         // so the phone wrapper can reach its data. The code namespace stays ch.og.dictation.
@@ -68,7 +60,6 @@ android {
             isDebuggable = true
             signingConfig = signingConfigs.getByName("release")
             matchingFallbacks += "release"
-            manifestPlaceholders["buildMarker"] = "layout=test;$buildIdentity"
         }
     }
     testBuildType = "benchmark"
@@ -81,9 +72,25 @@ android {
     }
 }
 
-androidComponents.onVariants(androidComponents.selector().withBuildType("benchmark")) { variant ->
-    // Keep Tensor dispatch in Android's installed native-code directory.
-    variant.androidTest?.packaging?.jniLibs?.useLegacyPackaging?.set(true)
+// Build marker (ADR-029): resolve ABI filters after the DSL is finalized, including init-script
+// overrides. The lab app and its instrumentation share their marker.
+androidComponents.onVariants { variant ->
+    val buildType = requireNotNull(variant.buildType)
+    val abis = android.defaultConfig.ndk.abiFilters + android.buildTypes.getByName(buildType).ndk.abiFilters
+    val markerTool = rootProject.layout.projectDirectory.file("tools/build_marker.py").asFile.path
+    val markerLayout = if (buildType == "release") "owner" else "test"
+    val identity = providers.exec {
+        commandLine("python3", markerTool, "--native-abis=${abis.sorted().joinToString(",")}")
+        runtimeAarOverride?.let { args("--runtime-aar", it.path) }
+    }.standardOutput.asText
+    val marker = identity.map { "layout=$markerLayout;${it.trim()}" }
+    variant.manifestPlaceholders.put("buildMarker", marker)
+    variant.hostTests.values.forEach { it.manifestPlaceholders.put("buildMarker", marker) }
+    variant.androidTest?.let { test ->
+        test.manifestPlaceholders.put("buildMarker", marker)
+        // Keep Tensor dispatch in Android's installed native-code directory.
+        test.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
 }
 
 // No other build type exists, so no debuggable build resolves owner folders.

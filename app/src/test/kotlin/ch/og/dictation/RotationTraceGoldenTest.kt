@@ -4,7 +4,6 @@ import ch.og.dictation.diagnostics.GoldenTrace
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.take.ROTATION_HOLD_GAP_MS
-import ch.og.dictation.take.ROTATION_SETTLE_MS
 import android.view.Surface
 import java.io.File
 import java.nio.file.Files
@@ -75,27 +74,12 @@ class RotationTraceGoldenTest {
     }
 
     @Test fun rotateWhileRecording() = scenario("rotate-while-recording") {
-        trace("open on a text field") { open() }
-        trace("speech") { speak() }
-        trace("rotate to landscape") { rotate(Surface.ROTATION_90) }
-        trace("rotation settled") { advance(ROTATION_HOLD_GAP_MS * 2) }
-        trace("more speech") { speak(second = true) }
-        trace("rotate back to portrait") { rotate(Surface.ROTATION_0) }
-        trace("rotation settled") { advance(ROTATION_HOLD_GAP_MS * 2) }
-        trace("Stop") { press(R.id.microphone) }
-        released()
-        trace("text prepared") { finish() }
+        rotateWhileRecordingSteps({ name, action -> trace(name, action) }) { released() }
         assertEquals(1, commits())
     }
 
     @Test fun stopThenRotate() = scenario("stop-then-rotate") {
-        trace("open on a text field") { open() }
-        trace("speech") { speak() }
-        trace("Stop") { press(R.id.microphone) }
-        trace("rotate to landscape") { rotate(Surface.ROTATION_90) }
-        released()
-        trace("text prepared") { finish() }
-        trace("rotation settled") { advance(ROTATION_SETTLE_MS); finish() }
+        stopThenRotateSteps({ name, action -> trace(name, action) }) { released() }
         assertEquals(1, commits())
     }
 

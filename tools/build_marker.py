@@ -8,6 +8,7 @@ the clean build of its commit.
 
 python3 tools/build_marker.py            prints commit=…;hash=… for this checkout
 python3 tools/build_marker.py --runtime-aar PATH    includes the selected runtime override
+python3 tools/build_marker.py --native-abis ABIS    includes the effective comma-separated ABI filters
 python3 tools/build_marker.py --check    compares the merged manifests the gate built; exit 1 on a problem
 """
 import argparse
@@ -42,7 +43,7 @@ def _digest(path):
     return digest.digest()
 
 
-def identity(root=ROOT, runtime_aar=None):
+def identity(root=ROOT, runtime_aar=None, native_abis=None):
     """`commit=…;hash=…`: HEAD and a hash over HEAD and every build input as it is on disk."""
     root = Path(root)
     commit = _git(root, 'rev-parse', 'HEAD').decode().strip()
@@ -58,6 +59,8 @@ def identity(root=ROOT, runtime_aar=None):
         digest.update(name.encode() + b'\0' + (_digest(path) if path.is_file() or path.is_symlink() else b'missing'))
     if runtime_aar is not None:
         digest.update(b'\0nativeRoleProfilerAar\0' + _digest(Path(runtime_aar)))
+    if native_abis is not None:
+        digest.update(b'\0nativeAbiFilters\0' + b'\0'.join(abi.encode() for abi in sorted(set(native_abis))))
     return f'commit={commit};hash={digest.hexdigest()}'
 
 
@@ -101,6 +104,7 @@ def main(arguments):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--runtime-aar', type=Path)
+    parser.add_argument('--native-abis', type=lambda value: value.split(',') if value else [])
     args = parser.parse_args(arguments)
     if args.check:
         problems = manifest_problems(*built_manifests())
@@ -109,7 +113,7 @@ def main(arguments):
         return 1 if problems else 0
     if args.runtime_aar is not None and not args.runtime_aar.is_file():
         parser.error(f'runtime AAR is not a file: {args.runtime_aar}')
-    print(identity(runtime_aar=args.runtime_aar))
+    print(identity(runtime_aar=args.runtime_aar, native_abis=args.native_abis))
     return 0
 
 

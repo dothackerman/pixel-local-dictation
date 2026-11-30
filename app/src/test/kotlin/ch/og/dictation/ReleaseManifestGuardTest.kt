@@ -59,4 +59,3 @@ class ReleaseManifestGuardTest {
         assertEquals(listOf("voice"), subtypes.map { it.getAttributeNS(android, "imeSubtypeMode") })
     }
 }
-
