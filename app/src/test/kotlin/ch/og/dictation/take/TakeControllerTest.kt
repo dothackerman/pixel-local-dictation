@@ -141,7 +141,7 @@ class TakeControllerTest {
             if (stopFails) error("synthetic stop failure")
         }
         override fun release() {
-            releaseGate?.await(5, TimeUnit.SECONDS)
+            releaseGate?.await()
             if (releases.incrementAndGet() <= failedReleases) error("synthetic release failure")
         }
         fun say() { frames.add(shortArrayOf(1000)) }
@@ -2063,6 +2063,18 @@ class TakeControllerTest {
         assertFalse(frame().stopGlyph)
     }
 
+    /** The gap timer starts stopping capture; hold the platform acknowledgement while checking that frame. */
+    private fun assertStoppingAsTheGapEnds(message: String = "at the end of the rotation gap") {
+        val gate = CountDownLatch(1)
+        input.releaseGate = gate
+        try {
+            scheduler.advance(1)
+            assertEquals(message, "stopping", status())
+        } finally {
+            gate.countDown()
+        }
+    }
+
     @Test fun aRotationThatHidesThePanelKeepsTheTakeAndStopInsertsOnceIntoTheReturnedField() {
         recordingWithSpeech()
         val next = rotateHidden()
@@ -2097,8 +2109,7 @@ class TakeControllerTest {
         scheduler.advance(2999)
         assertHeldForTheRotation()
         assertEquals("recording", status())
-        scheduler.advance(1)
-        assertEquals("stopping", status())
+        assertStoppingAsTheGapEnds()
         awaitInterruptedInHistory()
         assertNothingWritten()
         assertEquals(emptyList<String>(), next.written)
@@ -2121,8 +2132,7 @@ class TakeControllerTest {
         scheduler.advance(2000)
         assertTrue("2999 ms after the first hold", controller.takeActive)
         assertEquals("recording", status())
-        scheduler.advance(1)
-        assertEquals("3000 ms after the first hold, not after the second", "stopping", status())
+        assertStoppingAsTheGapEnds("3000 ms after the first hold, not after the second")
         awaitInterruptedInHistory()
         assertNothingWritten()
     }
@@ -2171,8 +2181,7 @@ class TakeControllerTest {
         scheduler.advance(2999)
         assertTrue("the gap counts from the hide, the first hold", controller.takeActive)
         assertEquals("recording", status())
-        scheduler.advance(1)
-        assertEquals("stopping", status())
+        assertStoppingAsTheGapEnds()
         awaitInterruptedInHistory()
         assertNothingWritten()
     }
@@ -2276,8 +2285,7 @@ class TakeControllerTest {
         scheduler.advance(2999)
         assertTrue(controller.takeActive)
         assertEquals(0, host.panelRequests)
-        scheduler.advance(1)
-        assertEquals("stopping", status())
+        assertStoppingAsTheGapEnds()
         awaitInterruptedInHistory()
         assertNothingWritten()
         assertEquals(0, host.panelRequests)

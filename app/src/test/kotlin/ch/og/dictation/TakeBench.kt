@@ -25,6 +25,7 @@ import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputBinding
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
@@ -55,7 +56,7 @@ class TakeBench : AutoCloseable {
     /** The microphone: frames are captured only while started; its release waits for [releaseMicrophone]. */
     private class Input(private val releaseGate: CountDownLatch) : Recorder.AudioInput {
         override val bufferSize = 8
-        val releases = AtomicInteger()
+        private val releaseWorker = CompletableFuture<Thread>()
         private val frames = LinkedBlockingQueue<ShortArray>()
         @Volatile var running = false
         override fun start() { frames.clear(); running = true }
@@ -65,7 +66,18 @@ class TakeBench : AutoCloseable {
             return if (frame.isEmpty()) -1 else frame.size
         }
         override fun stop() { running = false; frames.offer(shortArrayOf()) }
-        override fun release() { releaseGate.await(5, TimeUnit.SECONDS); releases.incrementAndGet() }
+        override fun release() {
+            releaseGate.await()
+            releaseWorker.complete(Thread.currentThread())
+        }
+
+        /** The capture worker posts ownership and take callbacks after the platform release returns. */
+        fun awaitReleaseCallbacks() {
+            val worker = releaseWorker.get(3, TimeUnit.SECONDS)
+            worker.join(TimeUnit.SECONDS.toMillis(3))
+            assertFalse("capture worker did not finish releasing the microphone", worker.isAlive)
+        }
+
         fun feed(sample: Short) { if (running) frames.add(shortArrayOf(sample)) }
     }
 
@@ -181,7 +193,8 @@ class TakeBench : AutoCloseable {
     /** The microphone's release, which waits for this step, completes. */
     fun releaseMicrophone() {
         releaseGate.countDown()
-        await { input.releases.get() == 1 }
+        input.awaitReleaseCallbacks()
+        pump()
     }
 
     /** The recognizer finishes and History acknowledges, until nothing is left to do. */
