@@ -95,7 +95,6 @@ open class HistoryActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.history_clear_item -> { onClearMenu(); true }
                 R.id.history_marks_item -> { showMarks(null); true }
-                R.id.history_copy_item -> { selected?.let(::copy); true }
                 R.id.history_delete_item -> { selected?.let(::requestDelete); true }
                 else -> false
             }
@@ -293,7 +292,7 @@ open class HistoryActivity : AppCompatActivity() {
         load({ it.get(id) }) { current ->
             current.fold({ saved ->
                 if (saved == null || isClearTarget(id)) { leaveDetailMissing(); return@fold }
-                copyTranscript(this, saved.text)
+                copyHistoryText(this, saved.text)
             }, { selected = null; readError = true; removeDetail(); renderList() })
         }
     }
@@ -346,8 +345,6 @@ open class HistoryActivity : AppCompatActivity() {
             isEnabled = if (retrying) !busy else !busy && hasHistoryTargets
         }
         toolbar.menu.findItem(R.id.history_marks_item)?.isVisible = detail == null
-        // Copy and Delete are the detail's icon actions; the list has its own per-row gestures.
-        toolbar.menu.findItem(R.id.history_copy_item)?.isVisible = detail != null
         toolbar.menu.findItem(R.id.history_delete_item)?.isVisible = detail != null
     }
 
@@ -416,7 +413,7 @@ open class HistoryActivity : AppCompatActivity() {
         is HistoryDay.Date -> HistoryRows.dayText(timestamp)
     }
 
-    /** Overflow icons shown (the marks sheet's info, the error-coloured Clear); Delete's 16dp gap. */
+    /** Overflow icons shown (the marks sheet's info and the error-coloured Clear). */
     @SuppressLint("RestrictedApi")
     private fun styleMenu() {
         (toolbar.menu as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true)

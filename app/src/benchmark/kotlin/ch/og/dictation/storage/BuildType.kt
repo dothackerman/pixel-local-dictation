@@ -14,6 +14,7 @@ internal fun copyTarget(system: Clipboard): Clipboard = InAppClipboard()
 
 /** The lab build's Copy target: the last copied text, held in this process only. */
 internal class InAppClipboard : Clipboard {
+    override val staysInApp = true
     @Volatile var text: String? = null
         private set
     override fun copy(text: String) { this.text = text }

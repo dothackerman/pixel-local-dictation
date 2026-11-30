@@ -139,7 +139,6 @@ class HistoryClearTest : HistoryPageCase() {
         assertEquals("Synthetic row blocked for retry", onHistoryThread { store.get(blockedId) }?.text)
         assertTrue(onHistoryThread { store.list() }.any { it.id == blockedId })
         awaitGone(first.get(), "Synthetic row blocked for retry")
-        assertFalse(shows(first.get(), app.getString(R.string.history_copy_transcript)))
 
         HistoryProcess.owner.register(later)
         onHistoryThread { HistoryIo.store(root).save(HistoryEntry(later, 20, "Synthetic post-boundary take")) }
@@ -159,26 +158,21 @@ class HistoryClearTest : HistoryPageCase() {
         assertFalse(shows(page, app.getString(R.string.history_clear_error)))
     }
 
-    @Test fun staleDetailCopyCannotCopyTextAfterClearAcceptance() {
+    @Test fun staleRowCannotCopyAfterClearAcceptance() {
         val id = UUID.randomUUID().toString()
         val transcript = "Synthetic text removed by Clear"
         save(HistoryEntry(id, 10, transcript))
         val page = open().get()
-        click(awaitRow(page, transcript))
-        val staleCopyButton = awaitText(page, app.getString(R.string.history_copy_transcript), exact = true)
-        // The detail page has its own title and no Clear History.
-        assertFalse(toolbar(page).menu.findItem(R.id.history_clear_item).isVisible)
+        val staleRow = awaitRow(page, transcript)
         app.wiring.storage.clipboard.copy("keep existing clipboard")
-        // A Clear accepted while the detail is open (the list page's menu is the only entry point).
         val accepted = HistoryIo.acceptClear(root, setOf(id)) ?: error("clear not accepted")
         onHistoryThread { HistoryIo.store(root).clear(accepted.ids); HistoryIo.finishClear(root, accepted.token, true) }
 
-        staleCopyButton.performClick()
+        assertTrue(staleRow.performLongClick())
         awaitText(page, app.getString(R.string.history_missing))
         awaitGone(page, transcript)
-        assertNull("back on the list", page.findViewById<View>(R.id.history_detail_text))
+        assertNull(page.findViewById<View>(R.id.history_detail_text))
         assertEquals("keep existing clipboard", lastCopy(app))
-        assertFalse(shows(page, app.getString(R.string.history_copy_transcript), exact = true))
     }
 
     @Test @Config(qualifiers = "w320dp-h569dp-port-xhdpi")
@@ -195,9 +189,9 @@ class HistoryClearTest : HistoryPageCase() {
         assertTrue(delete.width >= (48 * density).toInt() && delete.height >= (48 * density).toInt())
         assertTrue("the row and its trash fit the screen", IntArray(2).also(delete::getLocationOnScreen)[0] + delete.width <= width)
         click(body)
-        val copy = awaitText(page, app.getString(R.string.history_copy_transcript), exact = true)
-        assertTrue(copy.height >= (48 * density).toInt() && copy.width >= (48 * density).toInt())
-        assertTrue(IntArray(2).also(copy::getLocationOnScreen)[0] + copy.width <= width)
+        val detailDelete = awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
+        assertTrue(detailDelete.height >= (48 * density).toInt() && detailDelete.width >= (48 * density).toInt())
+        assertTrue(IntArray(2).also(detailDelete::getLocationOnScreen)[0] + detailDelete.width <= width)
         val scroll = find(page.findViewById(R.id.history_detail_container)) { it is ScrollView } ?: error("History detail scroll view missing")
         assertTrue(scroll.width <= width)
         page.onBackPressedDispatcher.onBackPressed()

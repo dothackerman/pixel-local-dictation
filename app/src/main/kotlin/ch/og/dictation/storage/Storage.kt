@@ -17,6 +17,7 @@ interface Preferences {
 
 /** Where Copy puts a take's text. */
 fun interface Clipboard {
+    val staysInApp: Boolean get() = false
     fun copy(text: String)
 }
 

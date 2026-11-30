@@ -51,7 +51,6 @@ class HistoryErrorTest : HistoryPageCase() {
         undoWindow = 60_000
         val page = open().get()
         click(awaitRow(page, "Synthetic deletion test"))
-        awaitText(page, app.getString(R.string.history_copy_transcript))
         assertEquals(app.getString(R.string.marker_not_inserted_line), page.findViewById<TextView>(R.id.history_detail_marker_text).text.toString())
         val temp = File(root, "$id.tmp")
         assertTrue(temp.mkdir())
@@ -66,17 +65,17 @@ class HistoryErrorTest : HistoryPageCase() {
         assertNotNull(onHistoryThread { store.get(id) })
     }
 
-    @Test fun staleDetailCannotCopyAfterTheTranscriptIsGone() {
+    @Test fun staleRowCannotCopyAfterTheTranscriptIsGone() {
         val id = UUID.randomUUID().toString()
-        save(HistoryEntry(id, 123, "Synthetic deletion test"))
+        val transcript = "Synthetic deletion test"
+        save(HistoryEntry(id, 123, transcript))
         val page = open().get()
-        click(awaitRow(page, "Synthetic deletion test"))
-        val copy = awaitText(page, app.getString(R.string.history_copy_transcript), exact = true)
+        val staleRow = awaitRow(page, transcript)
         onHistoryThread { store.delete(id) }
         app.wiring.storage.clipboard.copy("copied earlier")
-        copy.performClick()
+        assertTrue(staleRow.performLongClick())
         awaitText(page, app.getString(R.string.history_missing))
-        assertFalse(shows(page, app.getString(R.string.history_copy_transcript)))
+        awaitGone(page, transcript)
         assertEquals("nothing was copied", "copied earlier", lastCopy(app))
     }
 }

@@ -79,7 +79,7 @@ class HistoryUndoDeleteTest : HistoryPageCase() {
         val before = first()
         assertTrue("scrolled: $before", before > 5)
         click(find(list) { it is TextView && it.isShown && it.id == R.id.history_row_preview }!!)
-        awaitText(page, app.getString(R.string.history_copy_transcript))
+        awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
         page.onBackPressedDispatcher.onBackPressed()
         // Before the reload answers: the rows are still there and nothing says Loading.
         assertFalse(page.findViewById<View>(R.id.history_status).visibility == View.VISIBLE &&
