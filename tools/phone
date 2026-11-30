@@ -253,9 +253,10 @@ class Device:
         if not paths:
             return {'installed': False}
         dump = self.shell('dumpsys package ' + pkg)
+        version_code = re.search(r'^\s*versionCode=([0-9]+)(?=\s|$)', dump, re.M)
         version_name = (re.search(r'\bversionName=(\S+)', dump) or [0, 'null'])[1]
         info = {'installed': True,
-                'versionCode': int((re.search(r'\bversionCode=(\d+)', dump) or [0, 0])[1]),
+                'versionCode': int(version_code[1]) if version_code else None,
                 'versionName': None if version_name == 'null' else version_name}
         if pkg in FUTO:
             return info
@@ -554,8 +555,7 @@ class Phone:
         mark = {key: release.get(key) for key in ('sha256', 'versionCode', 'last_update')}
         unread = sorted(key for key, value in mark.items() if value is None)
         if unread:
-            raise Failed('cannot read release %s from the package manager; nothing installed or removed'
-                         % ', '.join(unread))
+            raise Failed('cannot read release %s from the package manager' % ', '.join(unread))
         return mark
 
     def release_changed(self, before):
@@ -573,6 +573,10 @@ class Phone:
         ime = self.device.ime(of)
         if ime['bound'] or ime['input_shown']:
             raise Refused('%s refused: the %s keyboard is in use right now' % (verb, 'lab' if of == LAB_APP else 'dictation'))
+
+    def require_idle_keyboards(self, verb):
+        self.not_live(verb)
+        self.not_live(verb, of=PKG)
 
     def markers(self):
         """sha256 -> marker of every APK `install` accepted or a later verb read from the phone."""
@@ -883,8 +887,7 @@ class Phone:
             raise Refused('run refused: %s holds Lab run classes; they measure and never run as tests; use measure'
                           % LAB_RUN)
         self.lab_build('run')
-        self.not_live('run')
-        self.not_live('run', of=PKG)  # nor while the owner dictates on release
+        self.require_idle_keyboards('run')
         folder, output, _ = self.instrumented('run', classes, pairs, timeout)
         ok = re.search(r'^OK \(\d+ tests?\)', output, re.M) and 'INSTRUMENTATION_CODE: -1' in output
         return {'outcome': 'passed' if ok else 'failed', 'path': str(folder),
@@ -901,7 +904,7 @@ class Phone:
             raise Refused('measure refused: inputs= is gone (#99); push the inputs under DIR/labrun-inputs/')
         pairs = self.extras(arguments)
         self.lab_build('measure')
-        self.not_live('measure')
+        self.require_idle_keyboards('measure')
         model = set(self.kept_model())
         before = self.device.inventory(LAB_FOLDER) or {}
         folder, output, error = self.instrumented('measure', classes, pairs, timeout)
@@ -1053,8 +1056,8 @@ USAGE = """App-scoped phone access for release (ch.og.dictation) and the lab app
   uninstall                       removes the lab app and its test package, and once release is marked
                                   the 0.2.5 test package; never release
 Exit 0 ok · 3 refused (policy) · 1 failed (device; retry allowed).
-install, run, measure, restore, stop, uninstall refuse while the keyboard they touch is in use; run also
-while the release keyboard is.
+install, run, measure, restore, stop, uninstall refuse while the keyboard they touch is in use;
+run and measure also refuse while the release keyboard is in use.
 Build marker: a debuggable APK must carry the test layout and be the lab app, a release APK the owner
 layout and be release, the test APK the app's marker; an APK without a marker is refused by check,
 install and run. run, measure and push need that lab build installed.

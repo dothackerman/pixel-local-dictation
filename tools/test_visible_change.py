@@ -3,8 +3,10 @@ import io
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import visible_change
 
@@ -20,6 +22,7 @@ class VisibleChangeTests(unittest.TestCase):
         self.rendered = dict(STATES)
         self.sequences = {}
         self.renders = 0
+        self.render_status = 0
 
     def render(self, gallery):
         """Stands in for the Gradle run: AFTER holds the state images; a differing sequence leaves both sides."""
@@ -33,6 +36,7 @@ class VisibleChangeTests(unittest.TestCase):
             for side, content in (('before', before), ('after', after)):
                 if content is not None:
                     self.write(f'{side}/sequences/{name}', content)
+        return self.render_status
 
     def write(self, name, content):
         path = self.gallery / name
@@ -53,6 +57,39 @@ class VisibleChangeTests(unittest.TestCase):
         self.assertEqual((0, '3 images, none differs from BEFORE\n'), self.run_tool('compare'))
         self.assertEqual(2, self.renders)
         self.assertFalse((self.gallery / 'pairs').exists())
+
+    def test_failed_render_preserves_the_before_images(self):
+        self.run_tool('before')
+        self.rendered['states/portrait-light/idle.png'] = b'changed'
+        self.render_status = 7
+        code, output = self.run_tool('before')
+        self.assertEqual(7, code)
+        self.assertIn('gallery render failed', output)
+        self.assertEqual(b'idle', (self.gallery / 'before/states/portrait-light/idle.png').read_bytes())
+
+    def test_a_failed_render_cannot_pass_with_identical_images(self):
+        self.run_tool('before')
+        self.render_status = 7
+        code, output = self.run_tool('compare')
+        self.assertEqual(7, code)
+        self.assertIn('gallery render failed', output)
+        self.assertNotIn('none differs', output)
+
+    def test_failed_render_still_pairs_frames_without_state_images(self):
+        self.run_tool('before')
+        self.rendered = {}
+        self.sequences = {'back/portrait-light/01.png': (b'opening', b'idle')}
+        self.render_status = 7
+        code, output = self.run_tool('compare')
+        self.assertEqual(7, code)
+        self.assertEqual(['sequences/back/portrait-light/01.AFTER.png',
+                          'sequences/back/portrait-light/01.BEFORE.png'], self.pairs())
+        self.assertIn(visible_change.RULE, output)
+
+    def test_the_gradle_process_exit_status_reaches_the_tool(self):
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 7)):
+            code = visible_change.run('compare', self.gallery, io.StringIO())
+        self.assertEqual(7, code)
 
     def test_changed_image_fails_with_its_pair_the_list_and_the_rule(self):
         self.run_tool('before')

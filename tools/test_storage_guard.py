@@ -35,7 +35,7 @@ class GuardTests(unittest.TestCase):
                     root = self.tree({source: 'package x\n' + line + '\n'})
                     self.assertEqual([f'{source}:2: {rule}: {line}'], storage_guard.problems(root, {}), line)
 
-    def test_storage_itself_comments_and_host_tests_are_not_checked(self):
+    def test_storage_clipboard_comments_and_host_tests_are_allowed(self):
         call = 'val c = getSystemService(ClipboardManager::class.java)\n'
         root = self.tree({
             'app/src/main/kotlin/ch/og/dictation/storage/Storage.kt': call,
@@ -46,6 +46,15 @@ class GuardTests(unittest.TestCase):
         self.assertEqual([], storage_guard.problems(root, {}))
         device = self.tree({'app/src/androidTest/kotlin/ch/og/dictation/storage/Sneak.kt': call})
         self.assertEqual(1, len(storage_guard.problems(device, {})))
+
+    def test_shell_calls_are_refused_inside_storage_in_every_build_type(self):
+        for source in ('main', 'benchmark', 'release'):
+            name = f'app/src/{source}/kotlin/ch/og/dictation/storage/Storage.kt'
+            for rule in ('process execution', 'test-automation shell'):
+                for line in PLANTED[rule]:
+                    with self.subTest(source=source, line=line):
+                        root = self.tree({name: line})
+                        self.assertEqual([f'{name}:1: {rule}: {line}'], storage_guard.problems(root, {}))
 
     def test_a_named_exception_covers_only_its_file_and_kind_and_must_still_be_needed(self):
         name = 'app/src/androidTest/kotlin/ch/og/dictation/ATest.kt'

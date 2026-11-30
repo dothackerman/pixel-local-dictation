@@ -3,8 +3,8 @@
 
 Both survive the lab app's own package (#98): the system clipboard is one for all apps, and a shell in
 the lab app's instrumentation can act on release (`pm clear ch.og.dictation`). Checked: app, lab-build
-and device-test sources. Storage is `ch/og/dictation/storage/` in the app's source sets. A banned call
-anywhere else needs a named exception; EXCEPTIONS is empty. An exception nothing needs fails too.
+and device-test sources. Only the clipboard rule exempts `ch/og/dictation/storage/` in the app's
+source sets. A banned call needs a named exception. EXCEPTIONS is empty; unused exceptions fail.
 
 Also checked: app and test manifest carry the build marker entry the wrapper reads.
 
@@ -39,11 +39,14 @@ def problems(root=ROOT, exceptions=None):
     for source in SOURCES:
         for path in sorted((root / source).rglob('*')):
             name = path.relative_to(root).as_posix()
-            if path.suffix not in ('.kt', '.java') or name.startswith(STORAGE):
+            if path.suffix not in ('.kt', '.java'):
                 continue
+            in_storage = name.startswith(STORAGE)
             text = path.read_text(encoding='utf-8')
             for number, (line, original) in enumerate(zip(code(text).splitlines(), text.splitlines()), 1):
                 for rule, pattern in RULES.items():
+                    if rule == 'clipboard service' and in_storage:
+                        continue
                     if not pattern.search(line):
                         continue
                     if rule in exceptions.get(name, {}):

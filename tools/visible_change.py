@@ -10,7 +10,8 @@ PanelFrameSequenceTest (golden frame sequences; a scenario that differs leaves e
 golden and of its new sequence in GALLERY/before|after/sequences). compare fails on any changed, added
 or removed image and on any differing sequence, puts the pairs into GALLERY/pairs as
 <image>.BEFORE.png and <image>.AFTER.png with list.txt, and prints the rule. --no-render compares
-what GALLERY/after holds, for example right after the quality gate.
+what GALLERY/after holds, for example right after the quality gate. A failed render leaves the
+stored BEFORE intact and compare still pairs the images it can use.
 
 GALLERY is app/build/panel-gallery, a gitignored build folder: a Gradle clean deletes BEFORE with it.
 """
@@ -33,6 +34,7 @@ def gradle_render(gallery):
     """Runs the rendering host tests again. A differing golden sequence fails the run; its images are the result."""
     from quality import jvm_environment
     shutil.rmtree(gallery / 'after', ignore_errors=True)
+    shutil.rmtree(gallery / 'before' / 'sequences', ignore_errors=True)
     environment = jvm_environment(ROOT, os.environ.copy())
     conventional_sdk = Path.home() / 'Android/Sdk'
     if 'ANDROID_HOME' not in environment and conventional_sdk.is_dir():
@@ -40,7 +42,8 @@ def gradle_render(gallery):
     command = [str(ROOT / 'gradlew'), '--offline', '-q', 'testBenchmarkUnitTest', '--rerun']
     for renderer in RENDERERS:
         command += ['--tests', renderer]
-    subprocess.run(command, cwd=ROOT, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.run(command, cwd=ROOT, env=environment, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode
 
 
 def images(folder):
@@ -68,13 +71,18 @@ def store_before(gallery, out):
     return 0
 
 
-def compare(gallery, out):
+def compare(gallery, out, partial=False):
     before, after, pairs = images(gallery / 'before'), images(gallery / 'after'), gallery / 'pairs'
     shutil.rmtree(pairs, ignore_errors=True)
     if not any(name.startswith('states/') for name in before):
         print(f'no BEFORE images in {gallery / "before"}: store them at the ticket\'s start with: '
               'python3 tools/visible_change.py before', file=out)
-        return 1
+        if not partial:
+            return 1
+        after = {name: path for name, path in after.items() if name.startswith('sequences/')}
+    if partial:
+        # A render that stopped early cannot establish a state or screen was removed.
+        before = {name: path for name, path in before.items() if name in after or name.startswith('sequences/')}
     listed, differing = [], 0
     for name in sorted(before.keys() | after.keys()):
         sides = {'BEFORE': before.get(name), 'AFTER': after.get(name)}
@@ -91,7 +99,8 @@ def compare(gallery, out):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
     if not listed:
-        print(f'{count(len(after))}, none differs from BEFORE', file=out)
+        if not partial:
+            print(f'{count(len(after))}, none differs from BEFORE', file=out)
         return 0
     listing = '\n'.join(listed) + '\n'
     (pairs / 'list.txt').write_text(listing)
@@ -104,8 +113,11 @@ def compare(gallery, out):
 
 def run(verb, gallery=GALLERY, out=sys.stdout, render=gradle_render):
     gallery = Path(gallery).resolve()
-    if render:
-        render(gallery)
+    if render and (status := render(gallery)):
+        print(f'gallery render failed (Gradle exit {status})', file=out)
+        if verb == 'compare':
+            compare(gallery, out, partial=True)
+        return status
     if not images(gallery / 'after' / 'states'):
         print(f'no images in {gallery / "after" / "states"}: the gallery render failed', file=out)
         return 1

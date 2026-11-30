@@ -519,11 +519,14 @@ class LabBuildGuardTests(PhoneCase):
                 self.refused('in use', *argv)
         self.assertEqual(self.did('instrument'), [])
 
-    def test_run_is_refused_while_the_owner_dictates_on_release(self):
-        self.device.release_ime['bound'] = True
-        self.refused('dictation keyboard is in use', 'run', NS + '.NormalBaselineTest')
+    def test_run_and_measure_are_refused_while_the_owner_dictates_on_release(self):
+        for active in ('bound', 'input_shown'):
+            self.device.release_ime[active] = True
+            for argv in (['run', NS + '.NormalBaselineTest'], ['measure', LAB_RUN_CLASS]):
+                with self.subTest(active=active, verb=argv[0]):
+                    self.refused('dictation keyboard is in use', *argv)
+            self.device.release_ime[active] = False
         self.assertEqual(self.did('instrument'), [])
-        self.device.release_ime['bound'] = False
         self.assertEqual(self.call('run', NS + '.NormalBaselineTest')['outcome'], 'passed')
 
     def test_run_refuses_classes_of_the_lab_run_package(self):
@@ -784,6 +787,22 @@ class AdapterArgvTests(unittest.TestCase):
         device, runner = self.device({'pm path': (1, '', '')})
         self.assertEqual(device.package(phone.FUTO[1]), {'installed': False})
         self.assertEqual(device.package(TEST), {'installed': False})
+
+    def test_release_version_code_distinguishes_zero_from_unreadable_evidence(self):
+        for version_line, version_code in (('versionCode=0 minSdk=36', 0), ('', None),
+                                           ('versionCode=unknown', None), ('versionCode=12invalid', None)):
+            with self.subTest(version_line=version_line), tempfile.TemporaryDirectory() as state:
+                dump = f'  {version_line}\n  appId=10100\n  lastUpdateTime=2026-11-20 08:00:00\n'
+                device, runner = self.device({
+                    'pm path ' + RELEASE: (0, 'package:/data/app/r/base.apk\n', ''),
+                    'dumpsys package ' + RELEASE: (0, dump, ''),
+                    'sha256sum': (0, 'c' * 64 + '  /data/app/r/base.apk\n', ''),
+                })
+                self.assertEqual(version_code, device.package(RELEASE)['versionCode'])
+                if version_code is None:
+                    with self.assertRaisesRegex(phone.Failed, 'cannot read release versionCode'):
+                        phone.dispatch(['uninstall'], phone.Phone(device, Path(state)))
+                    self.assertFalse(any('uninstall' in argv for argv in runner.argv))
 
     def test_uid_is_parsed_from_grapheneos_dump_or_refused_never_guessed_as_root(self):
         answers = {'pm path': (0, 'package:/data/app/x/base.apk\n', ''), 'sha256sum': (0, 'c' * 64 + '  x\n', ''),
@@ -1425,7 +1444,8 @@ class UsageTests(PhoneCase):
         for text in ('install APP.apk TEST.apk', '--promote', 'push DIR [--model]', 'snapshot --switch NAME',
                      'restore --switch NAME', 'pull --switch', 'corpus/lab/model', 'files/timing-receipts',
                      'One-time switch', 'measure CLASS', 'Reports completed', 'files/lab/labrun-inputs',
-                     APP, TEST, 'corpus/lab/model --model once', 'Any checkout or worktree'):
+                     APP, TEST, 'corpus/lab/model --model once', 'Any checkout or worktree',
+                     'run and measure also refuse while the release keyboard is in use'):
             self.assertIn(text, usage)
         # The owner's work, which agents never do (#98).
         for text in ('agents never change phone settings or FUTO', 'enable "Local dictation lab"', 'the microphone',

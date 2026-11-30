@@ -1,6 +1,8 @@
 """Build marker: layout, commit and a hash over the build's inputs (ADR-029)."""
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -66,6 +68,29 @@ class IdentityTests(unittest.TestCase):
         self.assertNotEqual(clean, with_library)
         (self.root / 'app/libs/runtime.aar').write_bytes(b'other')
         self.assertNotEqual(with_library, build_marker.identity(self.root))
+
+    def test_selected_native_runtime_changes_the_marker_when_its_bytes_change(self):
+        aar = self.root / 'outside-app' / 'profiled.aar'
+        aar.parent.mkdir()
+        aar.write_bytes(b'first runtime')
+        script = self.root / 'tools/build_marker.py'
+        script.parent.mkdir()
+        shutil.copyfile(build_marker.__file__, script)
+        cli = [sys.executable, str(script), '--runtime-aar', str(aar)]
+        before = subprocess.check_output(cli, cwd=self.root, text=True).strip()
+        aar.write_bytes(b'second runtime')
+        after = subprocess.check_output(cli, cwd=self.root, text=True).strip()
+
+        self.assertEqual(before.split(';')[0], after.split(';')[0])
+        self.assertNotEqual(before, after)
+        release, lab, test = [self.root / name for name in ('release.xml', 'lab.xml', 'test.xml')]
+        for path, value in ((release, 'layout=owner;' + before), (lab, 'layout=test;' + before),
+                            (test, 'layout=test;' + after)):
+            path.write_text(f'<manifest {ANDROID}><application>'
+                            f'<meta-data android:name="{build_marker.NAME}" android:value="{value}" />'
+                            '</application></manifest>')
+        self.assertEqual(['test APK: marker differs from the lab build'],
+                         build_marker.manifest_problems(release, lab, test))
 
     def test_a_new_commit_changes_commit_and_hash(self):
         before = build_marker.identity(self.root)

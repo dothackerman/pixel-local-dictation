@@ -7,8 +7,10 @@ takes the rest from this tool; the hash covers the build's inputs, so a dirty tr
 the clean build of its commit.
 
 python3 tools/build_marker.py            prints commit=…;hash=… for this checkout
+python3 tools/build_marker.py --runtime-aar PATH    includes the selected runtime override
 python3 tools/build_marker.py --check    compares the merged manifests the gate built; exit 1 on a problem
 """
+import argparse
 import hashlib
 import re
 import subprocess
@@ -40,7 +42,7 @@ def _digest(path):
     return digest.digest()
 
 
-def identity(root=ROOT):
+def identity(root=ROOT, runtime_aar=None):
     """`commit=…;hash=…`: HEAD and a hash over HEAD and every build input as it is on disk."""
     root = Path(root)
     commit = _git(root, 'rev-parse', 'HEAD').decode().strip()
@@ -54,6 +56,8 @@ def identity(root=ROOT):
         if path.is_dir():
             continue
         digest.update(name.encode() + b'\0' + (_digest(path) if path.is_file() or path.is_symlink() else b'missing'))
+    if runtime_aar is not None:
+        digest.update(b'\0nativeRoleProfilerAar\0' + _digest(Path(runtime_aar)))
     return f'commit={commit};hash={digest.hexdigest()}'
 
 
@@ -93,15 +97,19 @@ def built_manifests(root=ROOT):
 
 
 def main(arguments):
-    if arguments == ['--check']:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--check', action='store_true')
+    mode.add_argument('--runtime-aar', type=Path)
+    args = parser.parse_args(arguments)
+    if args.check:
         problems = manifest_problems(*built_manifests())
         if problems:
             print('\n'.join(problems), file=sys.stderr)
         return 1 if problems else 0
-    if arguments:
-        print(__doc__, file=sys.stderr)
-        return 2
-    print(identity())
+    if args.runtime_aar is not None and not args.runtime_aar.is_file():
+        parser.error(f'runtime AAR is not a file: {args.runtime_aar}')
+    print(identity(runtime_aar=args.runtime_aar))
     return 0
 
 

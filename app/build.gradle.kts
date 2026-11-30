@@ -21,10 +21,14 @@ val signingProblem: String? = when {
     else -> null
 }
 
+val runtimeAarOverride = providers.gradleProperty("nativeRoleProfilerAar").map { file(it) }.orNull
+val runtimeAar = runtimeAarOverride ?: file("libs/sherpa-onnx-1.13.8.aar")
+
 // Build marker (ADR-029): layout word, commit and a hash over the build's inputs; the same value in the
 // app and its test APK. The phone wrapper tells release (`owner`) from the lab build (`test`) by it.
 val buildIdentity: String = providers.exec {
     commandLine("python3", rootProject.layout.projectDirectory.file("tools/build_marker.py").asFile.path)
+    runtimeAarOverride?.let { args("--runtime-aar", it.path) }
 }.standardOutput.asText.get().trim()
 
 android {
@@ -122,7 +126,7 @@ tasks.matching { it.name.matches(Regex("pre(Release|Benchmark)(AndroidTest)?Buil
 dependencies {
     implementation("com.google.android.material:material:1.14.0")
     // Recognizer runtime (ADR-003). tools/assets/fetch-assets.sh provides the AAR and the model assets.
-    implementation(files(providers.gradleProperty("nativeRoleProfilerAar").orElse("libs/sherpa-onnx-1.13.8.aar").get()))
+    implementation(files(runtimeAar))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
     // Real org.json for laptop unit tests of Variant.parse (the Android stub throws "not mocked").
