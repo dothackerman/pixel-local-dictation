@@ -4,12 +4,20 @@ import ch.og.dictation.storage.lastCopy
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
+import android.text.Selection
+import android.text.Spannable
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.TextView
 import java.io.File
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -20,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 /** The History page through its real layouts: list, detail, Undo delete, warning row. */
 @RunWith(RobolectricTestRunner::class)
@@ -90,7 +99,7 @@ class HistoryScreenTest {
         assertEquals(View.GONE, page.findViewById<View>(R.id.history_empty).visibility)
     }
 
-    @Test fun deleteNeedsNoDialogHidesTheRowAtOnceAndUndoRestoresIt() {
+    @Test fun deleteHidesTheRowAtOnceAndUndoStillRestoresItAfterCopyingAnotherRow() {
         val page = open()
         val rowDelete = firstRow(page).findViewById<View>(R.id.history_row_delete)
         rowDelete.performClick()
@@ -101,6 +110,10 @@ class HistoryScreenTest {
         assertTrue("transcript stays stored while Undo is open", File(root, "$a.history").exists())
         // Nothing is written inside the window: after a process death a fresh page lists the row again.
         assertFalse(File(root, "$a.deleted").exists())
+        // Holding the remaining row at its time also copies, without taking Undo away.
+        longPress(page, firstRow(page).findViewById(R.id.history_row_time))
+        settle { clipText() == "Second synthetic transcript" }
+        assertEquals("Copied to the lab clipboard", ShadowToast.getTextOfLatestToast())
         val undo = texts(page.window.decorView).first { it.text.toString() == app.getString(R.string.dictionary_undo) }
         undo.performClick()
         shadowOf(Looper.getMainLooper()).idle()
@@ -136,39 +149,20 @@ class HistoryScreenTest {
     private fun clipText() = lastCopy(app)
     private fun toolbar(page: Page) = page.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.history_toolbar)
 
-    @Test fun detailHasItsOwnTitleIconActionsInOrderAndNoClearHistoryOrTextButtons() {
+    @Test fun detailHasItsOwnTitleAndOnlyTheDeleteAction() {
         val page = open()
         firstRow(page).findViewById<View>(R.id.history_row_body).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         val toolbar = toolbar(page)
         assertEquals(HistoryRows.dayText(200), toolbar.title.toString())
-        assertFalse(toolbar.menu.findItem(R.id.history_clear_item).isVisible)
-        assertFalse(toolbar.menu.findItem(R.id.history_marks_item).isVisible)
-        assertEquals("First synthetic transcript", page.findViewById<TextView>(R.id.history_detail_text).text.toString())
-        val copy = toolbar.menu.findItem(R.id.history_copy_item)
-        val delete = toolbar.menu.findItem(R.id.history_delete_item)
-        assertTrue(copy.isVisible && delete.isVisible)
-        // Same toolbar, same height; Copy leads by order only.
-        val order = (0 until toolbar.menu.size()).map { toolbar.menu.getItem(it).itemId }
-        assertTrue(order.indexOf(R.id.history_copy_item) < order.indexOf(R.id.history_delete_item))
-        assertNotNull(copy.icon); assertNotNull(delete.icon)
-        assertEquals(app.getString(R.string.history_copy_transcript), copy.contentDescription.toString())
+        val actions = (0 until toolbar.menu.size()).map(toolbar.menu::getItem).filter { it.isVisible }
+        val delete = actions.single()
+        assertEquals(R.id.history_delete_item, delete.itemId)
+        assertNotNull(delete.icon)
         assertEquals(app.getString(R.string.history_delete_transcript), delete.contentDescription.toString())
-        assertEquals(copy.contentDescription.toString(), copy.tooltipText.toString())
         assertEquals(delete.contentDescription.toString(), delete.tooltipText.toString())
-        // No text buttons in the detail.
-        assertFalse(texts(page.window.decorView).any { it is android.widget.Button && it.text.isNotEmpty() })
         assertEquals(View.GONE, page.findViewById<View>(R.id.history_list_pane).visibility)
-        // Delete keeps a 16dp gap after Copy and is a 48dp target with its words.
-        val action = delete.actionView!!
-        val density = app.resources.displayMetrics.density
-        assertTrue(action.paddingStart >= (16 * density).toInt())
-        val button = action.findViewById<View>(R.id.history_delete_action)
-        assertTrue(button.layoutParams.width >= (48 * density).toInt() && button.layoutParams.height >= (48 * density).toInt())
-        assertEquals(app.getString(R.string.history_delete_transcript), button.contentDescription.toString())
-        button.performClick()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertFalse(shown(page, "First synthetic transcript"))
+        assertEquals("First synthetic transcript", page.findViewById<TextView>(R.id.history_detail_text).text.toString())
     }
 
     @Test fun marksSheetListsEveryMarkWithItsSentenceFromTheMenuAndTheDetailLine() {
@@ -260,22 +254,11 @@ class HistoryScreenTest {
         assertEquals("Deletes 2 saved transcripts. Clipboard copies and benchmark recordings stay.", message)
     }
 
-    @Test fun listHidesTheDetailActionsAndShowsClear() {
+    @Test fun listHidesTheDetailDeleteActionAndShowsClear() {
         val page = open()
         val toolbar = toolbar(page)
-        assertFalse(toolbar.menu.findItem(R.id.history_copy_item).isVisible)
         assertFalse(toolbar.menu.findItem(R.id.history_delete_item).isVisible)
         assertTrue(toolbar.menu.findItem(R.id.history_clear_item).isVisible)
-    }
-
-    @Test fun detailCopyIconCopiesAndLeavesTheConfirmationToTheSystem() {
-        val page = open()
-        firstRow(page).findViewById<View>(R.id.history_row_body).performClick()
-        shadowOf(Looper.getMainLooper()).idle()
-        toolbar(page).menu.performIdentifierAction(R.id.history_copy_item, 0)
-        settle { clipText() == "First synthetic transcript" }
-        shadowOf(Looper.getMainLooper()).idle()
-        assertFalse(shown(page, "Copied"))
     }
 
     @Test fun detailDeleteIconReturnsToTheListWithUndo() {
@@ -296,31 +279,47 @@ class HistoryScreenTest {
         assertTrue(shown(page, "Second synthetic transcript"))
     }
 
-    @Test fun longPressOnARowCopiesThatTranscriptWithoutOurSnackbarOnAndroid13Plus() {
+    @Test fun longPressOnThePreviewCopiesTheFullTranscriptAndConfirmsItInLab() {
+        val full = "Synthetic long transcript\n" + (1..120).joinToString(" ") { "word$it" }
+        HistoryStore(root).save(HistoryEntry("0c1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b", 300, full, HistoryDelivery.ACCEPTED))
         val page = open()
-        // The second row (entry b), not the first: the right transcript is copied.
-        val row = rowAt(page, 1).findViewById<View>(R.id.history_row_body)
-        assertTrue(row.isLongClickable)
-        assertTrue(row.performLongClick())
-        settle { clipText() == "Second synthetic transcript" }
-        shadowOf(Looper.getMainLooper()).idle()
-        assertFalse(shown(page, "Copied"))
-        // Still the list: long-press does not open the detail.
-        assertEquals(View.VISIBLE, page.findViewById<View>(R.id.history_list_pane).visibility)
+        val preview = firstRow(page).findViewById<TextView>(R.id.history_row_preview)
+        assertFalse(preview.text.toString().contains("word120"))
+        longPress(page, preview)
+        settle { clipText() == full }
+        assertEquals("Copied to the lab clipboard", ShadowToast.getTextOfLatestToast())
         assertNull(page.findViewById<View>(R.id.history_detail_text))
     }
 
-    @Test fun longPressCopiesTheFullSavedTextNotTheTruncatedPreview() {
-        val long = (1..120).joinToString(" ") { "word$it" }
-        assertTrue(long.length > 400)
-        HistoryStore(root).save(HistoryEntry("0c1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b", 300, long, HistoryDelivery.ACCEPTED))
+    private fun longPress(page: Page, view: View) {
+        val location = IntArray(2).also(view::getLocationInWindow)
+        val x = location[0] + view.width / 2f
+        val y = location[1] + view.height / 2f
+        val main = shadowOf(Looper.getMainLooper())
+        val downAt = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
+            try {
+                assertTrue(page.dispatchTouchEvent(event))
+            } finally {
+                event.recycle()
+            }
+        }
+        send(MotionEvent.ACTION_DOWN)
+        main.idleFor(Duration.ofMillis(ViewConfiguration.getLongPressTimeout().toLong() + 100))
+        send(MotionEvent.ACTION_UP)
+    }
+
+    @Test fun detailSelectionCopyStaysInLab() {
+        val system = app.getSystemService(ClipboardManager::class.java)
+        system.setPrimaryClip(ClipData.newPlainText("External", "Existing system clipboard text"))
         val page = open()
-        settle { shown(page, "word1 ") }
-        assertTrue(firstRow(page).findViewById<TextView>(R.id.history_row_preview).text.length <= 200)
-        assertTrue(firstRow(page).findViewById<View>(R.id.history_row_body).performLongClick())
-        settle { clipText() == long }
-        // Still the list: the copy does not open the detail.
-        assertNull(page.findViewById<View>(R.id.history_detail_text))
+        firstRow(page).findViewById<View>(R.id.history_row_body).performClick()
+        val detail = page.findViewById<TextView>(R.id.history_detail_text)
+        Selection.setSelection(detail.text as Spannable, 0, 5)
+        assertTrue(detail.onTextContextMenuItem(android.R.id.copy))
+        assertEquals("Existing system clipboard text", system.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals("First", clipText())
     }
 
     @Test fun rowExposesCopyAndDeleteAsAccessibilityActionsThatWork() {

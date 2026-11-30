@@ -160,7 +160,7 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         idle()
         // A detail with a mark: its line opens the sheet at that mark.
         click(awaitRow(page, entries[2].text))
-        awaitText(page, app.getString(R.string.history_copy_transcript))
+        awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
         shot("history-detail-marked", page.window.decorView, null)
         page.findViewById<View>(R.id.history_detail_marker).performClick()
         idle()
@@ -169,7 +169,7 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         idle()
         page.onBackPressedDispatcher.onBackPressed()
         click(awaitRow(page, entries.first().text))
-        awaitText(page, app.getString(R.string.history_copy_transcript))
+        awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
         shot("history-detail", page.window.decorView, null)
         page.onBackPressedDispatcher.onBackPressed()
         awaitText(page, entries.first().text)

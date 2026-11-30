@@ -10,7 +10,6 @@ import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.UUID
-import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,20 +49,10 @@ class HistoryLayoutTest : HistoryPageCase() {
         val trash = rowTrash(body)
         assertTrue(trash.width >= (48 * density).toInt() && trash.height >= (48 * density).toInt())
         click(body)
-        // Detail: Copy and Delete are toolbar icons, 48dp, at the same height, inside 320dp.
-        val copy = awaitText(page, app.getString(R.string.history_copy_transcript), exact = true)
         val delete = awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
-        val copyAt = IntArray(2).also(copy::getLocationOnScreen)
         val deleteAt = IntArray(2).also(delete::getLocationOnScreen)
-        for ((control, at) in listOf(copy to copyAt, delete to deleteAt)) {
-            assertTrue(control.width >= (48 * density).toInt() && control.height >= (48 * density).toInt())
-            assertTrue("inside the 320dp screen: ${at[0]}+${control.width}", at[0] >= 0 && at[0] + control.width <= width)
-        }
-        // Same height in the bar (centres aligned), Copy first, Delete at least 16dp after it.
-        assertTrue(abs((copyAt[1] + copy.height / 2) - (deleteAt[1] + delete.height / 2)) <= 2)
-        assertTrue(copyAt[0] < deleteAt[0])
-        val iconGap = (deleteAt[0] + (delete.width - (24 * density).toInt()) / 2) - (copyAt[0] + (copy.width + (24 * density).toInt()) / 2)
-        assertTrue("Copy and Delete glyphs ${iconGap}px apart", iconGap >= (16 * density).toInt())
+        assertTrue(delete.width >= (48 * density).toInt() && delete.height >= (48 * density).toInt())
+        assertTrue(deleteAt[0] >= 0 && deleteAt[0] + delete.width <= width)
         // The transcript wraps inside the screen.
         val text = page.findViewById<TextView>(R.id.history_detail_text)
         assertTrue(text.isShown && text.width <= width)
