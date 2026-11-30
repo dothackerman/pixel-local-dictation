@@ -102,14 +102,14 @@ class RotationProbeActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
         if (intent.getBooleanExtra("welcome", false)) { welcome(); return }
         val stepId = intent.getStringExtra("step")
-        if (stepId != null) { guide(GuidedVisit.script.first { it.id == stepId }, savedInstanceState); return }
+        if (stepId != null) { guide(GuidedVisit.step(stepId), savedInstanceState); return }
         plainProbe()
     }
 
     private fun welcome() {
         val column = page()
-        column.addView(text("Guided visit", 24f, bold = true))
-        column.addView(text("${GuidedVisit.script.size} short steps, one per screen. Use non-sensitive speech only. Your answers are saved as metadata only, never text you dictated.", 18f, top = 8))
+        column.addView(text("Full Guided check", 24f, bold = true))
+        column.addView(text("${GuidedVisit.script.size} steps, one per screen. Use non-sensitive speech only. Your answers are saved as metadata only, never text you dictated.", 18f, top = 8))
         val picker = Spinner(this).apply {
             minimumHeight = dp(48)
             adapter = ArrayAdapter(this@RotationProbeActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -123,8 +123,9 @@ class RotationProbeActivity : Activity() {
     }
 
     private fun guide(step: VisitStep, saved: Bundle?) {
-        val position = intent.getIntExtra("position", GuidedVisit.script.indexOf(step) + 1)
-        val count = intent.getIntExtra("stepCount", GuidedVisit.script.size)
+        val script = if (step in GuidedVisit.defaultScript) GuidedVisit.defaultScript else GuidedVisit.script
+        val position = intent.getIntExtra("position", script.indexOf(step) + 1)
+        val count = intent.getIntExtra("stepCount", script.size)
         answers = saved?.getCharArray("answers")?.takeIf { it.size == step.expect.size }
             ?: CharArray(step.expect.size) { Answer.NOT_OBSERVED.code }
         val column = page()
@@ -194,7 +195,7 @@ class RotationProbeActivity : Activity() {
             "app-hide" -> "Start dictation in an ordinary field, then hide the keyboard. Tap Done."
             "app-lock" -> "Start dictation in an ordinary field, then lock and unlock the phone. Tap Done."
             "signal-controls" -> "In Signal, try cancellation during recording: Continue, Finish and Discard. Return here and tap Done."
-            "history-copy-delete" -> "Open synthetic History below, copy the synthetic row, then delete that same row. Return here and tap Done."
+            "history-copy-delete" -> "Open synthetic History below. Long-press the synthetic row to copy it, then delete it. Return here and tap Done."
             "accessibility" -> "Check available spoken labels and controls. Tap Done."
             "privacy-ordinary" -> "Start dictation in an ordinary field, speak a harmless test phrase, tap Stop, and wait for completion. Tap Done."
             "privacy-password" -> "Start dictation in the password field, speak a harmless test phrase, tap Stop, and wait for completion. Tap Done."
