@@ -22,9 +22,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Owner visit (ticket #61): one screen per step. Each attempt has its own run ID; failures and skips
- * do not discard other observations. `extended=true` runs the whole script; the default runs A2 only;
- * `steps=A2,A3,A7,A8,B9` runs only those steps and `start=A7` starts at one (no welcome screen).
+ * Guided check on the lab build. The default is one take and a History copy on screen S1.
+ * `extended=true` opens the historical 12-step suite. `steps=A7,A8` selects those steps.
+ * `start=A7` resumes the historical suite at A7.
  */
 @RunWith(AndroidJUnit4::class)
 class GuidedVisitTest {
@@ -42,7 +42,6 @@ class GuidedVisitTest {
         }
         val arguments = InstrumentationRegistry.getArguments()
         val extended = arguments.getString("extended") == "true"
-        // Re-visit: `steps=A2,A3,A7,A8,B9` runs only those; `start=A7` starts there.
         val chosen = arguments.getString("steps")
         val start = arguments.getString("start")
         val steps = GuidedVisit.select(chosen, start, extended)

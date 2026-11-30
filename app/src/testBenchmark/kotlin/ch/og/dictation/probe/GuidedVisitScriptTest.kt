@@ -82,6 +82,23 @@ class GuidedVisitScriptTest {
     private fun RotationProbeActivity.texts() = window.decorView.all().filterIsInstance<TextView>().map { it.text.toString() }
     private fun RotationProbeActivity.button(label: String) = window.decorView.all().filterIsInstance<Button>().first { it.text.toString() == label }
 
+    @Test fun ordinaryGuidedCheckShowsOneTakeAndHistoryCopyOnOneScreen() {
+        val steps = GuidedVisit.select(steps = null, start = null, extended = false)
+        assertEquals(listOf("S1"), steps.map { it.id })
+        val activity = screen(steps.single().id) {
+            putExtra("position", 1)
+            putExtra("stepCount", steps.size)
+        }
+        val texts = activity.texts()
+        assertTrue(texts.any { it.startsWith("Step 1 of 1") })
+        assertEquals(1, texts.count { it.contains("FUTO's microphone key") })
+        assertTrue(texts.any { it.contains("tap Stop") })
+        assertTrue(texts.any { it.contains("long-press") && it.contains("History") })
+        assertTrue(texts.any { it.contains("Copied to the lab clipboard") })
+        assertNotNull(activity.button("Open Settings"))
+        assertNotNull(activity.button("Save and finish"))
+    }
+
     @Test fun guideShowsTitleNumberedDoAndExpectWithNotObservedDefault() {
         val a2 = GuidedVisit.script.first { it.id == "A2" }
         val activity = screen("A2")
@@ -171,6 +188,16 @@ class GuidedVisitScriptTest {
         assertTrue(GuidedVisit.script.none { it.aid == Aid.PASSWORD_FIELD })
         assertTrue(GuidedVisit.script.flatMap { it.expect }.none { it.contains("appears once") })
         assertTrue(GuidedVisit.script.flatMap { it.doItems }.none { it.contains("Finish transcription") })
+    }
+
+    @Test fun targetedBackStepsTellTheOwnerWhenToPressBackRelativeToStop() {
+        val recording = screen("A7").texts()
+        assertEquals(3, recording.count { it.contains("back arrow before tapping Stop") })
+
+        val preparing = screen("A8").texts()
+        val stop = preparing.indices.filter { preparing[it].endsWith("Tap Stop.") }
+        assertEquals(2, stop.size)
+        assertTrue(stop.all { preparing[it + 1].contains("Preparing text…") && preparing[it + 1].contains("back arrow") })
     }
 
     /** #36 (owner 2026-11-11): Discard take is final at once; only History's delete offers Undo. */
