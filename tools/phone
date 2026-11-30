@@ -5,11 +5,10 @@ Runs through `.claude/hooks/phone`, which executes the copy of this file the
 user installed with `tools/gate/apply.sh`. Every device command is built from fixed templates with the
 package constants; caller strings reach the device only as validated names.
 
-The lab app is its own package beside release (#98): every verb that reads or writes app data, runs
-or stops acts on the lab app, whose data is test data. Release data is read only by the one-time
-switch, while release is still the unmarked debuggable build; afterwards `run-as` cannot reach it and
-no verb tries. APKs are told apart by their build marker (ADR-029). Any checkout or worktree may call;
-the lock in the main checkout's corpus/lab, which the shim names, serializes callers.
+The lab app is its own package beside release (#98). Every verb that accesses app data, runs
+instrumentation or stops an app acts on the lab app, whose data is test data.
+The wrapper identifies APKs by their build marker (ADR-029). The shim names the main checkout, whose
+corpus/lab lock serializes calls from any checkout or worktree.
 
 Exit 0: success, one JSON object on stdout.
 Exit 3: `refused: <reason>` (policy).  Exit 1: `failed: <reason>` (device/transport).
@@ -33,7 +32,6 @@ from pathlib import Path
 PKG = 'ch.og.dictation'  # release, the owner's app; also the code namespace
 LAB_APP = PKG + '.lab'  # the lab app beside release (#98)
 TEST = LAB_APP + '.test'
-SWITCH_TEST = PKG + '.test'  # test package of the unmarked 0.2.5 build; only the switch copy keeps it
 RUNNER = TEST + '/androidx.test.runner.AndroidJUnitRunner'
 MODEL = 'Pixel 10 Pro XL'
 FUTO = ('org.futo.inputmethod.latin', 'org.futo.inputmethod.latin.playstore',
@@ -54,17 +52,8 @@ MARKER_GUARD = 1  # tools/gate/apply.sh refuses to install a wrapper without thi
 MARKER_NAME = PKG + '.build'
 MARKER = re.compile(r'layout=(owner|test);commit=[0-9a-f]{40};hash=[0-9a-f]{64}')
 LAB_FOLDER = 'files/lab'
-# Left out of the switch copy's fingerprint: the lab folder (speech model, test output).
-EXCLUDED = (LAB_FOLDER,)
-# Written by Android and androidx on their own (caches, cleared on update; the profile installer's note
-# of the last update). Never owner data; left out of the fingerprint too.
-SYSTEM_FILES = ('cache', 'code_cache', 'files/profileInstalled')
-OWNER_SKIP = EXCLUDED + SYSTEM_FILES  # what the fingerprint leaves out
 # Read-only: test output, recordings, the reserved timing-receipt folder.
 PULL_ROOTS = (LAB_FOLDER, 'files/benchmark', 'files/timing-receipts')
-# What the switch copy must hold before the one-time switch may go on (owner layout, ADR-029).
-SWITCH_HOLDS = {'History': 'no_backup/history/', 'Dictionary': 'files/dictionary/',
-                'History notices': 'shared_prefs/history_notices.xml', 'settings': 'shared_prefs/settings.xml'}
 MICROPHONE = 'android.permission.RECORD_AUDIO'
 LAB_RUN = PKG + '.labrun'  # Lab run classes live here; `run` refuses them, `measure` runs nothing else
 # Where the Lab run harness reads its inputs: pushed from the laptop as DIR/labrun-inputs/.
@@ -158,11 +147,6 @@ def under(path, roots):
     return any(path == root or path.startswith(root + '/') for root in roots)
 
 
-def walk(skip):
-    """The `find` over app data that leaves `skip` out; the caller appends what to do with the rest."""
-    return 'find . \\( %s \\) -prune -o' % ' -o '.join('-path ' + shlex.quote('./' + rel) for rel in skip)
-
-
 def marker_layout(app, test=None):
     """The storage layout of an APK pair whose markers and debuggability agree; else refuse."""
     match = MARKER.fullmatch(app['marker'] or '')
@@ -228,9 +212,9 @@ class Device:
         self.connect()
         return self.run('shell', code, **kw)
 
-    def private(self, code, of=LAB_APP, **kw):
-        """`run-as` the lab app; `of=PKG` only for the switch, on the unmarked debuggable build."""
-        return self.shell('run-as %s sh -c %s' % (of, shlex.quote(code)), **kw)
+    def private(self, code, **kw):
+        """Run a shell command as the lab app."""
+        return self.shell('run-as %s sh -c %s' % (LAB_APP, shlex.quote(code)), **kw)
 
     # --- read-only -------------------------------------------------------
     def props(self):
@@ -246,7 +230,7 @@ class Device:
         return sorted({n for n in names if DRIVER_LIBS.match(n)})
 
     def package(self, pkg):
-        if pkg not in (PKG, LAB_APP, TEST, SWITCH_TEST) + FUTO:
+        if pkg not in (PKG, LAB_APP, TEST) + FUTO:
             raise Refused('package outside scope')
         # pm exits 1 for a package that is not installed; that is an answer, not a failure.
         paths = [l[8:] for l in self.shell('pm path ' + pkg, check=False).splitlines() if l.startswith('package:')]
@@ -303,17 +287,6 @@ class Device:
             digest, _, path = line.partition('  ./')
             files[name(path)] = digest
         return files
-
-    def fingerprint(self, of=LAB_APP):
-        """The switch copy's check: names, sizes and digests of every app-data file outside EXCLUDED and
-        SYSTEM_FILES, reduced on the phone to one digest and a file count; nothing else leaves it."""
-        code = ('{ %(walk)s -type f -exec sha256sum {} + && %(walk)s -type f -exec stat -c "%%s %%n" {} + && '
-                '%(walk)s ! -type f ! -type d -print; } | LC_ALL=C sort | sha256sum && %(walk)s -type f -print | wc -l'
-                ) % {'walk': walk(OWNER_SKIP)}
-        words = self.private(code, of=of, timeout=900).split()
-        if len(words) != 3 or not re.fullmatch(r'[0-9a-f]{64}', words[0]) or not words[2].isdigit():
-            raise Failed('unreadable fingerprint answer from the phone')
-        return {'digest': words[0], 'files': int(words[2])}
 
     def logcat(self, uid, since=None, crash=False):
         if not crash and (type(uid) is not int or uid < 10000):
@@ -383,15 +356,13 @@ class Device:
         self.run('install', '-r', str(path), timeout=600)
 
     def uninstall(self, pkg):
-        if pkg not in (LAB_APP, TEST, SWITCH_TEST):
+        if pkg not in (LAB_APP, TEST):
             raise Refused('package outside scope: release is never uninstalled')
         self.connect()
         self.run('uninstall', pkg, timeout=120)
 
-    def stop(self, of=LAB_APP):
-        if of not in (PKG, LAB_APP):
-            raise Refused('package outside scope')
-        self.shell('am force-stop ' + of)
+    def stop(self):
+        self.shell('am force-stop ' + LAB_APP)
 
     def push(self, directory, changed, removed):
         """Into the lab folder only: send the `changed` files of the host directory, delete `removed`."""
@@ -418,52 +389,18 @@ class Device:
         finally:
             self.shell('rm -rf -- ' + tmp)
 
-    def tar(self, *rels, of=LAB_APP):
-        existing = [r for r in rels if self.private('[ -e %s ] && echo y' % shlex.quote(r), of=of, check=False).strip() == 'y']
+    def tar(self, *rels):
+        existing = [r for r in rels if self.private('[ -e %s ] && echo y' % shlex.quote(r), check=False).strip() == 'y']
         if not existing:
             return b''
         self.connect()
-        return self.run('exec-out', 'run-as', of, 'tar', 'c', *existing, timeout=900, binary=True)
-
-    def copy(self, skip, of=LAB_APP):
-        """A tar of every app-data file outside `skip`: the walk of the fingerprint names the files, so a
-        copy and a fingerprint with the same `skip` cover the same files. The list sits in `cache/`, which
-        every copy leaves out."""
-        if not under('cache', skip):
-            raise Refused('a copy leaves the cache out')
-        names = 'cache/.dictation-copy-list'
-        code = ('mkdir -p cache && %s -type f -print > %s && { [ ! -s %s ] || tar c -T %s; }; '
-                'status=$?; rm -f %s; exit $status') % (walk(skip), names, names, names, names)
-        self.connect()
-        return self.run('exec-out', 'run-as %s sh -c %s' % (of, shlex.quote(code)), timeout=1800, binary=True)
+        return self.run('exec-out', 'run-as', LAB_APP, 'tar', 'c', *existing, timeout=900, binary=True)
 
     def pull_apk(self, remote, local):
         self.connect()
         if not re.fullmatch(r'/data/app/[A-Za-z0-9_./=~+-]+\.apk', remote):
             raise Refused('unexpected installed APK path')
         Path(local).write_bytes(self.run('exec-out', 'cat', remote, timeout=600, binary=True))
-
-    def replace(self, archive, skip, of=LAB_APP):
-        """Delete every app-data file outside `skip`, then extract a host-validated tar: what is in
-        `skip` (the lab folder with the speech model) is never touched.
-
-        The archive is uploaded before anything is deleted: exec-out does not pass stdin EOF,
-        so streaming into `tar x` hung after the wipe (2026-10-21)."""
-        delete = walk(skip) + ' ! -type d -exec rm -f -- {} +'
-        if not archive:
-            self.private(delete, of=of, timeout=900)
-            return
-        remote = '/data/local/tmp/dictation-' + uuid.uuid4().hex + '.tar'
-        with tempfile.NamedTemporaryFile(suffix='.tar') as local:
-            local.write(archive)
-            local.flush()
-            os.chmod(local.name, 0o644)  # adb push keeps the mode; run-as must read it
-            self.connect()
-            self.run('push', local.name, remote, timeout=900)
-        try:
-            self.private('%s && tar xf %s' % (delete, remote), of=of, timeout=900)
-        finally:
-            self.shell('rm -f -- ' + remote)
 
     def instrument(self, classes, extras, timeout, stdout):
         args = ' '.join('-e %s %s' % (shlex.quote(k), shlex.quote(v)) for k, v in extras)
@@ -484,9 +421,8 @@ def validate_directory(directory):
     return directory
 
 
-def members(payload, inside=None, outside=()):
-    """(path, member, archive) of every regular file of a tar from the phone or from our own state. Refuses
-    anything but regular files and folders, `..`, absolute names, a path outside `inside` or under `outside`."""
+def members(payload, inside):
+    """Yield regular files in the requested paths of a phone tar, rejecting unsafe entries."""
     if not payload:
         return
     with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
@@ -495,8 +431,7 @@ def members(payload, inside=None, outside=()):
             parts = Path(path).parts
             if member.isdir() and path in ('.', ''):
                 continue
-            if (not parts or '..' in parts or path.startswith('/') or under(path, outside)
-                    or (inside is not None and not under(path, inside))):
+            if not parts or '..' in parts or path.startswith('/') or not under(path, inside):
                 raise Refused('archive member outside its place: ' + member.name[:80])
             if not (member.isfile() or member.isdir()):
                 raise Refused('archive member is not a regular file: ' + member.name[:80])
@@ -504,26 +439,8 @@ def members(payload, inside=None, outside=()):
                 yield path, member, archive
 
 
-def validate_tar(payload, inside=None, outside=()):
-    return [path for path, _, _ in members(payload, inside, outside)]
-
-
-def tar_fingerprint(payload, leave_out=()):
-    """What `Device.fingerprint` answers for app data holding exactly these files: the host's proof
-    that a copy is complete."""
-    lines, count = [], 0
-    for path, member, archive in members(payload):
-        if under(path, leave_out):
-            continue
-        digest, size = hashlib.sha256(), 0
-        with archive.extractfile(member) as stream:
-            for block in iter(lambda: stream.read(1 << 20), b''):
-                digest.update(block)
-                size += len(block)
-        lines += ['%s  ./%s' % (digest.hexdigest(), path), '%d ./%s' % (size, path)]
-        count += 1
-    encoded = sorted(line.encode('utf-8', 'surrogateescape') for line in lines)
-    return {'digest': sha(b''.join(line + b'\n' for line in encoded)), 'files': count}
+def validate_tar(payload, inside):
+    return [path for path, _, _ in members(payload, inside)]
 
 
 class Phone:
@@ -609,13 +526,10 @@ class Phone:
         return bool(app['installed'] and self.installed_apk(app)['debuggable'])
 
     def layout(self, app):
-        """What is installed: None, 'owner' (release), 'test' (lab build) or 'unmarked' (a debuggable
-        build from before ADR-029, where the one-time switch starts). Anything else is refused."""
+        """What is installed: None, 'owner' (release), or 'test' (lab build)."""
         if not app['installed']:
             return None
         facts = self.installed_apk(app)
-        if facts['marker'] is None and facts['debuggable']:
-            return 'unmarked'
         try:
             return marker_layout(facts)
         except Refused as error:
@@ -705,8 +619,7 @@ class Phone:
         return infos
 
     def install(self, app_apk, test_apk=None, promote=False):
-        """Lab app: beside release, which is never touched. Release: an update of release, or the
-        one-time switch from the unmarked build."""
+        """Install the lab APK pair beside release or update release in place."""
         infos = self.check(app_apk, test_apk)
         # Signer continuity against the installed app is enforced by Android itself.
         if marker_layout(*infos) == 'owner':
@@ -741,56 +654,18 @@ class Phone:
             raise Failed('installed identity does not match the given APKs')
         return self.identity()
 
-    def switch_copy(self, release):
-        """Verify the switch copy of the installed unmarked build with the current fingerprint."""
-        copies = []
-        for path in sorted((self.state / 'snapshots').glob('*/snapshot.json')):
-            record = json.loads(path.read_text())
-            if record.get('kind') == 'switch' and record.get('app_sha256') == release['sha256']:
-                copies.append({**record, 'name': path.parent.name})
-        if not copies:
-            raise Refused('install refused: the installed build has no marker and no switch copy; '
-                          'snapshot --switch NAME first')
-        fingerprint = self.device.fingerprint(of=PKG)
-        current = [record for record in copies if record['fingerprint'] == fingerprint]
-        if not current:
-            raise Refused('install refused: app data changed since the switch copy %s was taken; '
-                          'snapshot --switch again under a new name' % copies[-1]['name'])
-        record = current[-1]
-        folder = self.state / 'snapshots' / record['name']
-        for filename, key in (('data.tar', 'data_sha256'), ('app.apk', 'app_sha256'), ('test.apk', 'test_sha256')):
-            if filename == 'test.apk' and record[key] is None:  # no test package was installed
-                continue
-            try:
-                actual = sha_file(folder / filename)
-            except OSError:
-                actual = None
-            if actual is None or actual != record[key]:
-                raise Refused('install refused: could not verify %s in switch copy %s (missing, unreadable or changed); '
-                              'snapshot --switch again under a new name' % (filename, record['name']))
-        return record
-
     def install_release(self, app_apk, info, release, current, promote):
-        """An update of release, never an uninstall. Over the unmarked build it is the one-time switch:
-        only with --promote and a switch copy whose fingerprint is the current one; afterwards nothing
-        reads release data."""
-        switch = None
-        if current == 'unmarked':
-            if not promote:
-                raise Refused('install refused: release over the unmarked build is the one-time switch and needs '
-                              '--promote')
-            switch = self.switch_copy(release)
-        elif current == 'test':
-            raise Refused('install refused: the release package holds a lab build from before #98; '
-                          'restore --switch NAME puts the unmarked build back first')
-        elif info['sha256'] != release.get('sha256') and not promote:
+        """Update release in place and report which package facts changed."""
+        if current == 'test':
+            raise Refused('install refused: the release package holds a build with the test layout')
+        promoted = info['sha256'] != release.get('sha256')
+        if promoted and not promote:
             raise Refused('install refused: a release other than the installed one is a promotion and needs --promote')
         before = self.facts() if release['installed'] else None
-        folder = self.meta('install', apks=[info['sha256']], switch=switch and switch['name'])
+        folder = self.meta('install', apks=[info['sha256']])
         after = self.put([app_apk], [info])
         facts = self.facts()
-        return {'outcome': 'installed', **after, 'promoted': info['sha256'] != release.get('sha256'),
-                'switch': switch and switch['name'], 'facts': facts, 'facts_before': before,
+        return {'outcome': 'installed', **after, 'promoted': promoted, 'facts': facts, 'facts_before': before,
                 'facts_changed': sorted(key for key in facts if before is not None and facts[key] != before[key]),
                 'meta': str(folder / 'meta.json')}
 
@@ -820,18 +695,12 @@ class Phone:
                 'files': len(expected), 'sent': len(changed), 'removed': len(removed), 'model_files_kept': len(kept),
                 'meta': str(folder / 'meta.json')}
 
-    def pull(self, paths, to=None, switch=False):
-        """From the lab app; with `switch`, from the unmarked build of the one-time switch (legacy
-        recordings and receipts), never from release."""
+    def pull(self, paths, to=None):
+        """Pull the requested paths from the lab app."""
         rels = [name(p, PULL_ROOTS) for p in paths]
-        of = PKG if switch else LAB_APP
-        package = self.device.package(of)
-        if switch and self.layout(package) != 'unmarked':
-            raise Refused('pull --switch refused: it reads the unmarked build of the one-time switch; '
-                          "that is not what is installed, and nothing reads the release build's data")
-        if not switch and not self.readable(package):
+        if not self.readable(self.app()):
             raise Refused('pull refused: the lab app is not installed')
-        payload = self.device.tar(*rels, of=of)
+        payload = self.device.tar(*rels)
         validate_tar(payload, inside=rels)
         dest = Path(to) if to else self.state / 'pull' / time.strftime('%Y%m%dT%H%M%S')
         dest.mkdir(parents=True, exist_ok=False)
@@ -938,85 +807,12 @@ class Phone:
         self.device.stop()
         return {'outcome': 'stopped'}
 
-    def snapshot(self, label):
-        """The switch copy: all app data but the speech model, and both APKs, of the unmarked
-        debuggable build, taken before the one-time switch."""
-        folder = self.state / 'snapshots' / name(label)
-        if folder.exists():
-            raise Refused('snapshot exists: ' + label)
-        app, test = self.device.package(PKG), self.device.package(SWITCH_TEST)
-        if self.layout(app) != 'unmarked':
-            raise Refused('snapshot --switch refused: it copies the unmarked debuggable build of the switch; '
-                          'that is not what is installed')
-        model = [LAB_FOLDER + '/' + path for path in self.kept_model()]
-        skip = tuple(model) + SYSTEM_FILES
-        folder.mkdir(parents=True)
-        try:
-            payload = self.device.copy(skip, of=PKG)
-            held = validate_tar(payload, outside=skip)
-            fingerprint = self.device.fingerprint(of=PKG)
-            if tar_fingerprint(payload, leave_out=EXCLUDED) != fingerprint:
-                raise Failed('the copy does not hold what the fingerprint sees; nothing kept')
-            lacking = sorted(what for what, place in SWITCH_HOLDS.items() if not any(path.startswith(place) for path in held))
-            if lacking:
-                raise Refused('snapshot --switch refused: the copy holds no %s; nothing kept' % ', '.join(lacking))
-            for package, local in ((app, 'app.apk'), (test, 'test.apk')):
-                if package['installed']:
-                    self.device.pull_apk(package['apk_path'], folder / local)
-                    if sha_file(folder / local) != package['sha256']:
-                        raise Failed('pulled APK differs from the installed one')
-            record = {'kind': 'switch', 'archive': 'data.tar', 'data_sha256': sha(payload), 'fingerprint': fingerprint,
-                      'app_sha256': app['sha256'], 'test_sha256': test.get('sha256'), 'model_files': model,
-                      'granted': app['granted'], 'ime': self.device.ime(PKG), 'ts': time.strftime('%Y-%m-%dT%H:%M:%S')}
-            (folder / 'data.tar').write_bytes(payload)
-            (folder / 'snapshot.json').write_text(json.dumps(record, indent=1, sort_keys=True))
-        except Exception:
-            shutil.rmtree(folder)
-            raise
-        return {'outcome': 'snapshotted', 'path': str(folder), 'files': len(held), **record}
-
-    def restore(self, label):
-        """The switch copy back: all app data but the speech model of the unmarked build, only while that
-        very build is release; once release is marked it is refused, so no copy ever overwrites the
-        owner's data on release."""
-        folder = self.state / 'snapshots' / name(label)
-        record = json.loads((folder / 'snapshot.json').read_text()) if (folder / 'snapshot.json').is_file() else None
-        if record is None or record.get('kind') != 'switch':
-            raise Refused('restore --switch refused: %s is no switch copy' % label)
-        skip = tuple(record['model_files']) + SYSTEM_FILES
-        payload = (folder / 'data.tar').read_bytes()
-        if sha(payload) != record['data_sha256']:
-            raise Refused('restore refused: the copy changed since it was taken')
-        validate_tar(payload, outside=skip)
-        if tar_fingerprint(payload, leave_out=EXCLUDED) != record['fingerprint']:
-            raise Refused('restore refused: the copy does not hold what its fingerprint names')
-        release = self.device.package(PKG)
-        if self.layout(release) != 'unmarked':
-            raise Refused('restore --switch refused: release is installed; the switch copy never goes over it')
-        if release['sha256'] != record['app_sha256']:
-            raise Refused('restore --switch refused: the installed unmarked build is not the build of switch copy '
-                          + label)
-        self.not_live('restore', of=PKG)
-        meta = self.meta('restore', copy=label, switch=True)
-        self.device.stop(of=PKG)
-        self.device.replace(payload, skip, of=PKG)
-        if self.device.fingerprint(of=PKG) != record['fingerprint']:
-            raise Failed('restored data does not equal the switch copy %s' % folder)
-        return {'outcome': 'restored', **self.identity(), 'copy': str(folder / 'data.tar'),
-                'fingerprint': record['fingerprint'], 'meta': str(meta / 'meta.json'),
-                'not_restored': {
-                    'granted_permissions_missing': sorted(set(record['granted']) - set(self.device.package(PKG)['granted'])),
-                    'ime_state_then': record['ime'], 'ime_state_now': self.device.ime(PKG),
-                    'note': 'microphone grant, IME enablement/selection and FUTO toggles are not restorable here'}}
-
     def uninstall(self):
-        """Removes the lab app and its test package, and once release is marked the 0.2.5 test package
-        (which can instrument release); never release."""
+        """Remove the lab app and its test package."""
         self.not_live('uninstall')
         before = self.release_mark()
         self.meta('uninstall')
-        marked = self.layout(self.device.package(PKG)) == 'owner'  # the switch copy needs 0.2.5's tests until then
-        for pkg in (TEST, LAB_APP) + ((SWITCH_TEST,) if marked else ()):
+        for pkg in (TEST, LAB_APP):
             if self.device.package(pkg)['installed']:
                 self.device.uninstall(pkg)
         return {'outcome': 'uninstalled', 'release_changed': self.release_changed(before)}
@@ -1033,13 +829,12 @@ USAGE = """App-scoped phone access for release (ch.og.dictation) and the lab app
   install APP.apk TEST.apk        lab app, beside release; reports which release facts changed (none
                                   expected)
   install RELEASE.apk [--promote] release, as an update; --promote for another release than the
-                                  installed one, and for the one-time switch
+                                  installed one. Reports package facts before and after
   push DIR [--model]              make the lab app's files/lab hold DIR; sends only changed files;
                                   speech-model files are kept, never added, deleted or overwritten,
                                   unless --model
   pull PATH... [--to DIR]         read-only, from the lab app's files/lab, files/benchmark or
                                   files/timing-receipts into corpus/lab/pull/<ts>/
-  pull --switch PATH...           the same from the unmarked build of the one-time switch, never release
   run CLASS[#method][,...] [k=v]  am instrument on the lab test package; saves output + lab app logcat
   measure CLASS[#method][,...] [k=v]
                                   a Lab run: only classes under ch.og.dictation.labrun, on what push put
@@ -1049,14 +844,9 @@ USAGE = """App-scoped phone access for release (ch.og.dictation) and the lab app
   logs [--since 'MM-DD HH:MM:SS.mmm']           logcat for the lab app if installed, otherwise release
   crash                                       the lab app's crash buffer
   stop                            force-stop the lab app
-  snapshot --switch NAME          one-time switch: all app data but the speech model, and both APKs,
-                                  of the unmarked debuggable build
-  restore --switch NAME           puts that back while that unmarked build is release; speech-model
-                                  files stay; refused once release is marked
-  uninstall                       removes the lab app and its test package, and once release is marked
-                                  the 0.2.5 test package; never release
+  uninstall                       removes the lab app and its test package
 Exit 0 ok · 3 refused (policy) · 1 failed (device; retry allowed).
-install, run, measure, restore, stop, uninstall refuse while the keyboard they touch is in use;
+install, run, measure, stop, uninstall refuse while the keyboard they touch is in use;
 run and measure also refuse while the release keyboard is in use.
 Build marker: a debuggable APK must carry the test layout and be the lab app, a release APK the owner
 layout and be release, the test APK the app's marker; an APK without a marker is refused by check,
@@ -1067,20 +857,16 @@ Any checkout or worktree may call; one call at a time (the lock in the main chec
 Speech model: the files of the kept model copy corpus/lab/model, laid out as in files/lab, are the
 speech-model files; everything else in files/lab is test output.
 The lab app has its own copy: push the main checkout's corpus/lab/model --model once (about 2.4 GB).
-Owner work, once per phone (agents never change phone settings or FUTO): enable "Local dictation lab"
-in Android's keyboard settings and grant the lab app the microphone; before keyboard-handoff tests set
-FUTO's voice input to "Local dictation lab", and back to "Local dictation" afterwards.
-Visit: install APP.apk TEST.apk, push DIR, run, pull; a later lab build goes over the first the same
-way. The lab app stays installed; uninstall removes it. Release is never touched.
-One-time switch (unmarked debuggable build installed as release): snapshot --switch NAME; pull
---switch files/benchmark and receipts; install RELEASE.apk --promote (refused without a switch copy of
-that APK whose fingerprint is the current one); it reports uid, first-install time, microphone grant,
-keyboard enabled and selected, before and after. restore --switch NAME works only before that
-install. The owner decides when; the owner deletes the switch copy by hand. From then on no verb
-reads or writes release data.
-Owner present (phone time is scarce): build, check, install and push before asking; the owner
-only unlocks, keeps FUTO selected and the screen awake; run ch.og.dictation.PhoneReadyTest
-(one NOT READY line per unmet precondition), then one batched run A,B,C; analyse afterwards.
+Owner work (agents never change phone settings or FUTO). Grant the lab app the microphone once.
+For keyboard-handoff tests, keep FUTO selected. In Android's on-screen keyboard settings, disable
+"Local dictation" and enable "Local dictation lab". Afterwards, enable "Local dictation" and disable
+"Local dictation lab".
+Visit: install APP.apk TEST.apk, push DIR, run, pull. Use the same install command for a later lab build.
+The lab app stays installed until uninstall.
+Owner present (phone time is scarce): build, check, install and push before asking. The owner unlocks
+the phone, keeps FUTO selected and the screen awake, and prepares the keyboard route as above if
+the batch includes handoffs. Run ch.og.dictation.PhoneReadyTest (one NOT READY line per unmet
+precondition), then one batched run A,B,C. Analyse afterwards.
 The named phone batch is app/src/androidTest/device-classes.json; python3 tools/device_classes.py
 --batch prints its run arguments: the batched run, then one run per fresh-process class.
 Receipts in files/lab roll over at 2 MiB into NAME.prev.jsonl (one older generation):
@@ -1113,26 +899,19 @@ def dispatch(argv, phone):
         if len(folders) == 1:
             return phone.push(folders[0], model=model)
     if verb == 'pull' and args:
-        switch, args = flag(args, '--switch')
         to = None
         if '--to' in args:
             i = args.index('--to')
             to, args = args[i + 1] if i + 1 < len(args) else None, args[:i] + args[i + 2:]
             if to is None:
                 raise Refused('--to needs a directory')
-        return phone.pull(args, to, switch=switch)
+        return phone.pull(args, to)
     if verb == 'run' and args:
         return phone.run(args[0], args[1:])
     if verb == 'measure' and args:
         return phone.measure(args[0], args[1:])
     if verb == 'logs' and len(args) in (0, 2):
         return phone.logs(args[1] if args else None)
-    if verb in ('snapshot', 'restore'):
-        switch, names = flag(args, '--switch')
-        if not switch:
-            raise Refused(verb + ' is the one-time switch only: %s --switch NAME' % verb)
-        if len(names) == 1:
-            return getattr(phone, verb)(names[0])
     raise Refused('unknown command or arguments; see help')
 
 

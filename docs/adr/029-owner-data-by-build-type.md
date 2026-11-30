@@ -183,3 +183,23 @@ through `phone measure`). Whether an emulator can run some of the 11 is #93's sp
 Supersedes "No test disappears unnoticed" under Visible change (#77): `tools/removed_tests.py` and
 `tools/removed_tests.json` are deleted (f0606cf); the gate has no removed-test check, and a removed test
 needs no entry.
+
+## Status (2026-11-30, #83): owner-data switch completed
+
+Installed release from commit `69f99b6b14f9196f822c5d35a81b359035cfb4b1` (APK SHA-256
+`9dc022fb2f8c8bfdd2f841124c98bc1202df2f66d9059d95110433cd237413ed`).
+The update preserved the UID, first-install time, microphone grant and keyboard enablement and selection.
+Owner Smoke passed. The legacy test package was removed. The phone refused switch snapshot and pull
+on the marked release. A host test verified switch restore refusal after automatic approval review
+blocked the phone probe.
+
+The wrapper's switch verbs and recovery code are retired. All app data access is scoped to the lab app.
+Changing the installed release still requires a marked release APK and `--promote`. The switch copy
+remains in `corpus/` for manual cleanup by the owner.
+
+## Amendment (2026-11-30, #98): FUTO handoff routing
+
+On FUTO Keyboard 0.1.30-playstore, the voice key uses Android's first voice-input shortcut. For
+keyboard-handoff tests, the owner keeps FUTO selected and uses Android's on-screen keyboard
+settings to disable Local dictation and enable Local dictation lab. Afterwards the owner enables
+Local dictation and disables Local dictation lab to restore the daily route.

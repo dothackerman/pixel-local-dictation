@@ -24,7 +24,7 @@ import android.view.inputmethod.InputMethodManager
  * key labels.
  */
 
-/** Release's package: FUTO opens release's panel when its voice input still names release, not the lab app (#98). */
+/** FUTO can open the release panel when Android has Local dictation enabled. */
 const val RELEASE_PACKAGE = "ch.og.dictation"
 
 /** Whether an IME id or package name belongs to FUTO Keyboard. */
@@ -175,8 +175,9 @@ class KeyboardHandoff(private val instrumentation: Instrumentation, private val 
      */
     private fun failOnRelease(): Nothing {
         repeat(3) { if (shown() == Shown.RELEASE) { ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); waitFor(1_000) { shown() != Shown.RELEASE } } }
-        throw AssertionError("FUTO's voice input opened release (Local dictation), not the lab app: the owner sets it to " +
-            "\"Local dictation lab\" before keyboard-handoff tests (release panel closed: ${shown() != Shown.RELEASE})")
+        throw AssertionError("FUTO's voice input opened release (Local dictation). Before keyboard-handoff tests, " +
+            "keep FUTO selected and have the owner disable Local dictation and enable Local dictation lab in " +
+            "Android's on-screen keyboard settings (release panel closed=${shown() != Shown.RELEASE}).")
     }
 
     /**

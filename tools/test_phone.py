@@ -9,7 +9,6 @@ import importlib.machinery
 import importlib.util
 import io
 import json
-import shlex
 import shutil
 import subprocess
 import tarfile
@@ -24,15 +23,13 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 phone = importlib.util.module_from_spec(spec)
 loader.exec_module(phone)
 
-RELEASE, APP, TEST, SWITCH_TEST = phone.PKG, phone.LAB_APP, phone.TEST, phone.SWITCH_TEST
+RELEASE, APP, TEST = phone.PKG, phone.LAB_APP, phone.TEST
 NS = phone.PKG  # the code namespace, which class names keep
 BUILD = 'commit=' + '1' * 40 + ';hash=' + '2' * 64
 LAB, OWNER = 'layout=test;' + BUILD, 'layout=owner;' + BUILD
 OTHER_LAB = 'layout=test;commit=' + '3' * 40 + ';hash=' + '4' * 64
-# The lab folder; plus what Android and androidx write on their own.
 LAB_RUN_CLASS = NS + '.labrun.PipelineTest'
 LAB_RUN_METHOD = 'savedTakesThroughTheServicePipeline'
-NOT_FINGERPRINTED = ('files/lab', 'cache', 'code_cache', 'files/profileInstalled')
 
 
 def sha(data):
@@ -72,9 +69,7 @@ class FakeDevice:
                                'apk_path': '/data/app/x/base.apk', 'uid': 10123, 'granted': ['android.permission.RECORD_AUDIO'],
                                'pid': None, 'first_install': '2026-11-25 08:00:00'},
                          TEST: {'installed': False, 'versionCode': 0, 'versionName': None,
-                                'apk_path': '/data/app/y/base.apk', 'uid': 10124, 'granted': [], 'pid': None},
-                         SWITCH_TEST: {'installed': False, 'versionCode': 0, 'versionName': None,
-                                       'apk_path': '/data/app/z/base.apk', 'uid': 10101, 'granted': [], 'pid': None}}
+                                'apk_path': '/data/app/y/base.apk', 'uid': 10124, 'granted': [], 'pid': None}}
         for futo in phone.FUTO:
             self.packages[futo] = {'installed': False}
         self.data = {'files/lab/variant.json': b'{}', 'files/lab/encoder.onnx': b'onnx',
@@ -94,7 +89,7 @@ class FakeDevice:
 
     def build(self, package, marker, debuggable, content, signer='s'):
         """An APK the build tools can read; returns its bytes."""
-        self.builds[sha(content)] = {'package': package, 'versionCode': 0 if package in (TEST, SWITCH_TEST) else 12,
+        self.builds[sha(content)] = {'package': package, 'versionCode': 0 if package == TEST else 12,
                                      'sha256': sha(content), 'signer': signer, 'permissions': [],
                                      'debuggable': debuggable, 'marker': marker}
         return content
@@ -105,12 +100,12 @@ class FakeDevice:
         self.contents[package] = content
         self.packages[package].update(installed=True, sha256=sha(content))
 
-    def run_as(self, of=APP):
-        if not self.packages[of]['installed']:
-            raise phone.Failed('run-as: unknown package: ' + of)
-        if not self.builds[self.packages[of]['sha256']]['debuggable']:
-            raise phone.Failed('run-as: package not debuggable: ' + of)
-        self.calls.append(('run_as', of))
+    def run_as(self):
+        if not self.packages[APP]['installed']:
+            raise phone.Failed('run-as: unknown package: ' + APP)
+        if not self.builds[self.packages[APP]['sha256']]['debuggable']:
+            raise phone.Failed('run-as: package not debuggable: ' + APP)
+        self.calls.append(('run_as', APP))
 
     def of(self, package):
         return self.release_data if package == RELEASE else self.data
@@ -118,9 +113,6 @@ class FakeDevice:
     def attempt(self, call):
         if call in self.fail:
             raise phone.Failed(call + ': transport error')
-
-    def outside(self, skip, of=APP):
-        return {k: v for k, v in self.of(of).items() if not any(k == s or k.startswith(s + '/') for s in skip)}
 
     def connect(self):
         pass
@@ -146,14 +138,6 @@ class FakeDevice:
         self.run_as()
         files = {k[len(rel) + 1:]: sha(v) for k, v in self.data.items() if k.startswith(rel + '/')}
         return files or None
-
-    def fingerprint(self, of=APP):
-        self.run_as(of)
-        self.calls.append(('fingerprint',))
-        lines = []
-        for path, content in self.outside(NOT_FINGERPRINTED, of).items():
-            lines += ['%s  ./%s' % (sha(content), path), '%d ./%s' % (len(content), path)]
-        return {'digest': sha(''.join(line + '\n' for line in sorted(lines)).encode()), 'files': len(lines) // 2}
 
     def logcat(self, uid, since=None, crash=False):
         self.calls.append(('logcat', uid, since, crash))
@@ -183,8 +167,8 @@ class FakeDevice:
         if pkg == APP:
             self.data = {}  # Android removes the app's data with it
 
-    def stop(self, of=APP):
-        self.calls.append(('stop',) + (() if of == APP else (of,)))
+    def stop(self):
+        self.calls.append(('stop',))
 
     def push(self, directory, changed, removed):
         self.run_as()
@@ -194,9 +178,10 @@ class FakeDevice:
         for item in changed:
             self.data['files/lab/' + item] = (Path(directory) / item).read_bytes()
 
-    def tar(self, *rels, of=APP):
-        self.run_as(of)
-        files = {k: v for k, v in self.of(of).items() if any(k == r or k.startswith(r + '/') for r in rels)}
+    def tar(self, *rels):
+        self.run_as()
+        self.calls.append(('tar', *rels))
+        files = {k: v for k, v in self.data.items() if any(k == r or k.startswith(r + '/') for r in rels)}
         return tar_bytes(files) if files else b''
 
     def pull_apk(self, remote, local):
@@ -204,27 +189,6 @@ class FakeDevice:
             if info.get('apk_path') == remote:
                 Path(local).write_bytes(self.contents[pkg])
                 self.calls.append(('pull_apk', pkg))
-
-    def copy(self, skip, of=APP):
-        self.run_as(of)
-        self.attempt('copy')
-        self.calls.append(('copy',))
-        files = self.outside(skip, of)
-        return tar_bytes({'./' + path: content for path, content in files.items()}) if files else b''
-
-    def replace(self, archive, skip, of=APP):
-        self.run_as(of)
-        self.calls.append(('replace',))
-        data = {k: v for k, v in self.of(of).items() if k not in self.outside(skip, of)}
-        if archive:
-            with tarfile.open(fileobj=io.BytesIO(archive)) as a:
-                for m in a:
-                    if m.isfile():
-                        data[m.name[2:] if m.name.startswith('./') else m.name] = a.extractfile(m).read()
-        if of == RELEASE:
-            self.release_data = data
-        else:
-            self.data = data
 
     def instrument(self, classes, extras, timeout, stdout):
         self.calls.append(('instrument', classes, tuple(extras)))
@@ -269,7 +233,7 @@ class PhoneCase(unittest.TestCase):
         return self.apk(tag + '.apk', RELEASE, OWNER, False)
 
     def with_release_installed(self, tag='release'):
-        """Release installed and known to the wrapper, as after the switch."""
+        """Release installed and known to the wrapper."""
         path = self.release_apk(tag)
         self.device.place(Path(path).read_bytes())
         self.phone.remember([self.device.builds[sha(Path(path).read_bytes())]])  # as its own install recorded it
@@ -314,7 +278,7 @@ class PhoneTests(PhoneCase):
                 self.call('pull', bad)
 
     def test_pull_takes_only_what_was_asked_for_from_the_archive(self):
-        self.device.tar = lambda *rels, of: tar_bytes({'files/lab/a': b'1', 'shared_prefs/settings.xml': b'<owner/>'})
+        self.device.tar = lambda *rels: tar_bytes({'files/lab/a': b'1', 'shared_prefs/settings.xml': b'<owner/>'})
         with self.assertRaises(phone.Refused):
             self.call('pull', 'files/lab', '--to', str(self.root / 'out'))
         self.assertFalse((self.root / 'out').exists())
@@ -393,20 +357,15 @@ class PhoneTests(PhoneCase):
         self.assertEqual(self.call('uninstall')['outcome'], 'uninstalled')
         self.assertFalse(self.device.packages[APP]['installed'])
 
-    def test_uninstall_removes_the_lab_app_and_the_0_2_5_tests_never_release(self):
+    def test_uninstall_removes_only_the_lab_app_and_its_test_package(self):
         self.with_release_installed()
-        self.device.place(self.device.build(SWITCH_TEST, None, True, b'0.2.5 tests'))
+        legacy_test = RELEASE + '.test'
+        self.device.packages[legacy_test] = {'installed': True}
         result = self.call('uninstall')
-        self.assertEqual(self.did('uninstall'), [('uninstall', TEST), ('uninstall', APP), ('uninstall', SWITCH_TEST)])
-        self.assertTrue(self.device.packages[RELEASE]['installed'])
-        self.assertEqual(result, {'outcome': 'uninstalled', 'release_changed': []})
-
-    def test_uninstall_leaves_the_0_2_5_tests_while_release_is_still_the_unmarked_build(self):
-        self.device.place(self.device.build(RELEASE, None, True, b'0.2.5 app'))
-        self.device.place(self.device.build(SWITCH_TEST, None, True, b'0.2.5 tests'))
-        self.call('uninstall')
         self.assertEqual(self.did('uninstall'), [('uninstall', TEST), ('uninstall', APP)])
-        self.assertTrue(self.device.packages[SWITCH_TEST]['installed'], 'the switch copy still needs it')
+        self.assertTrue(self.device.packages[RELEASE]['installed'])
+        self.assertTrue(self.device.packages[legacy_test]['installed'])
+        self.assertEqual(result, {'outcome': 'uninstalled', 'release_changed': []})
 
     def test_unknown_verbs_and_extra_arguments_are_refused(self):
         for argv in (['inspect'], ['status', 'x'], ['pull'], ['restore'], ['logs', 'x'], ['forget', 'a'],
@@ -538,11 +497,11 @@ class LabBuildGuardTests(PhoneCase):
         self.assertEqual(self.did('instrument'), [])
         self.assertEqual(self.call('run', NS + '.labrunner.NotALabRun')['outcome'], 'passed')
 
-    def test_run_takes_no_fingerprint_and_any_lab_data_may_change(self):
-        self.device.during_run = lambda: self.device.data.update({'files/dictionary/revision.json': b'[]',
-                                                                  'no_backup/history/2.json': b'{}'})
+    def test_run_allows_changes_outside_the_lab_folder(self):
+        changed = {'files/dictionary/revision.json': b'["test"]', 'no_backup/history/2.json': b'{}'}
+        self.device.during_run = lambda: self.device.data.update(changed)
         self.assertEqual(self.call('run', NS + '.NormalBaselineTest')['outcome'], 'passed')
-        self.assertEqual(self.did('fingerprint', 'copy'), [])
+        self.assertEqual({path: self.device.data[path] for path in changed}, changed)
 
     def test_run_keeps_junit_summary_semantics(self):
         self.device.summary = 'OK (0 tests)\nINSTRUMENTATION_CODE: -1\nextra footer\n'
@@ -566,7 +525,7 @@ class MeasureTests(PhoneCase):
         self.assertEqual(result['outcome'], 'completed')
         self.assertEqual(self.did('instrument'),
                          [('instrument', LAB_RUN_CLASS + '#savedTakesThroughTheServicePipeline', (('label', 'a'),))])
-        self.assertEqual(self.did('fingerprint', 'copy', 'tar', 'push'), [])
+        self.assertEqual(self.did('tar', 'push'), [])
 
     def test_inputs_are_refused_not_passed_on(self):
         self.refused('inputs= is gone', 'measure', LAB_RUN_CLASS, 'inputs=files/benchmark')
@@ -765,24 +724,6 @@ class AdapterArgvTests(unittest.TestCase):
         self.assertTrue(all('run-as %s sh -c' % APP in j for j in joined if 'run-as' in j))
         self.assertFalse(any('logcat' in j and '--uid' not in j and 'crash' not in j for j in joined))
 
-    def test_replace_uploads_before_deleting_and_never_streams_stdin(self):
-        device, runner = self.device()
-        device.replace(b'archive', phone.OWNER_SKIP)
-        joined = [' '.join(a) for a in runner.argv]
-        upload = next(i for i, j in enumerate(joined) if ' push ' in j and '/data/local/tmp/' in j)
-        wipe = next(i for i, j in enumerate(joined) if 'rm -f -- {} +' in j)
-        self.assertLess(upload, wipe)
-        self.assertIn('tar xf /data/local/tmp/', joined[wipe])
-        self.assertNotIn('rm -rf', joined[wipe])
-        self.assertFalse(any('exec-out' in j for j in joined))
-        self.assertTrue(any(j.endswith('rm -f -- ' + joined[upload].split()[-1]) for j in joined[wipe:]))
-
-    def test_failed_upload_leaves_app_data_untouched(self):
-        device, runner = self.device({' push ': (1, '', 'no space left')})
-        with self.assertRaises(phone.Failed):
-            device.replace(b'archive', phone.OWNER_SKIP)
-        self.assertFalse(any('rm -f -- {} +' in ' '.join(a) for a in runner.argv))
-
     def test_missing_package_is_an_answer_not_a_failure(self):
         device, runner = self.device({'pm path': (1, '', '')})
         self.assertEqual(device.package(phone.FUTO[1]), {'installed': False})
@@ -846,46 +787,6 @@ class AdapterArgvTests(unittest.TestCase):
         self.assertIn('USB debugging', message)
         self.assertNotIn('SECRET9', message)
 
-    def test_fingerprint_runs_as_our_app_and_sees_every_change_outside_the_excluded_locations(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = Path(folder)
-
-            def write(rel, content):
-                (data / rel).parent.mkdir(parents=True, exist_ok=True)
-                (data / rel).write_bytes(content)
-
-            def on_phone(argv, capture_output, text, timeout, input=None):
-                """adb shell `run-as APP sh -c CODE` runs CODE here, in a folder standing in for the app's data."""
-                words = shlex.split(argv[-1])
-                if argv[3:4] == ['shell'] and words[:4] == ['run-as', APP, 'sh', '-c']:
-                    return subprocess.run(['sh', '-c', words[4]], cwd=data, capture_output=True, text=True)
-                answer = phone.MODEL if 'ro.product.model' in argv[-1] else 'List of devices attached\nS\tdevice\n'
-                return subprocess.CompletedProcess(argv, 0, answer, '')
-
-            device = phone.Device('/sdk', runner=on_phone)
-            for rel in ('no_backup/history/1.json', 'files/dictionary/revision 1.json', 'shared_prefs/settings.xml',
-                        'files/benchmark/take.wav', 'databases/d.db', 'files/lab/x', 'cache/x', 'code_cache/x',
-                        'files/profileInstalled'):
-                write(rel, b'before')
-            first = device.fingerprint()
-            self.assertEqual(first['files'], 5)
-            self.assertRegex(first['digest'], '^[0-9a-f]{64}$')
-            for rel in ('files/lab/x', 'cache/x', 'code_cache/x', 'files/profileInstalled', 'files/lab/model/new.onnx'):
-                write(rel, b'after')
-            self.assertEqual(device.fingerprint(), first, 'lab folder and system files do not count')
-            seen = {first['digest']}
-            changes = (lambda: write('no_backup/history/1.json', b'BEFORE'),  # same size, other content
-                       lambda: write('shared_prefs/settings.xml.new', b''),  # a new empty file
-                       lambda: (data / 'files/benchmark/take.wav').rename(data / 'files/benchmark/take2.wav'),
-                       lambda: (data / 'databases/d.db').unlink(),
-                       lambda: (data / 'files/link').symlink_to('/etc/hostname'),
-                       lambda: write('files/labs/x', b'not the lab folder'))
-            for change in changes:
-                change()
-                digest = device.fingerprint()['digest']
-                self.assertNotIn(digest, seen)
-                seen.add(digest)
-
     def test_apk_facts_include_the_build_marker_and_debuggability(self):
         marker = 'layout=test;commit=' + '3' * 40 + ';hash=' + '4' * 64
         entry = ('          E: meta-data (line=108)\n'
@@ -923,13 +824,11 @@ class AdapterArgvTests(unittest.TestCase):
         self.assertNotIn('owner.Frame', text)
 
     def test_tar_validation_rejects_traversal_links_and_foreign_dirs(self):
-        phone.validate_tar(tar_bytes({'files/lab/a': b'1', 'shared_prefs/x.xml': b'2'}))
-        for bad in ({'files/../x': b''}, {'/files/x': b''}, {'cache/x': b''}, {'./files/lab/model.onnx': b''},
-                    {'files/lab/x': b''}):
-            with self.assertRaises(phone.Refused):
-                phone.validate_tar(tar_bytes(bad), outside=phone.OWNER_SKIP)
-        with self.assertRaises(phone.Refused):
-            phone.validate_tar(tar_bytes({'shared_prefs/x.xml': b''}), inside=['files/lab'])
+        requested = ['files/lab']
+        self.assertEqual(phone.validate_tar(tar_bytes({'files/lab/a': b'1'}), requested), ['files/lab/a'])
+        for path in ('files/lab/../x', '/files/lab/x', 'cache/x', 'shared_prefs/x.xml'):
+            with self.subTest(path), self.assertRaises(phone.Refused):
+                phone.validate_tar(tar_bytes({path: b''}), requested)
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode='w') as archive:
             link = tarfile.TarInfo('files/lab/link')
@@ -937,7 +836,7 @@ class AdapterArgvTests(unittest.TestCase):
             link.linkname = '/etc/passwd'
             archive.addfile(link)
         with self.assertRaises(phone.Refused):
-            phone.validate_tar(buffer.getvalue())
+            phone.validate_tar(buffer.getvalue(), requested)
 
     def test_install_never_downgrades_and_package_facts_hold_the_first_install_time(self):
         dump = '  versionCode=12\n    userId=10123\n    firstInstallTime=2026-10-01 08:00:00\n    lastUpdateTime=2026-11-25 09:00:00\n'
@@ -966,94 +865,6 @@ class AdapterArgvTests(unittest.TestCase):
         self.assertFalse(any('run-as %s ' % RELEASE in j for j in joined), 'the lab app is the default')
 
 
-class LocalPhone:
-    """Stands in for adb: what the adapter runs with `run-as` runs here, with the laptop's sh, find, tar and
-    sha256sum, in a folder that stands in for the app's data. `adb push` lands in a second folder."""
-
-    def __init__(self, data, tmp):
-        self.data, self.tmp, self.argv = Path(data), Path(tmp), []
-
-    def local(self, text):
-        return text.replace('/data/local/tmp/', str(self.tmp) + '/')
-
-    def __call__(self, argv, capture_output, text, timeout, input=None):
-        self.argv.append(argv)
-        command = argv[3:] if argv[1:2] == ['-s'] else argv[1:]
-        if command[0] in ('shell', 'exec-out') and command[1].startswith('run-as '):
-            words = shlex.split(command[1])
-            assert words[:4] == ['run-as', APP, 'sh', '-c'] and len(words) == 5, words
-            return subprocess.run(['sh', '-c', self.local(words[4])], cwd=self.data, capture_output=True, text=text)
-        if command[0] == 'push':
-            Path(self.local(command[2])).write_bytes(Path(command[1]).read_bytes())
-        elif command[0] == 'shell' and command[1].startswith('rm -f -- /data/local/tmp/'):
-            Path(self.local(command[1].split()[-1])).unlink()
-        answer = phone.MODEL if 'ro.product.model' in command[-1] else 'List of devices attached\nS\tdevice\n'
-        return subprocess.CompletedProcess(argv, 0, answer if text else answer.encode(), '' if text else b'')
-
-
-class AdapterOnLocalFilesTests(unittest.TestCase):
-    """Copy, fingerprint and replace as the phone's shell would run them (GNU tools here, toybox there)."""
-
-    OWNER = ('no_backup/history/1.json', 'files/dictionary/revision 1.json', 'shared_prefs/settings.xml',
-             'files/benchmark/take.wav', 'databases/d.db', 'app_other/unknown-store')
-    LEFT_ALONE = ('files/lab/model/encoder.onnx', 'files/lab/receipts.jsonl', 'cache/x', 'code_cache/x',
-                  'files/profileInstalled')
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.data, uploads = Path(tmp.name) / 'data', Path(tmp.name) / 'uploads'
-        self.data.mkdir()
-        uploads.mkdir()
-        self.uploads = uploads
-        self.runner = LocalPhone(self.data, uploads)
-        self.device = phone.Device('/sdk', runner=self.runner)
-        for rel in self.OWNER + self.LEFT_ALONE:
-            self.write(rel, rel.encode())
-
-    def write(self, rel, content):
-        (self.data / rel).parent.mkdir(parents=True, exist_ok=True)
-        (self.data / rel).write_bytes(content)
-
-    def files(self):
-        return {path.relative_to(self.data).as_posix(): path.read_bytes() for path in self.data.rglob('*') if path.is_file()}
-
-    def test_the_host_notices_a_copy_that_lacks_a_file_or_holds_other_bytes(self):
-        complete = self.device.fingerprint()
-        for held in (self.OWNER[1:], self.OWNER + ('files/new',)):
-            self.assertNotEqual(phone.tar_fingerprint(tar_bytes({rel: rel.encode() for rel in held})), complete)
-        other = {rel: rel.encode() for rel in self.OWNER}
-        other['databases/d.db'] = b'databases/D.DB'
-        self.assertNotEqual(phone.tar_fingerprint(tar_bytes(other)), complete)
-
-    def test_a_switch_copy_leaves_out_only_the_named_model_files_and_system_files(self):
-        skip = ('files/lab/model/encoder.onnx',) + phone.SYSTEM_FILES
-        payload = self.device.copy(skip)
-        held = set(phone.validate_tar(payload, outside=skip))
-        self.assertEqual(held, set(self.OWNER + self.LEFT_ALONE[1:2]))
-        self.assertEqual(phone.tar_fingerprint(payload, leave_out=phone.EXCLUDED), self.device.fingerprint())
-
-    def test_a_copy_must_leave_the_cache_out(self):
-        with self.assertRaises(phone.Refused):
-            self.device.copy(('files/lab',))
-        self.assertEqual(self.runner.argv, [])
-
-    def test_a_switch_restore_keeps_only_the_named_model_files_and_system_files(self):
-        skip = ('files/lab/model/encoder.onnx',) + phone.SYSTEM_FILES
-        payload = self.device.copy(skip)
-        self.write('files/lab/model/encoder.onnx', b'the model as it is now')
-        self.write('files/dictionary/later.json', b'written by the lab build')
-        self.write('files/lab/later.jsonl', b'written by the lab build')
-        self.device.replace(payload, skip)
-        files = self.files()
-        self.assertEqual(files.pop('files/lab/model/encoder.onnx'), b'the model as it is now')
-        self.assertEqual(files, {rel: rel.encode() for rel in self.OWNER + self.LEFT_ALONE[1:]})
-
-
-def archive_names(path):
-    return set(phone.validate_tar(Path(path).read_bytes()))
-
-
 class LabInstallTests(PhoneCase):
     """Installing the lab app beside release: release is never touched (#98)."""
 
@@ -1070,7 +881,7 @@ class LabInstallTests(PhoneCase):
     def test_the_lab_app_installs_beside_release_and_copies_nothing(self):
         lab = dict(self.device.data)
         result = self.call('install', *self.lab_apks())
-        self.assertEqual(self.did('pull_apk', 'install', 'copy', 'fingerprint'), [('install', APP), ('install', TEST)])
+        self.assertEqual(self.did('pull_apk', 'install'), [('install', APP), ('install', TEST)])
         self.assertEqual((result['outcome'], result['release_changed']), ('installed', []))
         self.assertEqual(self.device.data, {**lab, 'code_cache/startup': sha(b'lab-app.apk').encode(),
                                             'files/profileInstalled': b'1'}, 'lab data is left as it is')
@@ -1103,6 +914,14 @@ class LabInstallTests(PhoneCase):
         self.assertEqual(self.call('install', *self.lab_apks())['release_changed'], [])
         self.refused('--promote', 'install', self.release_apk())
 
+    def test_the_lab_app_installs_beside_an_unmarked_build_without_touching_it(self):
+        self.device.place(self.device.build(RELEASE, None, True, b'unmarked app'))
+        before = (dict(self.device.release_data), dict(self.device.packages[RELEASE]))
+        self.assertEqual(self.call('install', *self.lab_apks())['release_changed'], [])
+        self.assertEqual(self.call('run', NS + '.NormalBaselineTest')['outcome'], 'passed')
+        self.assertEqual((self.device.release_data, self.device.packages[RELEASE]), before)
+        self.assertNotIn(('run_as', RELEASE), self.device.calls)
+
     def test_refused_over_a_release_build_in_the_lab_app_package(self):
         self.device.place(self.device.build(APP, OWNER, False, b'a release build as lab app'))
         self.refused('owner layout', 'install', *self.lab_apks())
@@ -1115,6 +934,19 @@ class ReleaseUpdateTests(PhoneCase):
     FACTS = {'uid': 10100, 'first_install': '2026-10-01 08:00:00', 'microphone_granted': True,
              'keyboard_enabled': True, 'keyboard_selected': False}
 
+    def test_release_promotion_refuses_an_installed_apk_without_a_marker(self):
+        self.device.place(self.device.build(RELEASE, None, True, b'unmarked app'))
+        copy = self.root / 'lab/snapshots/old/snapshot.json'
+        copy.parent.mkdir(parents=True)
+        copy.write_text('unreadable legacy record')
+        release = self.release_apk()
+        for flags in ([], ['--promote']):
+            with self.subTest(flags=flags):
+                self.refused('installed app APK has no build marker', 'install', release, *flags)
+        self.assertEqual(self.did('install'), [])
+        self.assertNotIn(('run_as', RELEASE), self.device.calls)
+        self.assertEqual(copy.read_text(), 'unreadable legacy record')
+
     def test_another_release_is_a_promotion_and_reports_package_facts(self):
         self.with_release_installed()
         other = self.release_apk('release-2')
@@ -1122,7 +954,7 @@ class ReleaseUpdateTests(PhoneCase):
         self.assertEqual(self.did('install'), [])
         result = self.call('install', other, '--promote')
         self.assertEqual(self.did('install', 'uninstall'), [('install', RELEASE)])
-        self.assertEqual((result['promoted'], result['release_sha256'], result['switch']), (True, sha(b'release-2.apk'), None))
+        self.assertEqual((result['promoted'], result['release_sha256']), (True, sha(b'release-2.apk')))
         self.assertEqual((result['facts'], result['facts_before'], result['facts_changed']), (self.FACTS, self.FACTS, []))
         self.assertNotIn(('run_as', RELEASE), self.device.calls)
 
@@ -1155,8 +987,7 @@ class ReleaseUpdateTests(PhoneCase):
 
 
 class ReleaseInstalledTests(PhoneCase):
-    """After the switch no verb reads or writes release data: the fake fails `run-as` on release, as the
-    phone does, and records every `run-as`."""
+    """Lab operations leave release and its data alone."""
 
     def setUp(self):
         super().setUp()
@@ -1199,6 +1030,10 @@ class ReleaseInstalledTests(PhoneCase):
         other = self.release_apk('release-2')
         self.refused('--promote', 'install', other)
         self.assertEqual(self.call('install', other, '--promote')['promoted'], True)
+        self.refused('--promote', 'install', self.release)
+        fallback = self.call('install', self.release, '--promote')
+        self.assertEqual((fallback['promoted'], fallback['release_sha256'], fallback['facts_changed']),
+                         (True, sha(b'release.apk'), []))
 
     def test_a_whole_visit_and_every_other_verb_leave_release_alone(self):
         owner, package = dict(self.device.release_data), dict(self.device.packages[RELEASE])
@@ -1211,9 +1046,6 @@ class ReleaseInstalledTests(PhoneCase):
         for argv in (['push', str(source), '--model'], ['run', NS + '.NormalBaselineTest'], ['pull', 'files/lab'],
                      ['measure', LAB_RUN_CLASS], ['stop'], ['app'], ['logs'], ['crash']):
             with self.subTest(argv[0]):
-                self.call(*argv)
-        for argv in (['pull', '--switch', 'files/benchmark'], ['snapshot', '--switch', 'now'], ['restore', '--switch', 'mid']):
-            with self.subTest(argv[0]), self.assertRaises(phone.Refused):
                 self.call(*argv)
         self.assertEqual(self.call('uninstall')['release_changed'], [])
         self.assertNotIn(('run_as', RELEASE), self.device.calls)
@@ -1286,179 +1118,47 @@ class ModelSafePushTests(PhoneCase):
         self.assertEqual(self.did('push'), [])
 
 
-class SwitchTests(PhoneCase):
-    """The one-time switch of release from the unmarked debuggable build (0.2.5) to the marked release.
-    The lab app is another package and plays no part in it."""
-
-    DATA = {'files/lab/encoder.onnx': b'onnx', 'files/lab/startup.jsonl': b'{"old":"trace"}',
-            'files/benchmark/take1.wav': b'RIFF', 'files/dictionary/revision.json': b'["Oriol"]',
-            'no_backup/history/1.json': b'{"text":"owner"}', 'shared_prefs/history_notices.xml': b'<n/>',
-            'shared_prefs/settings.xml': b'<s/>', 'cache/x': b'x'}
-
-    def setUp(self):
-        super().setUp()
-        self.device.place(self.device.build(RELEASE, None, True, b'0.2.5 app'))
-        self.device.place(self.device.build(SWITCH_TEST, None, True, b'0.2.5 tests'))
-        self.device.release_data = dict(self.DATA)
-        self.device.calls.clear()
-
-    def switch_copy(self, label='switch'):
-        result = self.call('snapshot', '--switch', label)
-        self.device.calls.clear()
-        return result
-
-    def test_the_switch_copy_holds_all_app_data_but_the_model_and_both_apks(self):
-        result = self.call('snapshot', '--switch', 'switch')
-        folder = self.root / 'lab/snapshots/switch'
-        self.assertEqual(archive_names(folder / 'data.tar'), set(self.DATA) - {'files/lab/encoder.onnx', 'cache/x'})
-        self.assertEqual(((folder / 'app.apk').read_bytes(), (folder / 'test.apk').read_bytes()), (b'0.2.5 app', b'0.2.5 tests'))
-        self.assertEqual((result['kind'], result['fingerprint'], result['model_files']),
-                         ('switch', self.device.fingerprint(of=RELEASE), ['files/lab/encoder.onnx']))
-        self.assertEqual(self.call('snapshot', 'switch-again', '--switch')['kind'], 'switch')
-
-    def test_the_switch_copy_is_refused_and_not_kept_when_it_lacks_a_part_of_owner_data(self):
-        for what, path in (('History', 'no_backup/history/1.json'), ('Dictionary', 'files/dictionary/revision.json'),
-                           ('History notices', 'shared_prefs/history_notices.xml'), ('settings', 'shared_prefs/settings.xml')):
-            self.device.release_data = {k: v for k, v in self.DATA.items() if k != path}
-            with self.subTest(what):
-                self.refused('holds no ' + what, 'snapshot', '--switch', 'switch')
-                self.assertFalse((self.root / 'lab/snapshots/switch').exists())
-
-    def test_switch_copies_are_for_the_unmarked_build_and_there_is_no_other_snapshot(self):
-        self.refused('snapshot --switch NAME', 'snapshot', 'plain')
-        self.assertFalse((self.root / 'lab/snapshots/plain').exists())
-        (self.model / 'encoder.onnx').unlink()
-        self.model.rmdir()
-        self.refused('kept model copy', 'snapshot', '--switch', 'switch')
-        self.device.place(self.device.build(RELEASE, OWNER, False, b'release'))
-        self.refused('unmarked', 'snapshot', '--switch', 'switch')
-
-    def test_pull_switch_reads_legacy_recordings_from_the_unmarked_build_only(self):
-        result = self.call('pull', '--switch', 'files/benchmark', '--to', str(self.root / 'legacy'))
-        self.assertEqual(((self.root / 'legacy/files/benchmark/take1.wav').read_bytes(), result['files']), (b'RIFF', 1))
-        self.device.place(self.device.build(RELEASE, OWNER, False, b'release'))
-        self.phone.remember([self.device.builds[sha(b'release')]])
-        self.refused('unmarked build', 'pull', '--switch', 'files/benchmark')
-
-    def test_release_goes_over_the_unmarked_build_only_with_promote_and_a_current_switch_copy(self):
-        release = self.release_apk()
-        self.refused('--promote', 'install', release)
-        self.refused('no switch copy', 'install', release, '--promote')
-        self.switch_copy()
-        self.device.release_data['no_backup/history/2.json'] = b'{"text":"a take after the copy"}'
-        self.refused('changed since the switch copy switch', 'install', release, '--promote')
-        self.assertEqual(self.did('install'), [])
-        self.switch_copy('switch-2')
-        result = self.call('install', release, '--promote')
-        self.assertEqual(self.did('install'), [('install', RELEASE)])
-        self.assertEqual((result['switch'], result['promoted'], result['facts_changed']), ('switch-2', True, []))
-        self.assertEqual(self.call('app')['release']['layout'], 'owner')
-
-    def test_a_switch_copy_of_another_apk_does_not_count(self):
-        self.switch_copy()
-        self.device.place(self.device.build(RELEASE, None, True, b'0.2.4 app'))
-        self.refused('no switch copy', 'install', self.release_apk(), '--promote')
-
-    def test_promotion_refuses_missing_or_changed_switch_artifacts(self):
-        copy = self.switch_copy()
-        folder = Path(copy['path'])
-        release = self.release_apk()
-        for filename in ('data.tar', 'app.apk', 'test.apk'):
-            path = folder / filename
-            original = path.read_bytes()
-            with self.subTest(filename=filename, damage='changed'):
-                path.write_bytes(original + b'changed')
-                self.refused('verify ' + filename, 'install', release, '--promote')
-            with self.subTest(filename=filename, damage='missing'):
-                path.unlink()
-                self.refused('verify ' + filename, 'install', release, '--promote')
-            path.write_bytes(original)
-        self.assertEqual(self.did('install'), [])
-
-    def test_promotion_accepts_a_switch_copy_taken_without_the_test_package(self):
-        self.device.uninstall(SWITCH_TEST)
-        copy = self.switch_copy()
-        self.assertIsNone(copy['test_sha256'])
-        self.assertFalse((Path(copy['path']) / 'test.apk').exists())
-        result = self.call('install', self.release_apk(), '--promote')
-        self.assertEqual((result['switch'], result['promoted']), ('switch', True))
-
-    def test_after_the_switch_nothing_reads_release_data(self):
-        self.switch_copy()
-        self.call('install', self.release_apk(), '--promote')
-        self.device.calls.clear()
-        for argv in (['pull', '--switch', 'files/benchmark'], ['snapshot', '--switch', 'again']):
-            with self.subTest(argv[0]), self.assertRaises(phone.Refused):
-                self.call(*argv)
-        self.call('app')
-        self.assertNotIn(('run_as', RELEASE), self.device.calls)
-
-    def test_the_lab_app_installs_beside_the_unmarked_build_without_touching_it(self):
-        self.without_lab_app()
-        self.call('install', *self.lab_apks())
-        self.assertEqual(self.device.packages[RELEASE]['sha256'], sha(b'0.2.5 app'))
-        self.assertEqual(self.device.release_data, self.DATA)
-        self.assertNotIn(('run_as', RELEASE), self.device.calls)
-        self.assertEqual(self.call('run', NS + '.NormalBaselineTest')['outcome'], 'passed')
-
-    def test_switch_restore_puts_the_unmarked_builds_data_back_and_leaves_model_files(self):
-        self.switch_copy()
-        self.device.release_data.update({'no_backup/history/1.json': b'{"text":"changed"}',
-                                         'files/lab/encoder.onnx': b'the model now', 'databases/new.db': b'x'})
-        del self.device.release_data['shared_prefs/settings.xml']
-        self.refused('restore --switch NAME', 'restore', 'switch')
-        self.call('restore', '--switch', 'switch')
-        self.assertEqual(self.did('install'), [])
-        self.assertEqual(self.device.release_data, {**self.DATA, 'files/lab/encoder.onnx': b'the model now'})
-
-    def test_switch_restore_is_refused_once_release_is_marked(self):
-        self.switch_copy()
-        self.call('install', self.release_apk(), '--promote')
-        owner = dict(self.device.release_data)
-        self.device.calls.clear()
-        self.refused('release', 'restore', '--switch', 'switch')
-        self.assertEqual(self.did('install', 'replace', 'stop'), [])
-        self.assertEqual(self.device.release_data, owner)
-        self.assertNotIn(('run_as', RELEASE), self.device.calls)
-
-    def test_switch_restore_is_refused_over_another_unmarked_build(self):
-        self.switch_copy()
-        self.device.place(self.device.build(RELEASE, None, True, b'0.2.4 app'))
-        self.refused('not the build of switch copy', 'restore', '--switch', 'switch')
-        self.assertEqual(self.did('install', 'replace'), [])
-
-    def test_switch_restore_refuses_a_changed_archive(self):
-        self.switch_copy()
-        folder = self.root / 'lab/snapshots/switch'
-        record = json.loads((folder / 'snapshot.json').read_text())
-        payload = tar_bytes({path: content for path, content in self.DATA.items() if path != 'cache/x'})
-        (folder / 'data.tar').write_bytes(payload)
-        (folder / 'snapshot.json').write_text(json.dumps({**record, 'data_sha256': sha(payload)}))
-        self.refused('outside its place', 'restore', '--switch', 'switch')  # it holds the model file
-        self.assertEqual(self.did('install', 'replace'), [])
-
-
 class UsageTests(PhoneCase):
-    def test_help_holds_the_visit_steps_the_switch_and_every_verb(self):
+    def test_help_omits_the_retired_switch(self):
         usage = self.call('help')['usage']
-        for text in ('install APP.apk TEST.apk', '--promote', 'push DIR [--model]', 'snapshot --switch NAME',
-                     'restore --switch NAME', 'pull --switch', 'corpus/lab/model', 'files/timing-receipts',
-                     'One-time switch', 'measure CLASS', 'Reports completed', 'files/lab/labrun-inputs',
+        for gone in ('--switch', 'One-time switch', '0.2.5', 'snapshot', 'restore'):
+            with self.subTest(gone):
+                self.assertNotIn(gone, usage)
+
+    def test_help_holds_the_visit_steps_and_current_verbs(self):
+        usage = self.call('help')['usage']
+        for text in ('install APP.apk TEST.apk', '--promote', 'push DIR [--model]', 'corpus/lab/model',
+                     'files/timing-receipts', 'measure CLASS', 'Reports completed', 'files/lab/labrun-inputs',
                      APP, TEST, 'corpus/lab/model --model once', 'Any checkout or worktree',
                      'run and measure also refuse while the release keyboard is in use'):
-            self.assertIn(text, usage)
-        # The owner's work, which agents never do (#98).
-        for text in ('agents never change phone settings or FUTO', 'enable "Local dictation lab"', 'the microphone',
-                     'FUTO\'s voice input to "Local dictation lab"', 'back to "Local dictation" afterwards'):
             self.assertIn(text, usage)
         for gone in ('forget', 'allow-uninstall', 'fingerprinted', 'inputs=', 'main checkout only', 'files/NAME'):
             self.assertNotIn(gone, usage)
 
+    def test_help_gives_the_owner_both_keyboard_routes_for_handoffs(self):
+        usage = ' '.join(self.call('help')['usage'].split())
+        for text in ('agents never change phone settings or FUTO', 'Grant the lab app the microphone once',
+                     'For keyboard-handoff tests, keep FUTO selected.',
+                     'Android\'s on-screen keyboard settings, disable "Local dictation" and enable "Local dictation lab"',
+                     'Afterwards, enable "Local dictation" and disable "Local dictation lab"'):
+            with self.subTest(text):
+                self.assertIn(text, usage)
+
     def test_arguments_of_the_lifecycle_verbs(self):
         for argv in (['install'], ['install', '--promote'], ['install', 'a', 'b', 'c'], ['forget', 'a'],
-                     ['snapshot', '--switch'], ['restore', '--switch', 'a', 'b'], ['push'], ['measure'], ['run']):
+                     ['push'], ['measure'], ['run']):
             with self.subTest(argv), self.assertRaises(phone.Refused):
                 self.call(*argv)
+
+    def test_retired_switch_commands_are_refused_before_app_data_access(self):
+        for marker, debuggable in ((None, True), (OWNER, False)):
+            with self.subTest(marker=marker):
+                content = f'release debuggable={debuggable}'.encode()
+                self.device.place(self.device.build(RELEASE, marker, debuggable, content))
+                self.refused('unknown command', 'snapshot', '--switch', 'old')
+                self.refused('unknown command', 'restore', '--switch', 'old')
+                self.refused('path outside', 'pull', '--switch', 'files/benchmark')
+                self.assertEqual(self.device.calls, [])
 
 
 if __name__ == '__main__':

@@ -77,8 +77,7 @@ class LabBuildStorageTest {
         assertTrue(marker, Regex("layout=test;commit=[0-9a-f]{40};hash=[0-9a-f]{64}").matches(marker))
     }
 
-    /** The lab app is its own package beside release (#98): Android gives it its own storage. The code
-     *  namespace stays; the keyboard label tells the two apart in FUTO's voice input dropdown. */
+    /** Android gives the lab app its own storage and keyboard label (#98). The code namespace stays. */
     @Test fun theLabAppIsItsOwnPackageWithItsOwnKeyboardLabel() {
         assertEquals("ch.og.dictation.lab", app.packageName)
         assertEquals("ch.og.dictation", R::class.java.packageName)
