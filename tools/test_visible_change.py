@@ -61,10 +61,12 @@ class VisibleChangeTests(unittest.TestCase):
     def test_failed_render_preserves_the_before_images(self):
         self.run_tool('before')
         self.rendered['states/portrait-light/idle.png'] = b'changed'
+        self.sequences = {'back/portrait-light/01.png': (b'opening', b'changed')}
         self.render_status = 7
         code, output = self.run_tool('before')
         self.assertEqual(7, code)
         self.assertIn('gallery render failed', output)
+        self.assertIn('golden frame sequence differs: back', output)
         self.assertEqual(b'idle', (self.gallery / 'before/states/portrait-light/idle.png').read_bytes())
 
     def test_a_failed_render_cannot_pass_with_identical_images(self):
@@ -169,6 +171,30 @@ class VisibleChangeTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual(1, self.renders)
         self.assertIn('changed states/portrait-light/idle.png\n', text)
+
+    def test_no_render_pairs_sequences_when_either_state_gallery_is_missing(self):
+        frame = 'sequences/back/portrait-light/01'
+        for missing in (('before',), ('after',), ('before', 'after')):
+            with self.subTest(missing=missing):
+                self.assertEqual(0, self.run_tool('before')[0])
+                self.write(f'before/{frame}.png', b'opening')
+                self.write(f'after/{frame}.png', b'idle')
+                for side in missing:
+                    shutil.rmtree(self.gallery / side / 'states')
+
+                code, output = self.run_tool('compare', render=False)
+
+                self.assertEqual(1, code)
+                if 'before' in missing:
+                    self.assertIn('no BEFORE images', output)
+                if 'after' in missing:
+                    self.assertIn('gallery render failed', output)
+                self.assertIn(visible_change.RULE, output)
+                self.assertNotIn('none differs', output)
+                self.assertEqual([f'{frame}.AFTER.png', f'{frame}.BEFORE.png'], self.pairs())
+                self.assertEqual(b'opening', (self.gallery / f'pairs/{frame}.BEFORE.png').read_bytes())
+                self.assertEqual(b'idle', (self.gallery / f'pairs/{frame}.AFTER.png').read_bytes())
+                self.assertEqual('before' not in missing, (self.gallery / 'before/states').exists())
 
 
 class RuleTests(unittest.TestCase):

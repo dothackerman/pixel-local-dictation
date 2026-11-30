@@ -59,10 +59,12 @@ def differing_sequences(gallery):
     return sorted(names)
 
 
-def store_before(gallery, out):
+def store_before(gallery, out, partial):
     if scenarios := differing_sequences(gallery):
         print(f'golden frame sequence differs: {", ".join(scenarios)}\nBEFORE is stored only while every sequence '
               'equals its golden file', file=out)
+        return 1
+    if partial:
         return 1
     before = gallery / 'before'
     shutil.rmtree(before, ignore_errors=True)
@@ -71,14 +73,13 @@ def store_before(gallery, out):
     return 0
 
 
-def compare(gallery, out, partial=False):
-    before, after, pairs = images(gallery / 'before'), images(gallery / 'after'), gallery / 'pairs'
+def compare(gallery, out, after, partial):
+    before, pairs = images(gallery / 'before'), gallery / 'pairs'
     shutil.rmtree(pairs, ignore_errors=True)
     if not any(name.startswith('states/') for name in before):
         print(f'no BEFORE images in {gallery / "before"}: store them at the ticket\'s start with: '
               'python3 tools/visible_change.py before', file=out)
-        if not partial:
-            return 1
+        partial = True
         after = {name: path for name, path in after.items() if name.startswith('sequences/')}
     if partial:
         # A render that stopped early cannot establish a state or screen was removed.
@@ -99,8 +100,9 @@ def compare(gallery, out, partial=False):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
     if not listed:
-        if not partial:
-            print(f'{count(len(after))}, none differs from BEFORE', file=out)
+        if partial:
+            return 1
+        print(f'{count(len(after))}, none differs from BEFORE', file=out)
         return 0
     listing = '\n'.join(listed) + '\n'
     (pairs / 'list.txt').write_text(listing)
@@ -113,15 +115,19 @@ def compare(gallery, out, partial=False):
 
 def run(verb, gallery=GALLERY, out=sys.stdout, render=gradle_render):
     gallery = Path(gallery).resolve()
-    if render and (status := render(gallery)):
+    status = render(gallery) if render else 0
+    after = images(gallery / 'after')
+    has_states = any(name.startswith('states/') for name in after)
+    if status:
         print(f'gallery render failed (Gradle exit {status})', file=out)
-        if verb == 'compare':
-            compare(gallery, out, partial=True)
-        return status
-    if not images(gallery / 'after' / 'states'):
+    elif not has_states:
         print(f'no images in {gallery / "after" / "states"}: the gallery render failed', file=out)
-        return 1
-    return {'before': store_before, 'compare': compare}[verb](gallery, out)
+    partial = bool(status) or not has_states
+    if verb == 'compare':
+        result = compare(gallery, out, after, partial)
+    else:
+        result = store_before(gallery, out, partial)
+    return status or result
 
 
 def main():
