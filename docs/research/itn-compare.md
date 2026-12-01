@@ -7,7 +7,7 @@ Laptop-only execution, 2026-11-24. Follows
 
 | | Approach |
 |---|---|
-| A | `WrittenForm` as on `main` (context-gated Kotlin rules) |
+| A | `WrittenForm` as on `main` on 2026-11-24, before #72 (context-gated Kotlin rules) |
 | B | A with NeMo-text-processing 1.2.0 (Apache-2.0) unit and currency lists added: 197 unit words, 179 English and 16 German currency words |
 | C | NeMo ITN grammars (pynini 2.1.6.post1 WFSTs, `lower_cased`), per clause on lowercased text without punctuation; the casing of unchanged words and the punctuation are restored afterwards |
 
@@ -38,7 +38,7 @@ Texts and outputs stay in `corpus/lab/itn-compare/`.
   inside a spoken year, and a misheard quantity. The rules converted faithfully
   what was written.
 - **B vs A:** the only difference on real text is durations (number + minutes
-  becomes digits), since NeMo lists minute/second/hour as units. A leaves durations
+  becomes digits), since NeMo lists minute/second/hour as units. A then left durations
   as words on purpose.
 - **C:** `halb drei` → `02:30 Uhr` and `half past two` → `02:30` (wrong reading
   and leading zero). Units get abbreviated (Gramm → `g`, Minuten → `min`,
@@ -64,14 +64,13 @@ Probes (invented sentences):
   format, and runs in about 1 ms per take.
 - **NeMo's lists add risk, not coverage, for this owner:** exotic currency names
   collide with English words ("real", "mark", "rand"). Durations are a style
-  choice (Schreibweisungen: short numbers as words) and can be added
-  deliberately if wanted.
+  choice (Schreibweisungen: short numbers as words); #72 adds them to A on
+  purpose.
 - **NeMo's WFST grammars** are built for spoken-form ASR output and for TTS-style
   written forms (abbreviated units, `hh:mm`). On Parakeet's mixed output they
   rewrite more than numbers, and they ignore Swiss conventions. They're not
   worth putting into sherpa `ruleFsts`.
-- **Shared by all three at the time** (A has since fixed the first two and added durations):
+- **Open for A at the time; #72 fixes both:**
   - "pounds" as weight becomes `£`;
-  - a year split by a recognizer comma becomes `2000, 28`;
-  - a weight word after a number ("vier Pfund") is fine in A only because A
-    doesn't treat Pfund as money.
+  - a year split by a recognizer comma becomes `2000, 28`.
+- "vier Pfund" stays a weight in A only because A doesn't treat Pfund as money.
