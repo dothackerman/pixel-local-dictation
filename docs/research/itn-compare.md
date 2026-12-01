@@ -18,7 +18,8 @@ stop-word guess as A. Scoring:
 - **ref:** the same digits appear in the reference reading; **spelled:** the reference says the same value in words;
 - **suspect:** neither, so either a wrong conversion or a wrong hypothesis word;
 - **harm:** word errors added vs the raw hypothesis, under `tools/evaluation/score.py` normalisation (number forms count as equal there).
-Texts and outputs stay in `corpus/lab/itn-compare/`.
+The per-text inputs and outputs contain transcripts, so they stay out of Git and were not kept; the
+tables in this note are the record.
 
 ## Result
 
