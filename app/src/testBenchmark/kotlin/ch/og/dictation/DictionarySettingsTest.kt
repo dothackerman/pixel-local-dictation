@@ -25,11 +25,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-/**
- * The Dictionary editor in portrait, in its default look and in the light theme at large text: list,
- * search, duplicate error, commit target, empty state. Synthetic preview state; nothing is saved.
- * The add sheet above the real keyboard stays a phone check (device DictionarySettingsTest).
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DictionarySettingsTest {

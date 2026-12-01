@@ -25,7 +25,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-/** Release Settings: the product only. No Benchmark switch; old recordings can still be deleted (ADR-010 amendment). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ReleaseSettingsTest {
@@ -62,7 +61,6 @@ class ReleaseSettingsTest {
         val shown = texts(page.findViewById(R.id.settings_root))
         assertFalse(shown.toString(), app.getString(R.string.benchmark_switch) in shown)
         assertFalse("nothing explains a switch that is not there", app.getString(R.string.benchmark_explanation) in shown)
-        // The rest of the page stays: both navigation rows and the delete control.
         assertTrue(page.findViewById<View>(R.id.open_dictionary).isShown)
         assertTrue(page.findViewById<View>(R.id.open_history).isShown)
         assertTrue(page.findViewById<View>(R.id.benchmark_delete).isShown)

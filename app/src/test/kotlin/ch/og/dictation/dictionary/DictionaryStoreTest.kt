@@ -17,7 +17,7 @@ class DictionaryStoreTest {
     @Test fun addEditDeleteAndRestartDoNotChangeTheAcceptedSource() = fixture { store, source, root ->
         val original = store.read()
         val added = store.prepare(original.entries + "Grüezi mitenand")
-        assertEquals(original, store.read()) // preparation cannot publish
+        assertEquals(original, store.read())
         store.commit(added, original)
         val reopened = DictionaryStore(File(root, "user"), source)
         assertEquals(added, reopened.read())
@@ -27,7 +27,7 @@ class DictionaryStoreTest {
         reopened.commit(removed, edited)
         assertEquals(original.entries, reopened.read().entries)
         assertEquals("Zürich HB\nMatterhorn\n", source.readText())
-        added.verify() // a take pinned to an older revision still has its native input
+        added.verify()
     }
 
     @Test fun emptyIsAnExplicitPersistedRevisionRatherThanReseedingDefaults() = fixture { store, _, _ ->

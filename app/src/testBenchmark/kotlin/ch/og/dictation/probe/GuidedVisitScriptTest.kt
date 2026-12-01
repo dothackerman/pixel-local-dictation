@@ -165,7 +165,6 @@ class GuidedVisitScriptTest {
         assertNotNull(screen("C12").button("Save and finish"))
     }
 
-    /** #61 visit: Passed and Not observed were both shown selected. One answer per expectation. */
     @Test fun answersAreExclusivePerExpectationAlsoAfterRecreation() {
         val controller = Robolectric.buildActivity(RotationProbeActivity::class.java,
             Intent().putExtra("step", "A2").putExtra("stepCount", 12)).setup()
@@ -180,7 +179,6 @@ class GuidedVisitScriptTest {
         assertEquals(listOf("A2.1:N"), radios().filter { it.isChecked && it.tag.toString().startsWith("A2.1:") }.map { it.tag })
     }
 
-    /** #61 visit: Back opens the inline choice (not a hide); the password field has no FUTO mic key. */
     @Test fun backStepExpectsTheChoiceAndNoPasswordStepIsAsked() {
         val a4 = GuidedVisit.script.first { it.id == "A4" }
         assertTrue(a4.doItems.any { it.contains("system Back") })
@@ -200,7 +198,6 @@ class GuidedVisitScriptTest {
         assertTrue(stop.all { preparing[it + 1].contains("Preparing text…") && preparing[it + 1].contains("back arrow") })
     }
 
-    /** #36 (owner 2026-11-11): Discard take is final at once; only History's delete offers Undo. */
     @Test fun panelDiscardStepsExpectNoUndoOrWait() {
         for (id in listOf("A7", "A8")) {
             val step = GuidedVisit.script.first { it.id == id }
@@ -212,7 +209,6 @@ class GuidedVisitScriptTest {
         assertTrue(GuidedVisit.script.first { it.id == "B10" }.doItems.contains("Tap Undo."))
     }
 
-    /** B9 is checkable: every Signal take starts with its step number, and B9 names those numbers. */
     @Test fun signalTakesSayTheirStepSoHistoryCanBeChecked() {
         for (step in GuidedVisit.script.filter { it.id.startsWith("A") }) {
             assertTrue("${step.id} does not say its step", step.doItems.any { it.contains("\"step ${step.id}") })

@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The stage's contents in both orientations: the ring, the Preparing text arc and the microphone
-     disk (70dp, one colour in every state; its 28dp glyph is the mic or the Stop square). The
-     arc is 64dp, as in the mock. -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <ch.og.dictation.panel.RecordingRingView
         android:id="@+id/recording_ring"

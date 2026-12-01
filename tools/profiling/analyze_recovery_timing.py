@@ -7,7 +7,7 @@ import statistics
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/: shared imports work when run directly
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lab_receipts import generations  # noqa: E402
 
 SAMPLE_RATE = 16_000
@@ -81,13 +81,11 @@ def analyze(path: Path) -> dict:
         terminals = phase.get("takeEnded", [])
         anchors = [e for e in phase.get("captureSampleAnchor", []) if "sampleEnd" in e]
         stop_anchors = [e for e in phase.get("captureStopAnchor", []) if "sampleEnd" in e]
-        source_anchors = anchors  # callback timestamps anchor sample time; stop ack is a count boundary only
+        source_anchors = anchors
         source_ends = [e for e in phase.get("chunkReady", []) if "sampleEnd" in e]
         queued = {e.get("revision"): e for e in phase.get("checkpointQueued", [])}
         durable = phase.get("checkpointDurable", [])
         failed = phase.get("checkpointFailed", [])
-        # Reconstruct the frontier in receipt order; preloading the final offset would
-        # falsely attribute future captured audio to earlier backlog measurements.
         captured_end = 0
         latest_frontier = 0
         newly_oldest_lags = []
@@ -124,8 +122,6 @@ def analyze(path: Path) -> dict:
         stop_ns = stops[0]["ns"] if stops else None
         final_ns = finals[0]["ns"] if finals else None
         terminal_ns = terminals[-1]["ns"] if terminals else None
-        # captureStart is the first row every take writes: without it the head was rotated away
-        # (#64) and the frontier reconstruction above started mid-take.
         complete = bool(phase.get("captureStart") and anchors and stop_anchors and stops and finals and terminals)
         fixture_ids = [e["fixtureId"] for e in phase.get("scenario", []) if e.get("fixtureId")]
         first_durable = min(durable, key=lambda e: e.get("sampleEnd", 0), default=None)

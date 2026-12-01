@@ -51,28 +51,18 @@ import android.widget.ImageButton
 import java.util.concurrent.Executor
 import org.json.JSONObject
 
-/**
- * A voice-only input method FUTO hands off to. The take controller holds all take state and
- * decides; this service forwards Android's callbacks to it in their order, counts rotations,
- * builds the panel and carries out the effects the controller asks for (ADR-010).
- */
 class DictationImeService : InputMethodService() {
     companion object {
-        /** The second read-back after a write that was not seen in the field at once (ADR-010). */
         internal const val CONFIRM_DELAY_MS = TakeController.CONFIRM_DELAY_MS
     }
     private val tag = "DictationIme"
-    /** The frame the current panel shows; null for a panel not rendered yet. */
     private var shownFrame: PanelFrame? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var rotationView = 0L
-    /** Last observed display rotation and the number of rotation changes this service saw. */
     private var displayRotation: Int? = null
     private var rotationChanges = 0L
-    /** Orientation of the last configuration this service saw; a change counts as a rotation. */
     private var configurationOrientation: Int? = null
     private var rotationsAtConfiguration = 0L
-    /** Android may silence a client whose window is hidden; a silenced hold cannot keep listening. */
     private val recordingCallback = object : android.media.AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>?) {
             controller.recordingConfigChanged { configs.orEmpty().any { it.isClientSilenced } }
@@ -80,9 +70,7 @@ class DictationImeService : InputMethodService() {
     }
     private var startup: StartupTrace? = null
     private var panel: View? = null
-    /** Layout configuration the current panel was inflated for. */
     private var panelConfiguration: Configuration? = null
-    // Observation is separate from take completion, but ends when the input view is hidden.
     private var geometryTake: String? = null
     private var geometryUntilNs = 0L
     private var geometryRows = 0
@@ -91,9 +79,7 @@ class DictationImeService : InputMethodService() {
     private var visibleTopInsets: Int? = null
     private var touchableInsets: Int? = null
 
-    /** The take host: the effects the take controller asks for, carried out here. */
     private val host = object : TakeHost {
-        /** The only way this service changes panel views. */
         override fun show(frame: PanelFrame, feedback: RecordingFeedback?) {
             val view = panel ?: return
             shownFrame = renderPanel(view, frame, shownFrame, feedback)
@@ -119,7 +105,6 @@ class DictationImeService : InputMethodService() {
         override fun currentField() = fieldIdentityOf(currentInputEditorInfo)
     }
 
-    /** The take scheduler on the main thread's queue. */
     private val scheduler = object : TakeScheduler {
         override fun post(action: Runnable) { mainHandler.post(action) }
         override fun postDelayed(delayMs: Long, action: Runnable): TakeScheduler.Cancellable {
@@ -130,24 +115,18 @@ class DictationImeService : InputMethodService() {
         override fun checkThread(what: String) { check(Looper.myLooper() == Looper.getMainLooper()) { "$what off the main thread" } }
     }
 
-    /** The take opener: one take's parts from the Wiring read at its start (its History root above all). */
     private val opener = TakeOpener { start ->
         val wiring = this.wiring
         val historyRoot = wiring.storage.historyRoot
         openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor)
     }
 
-    /** Rotation counting stays here; the controller reads it at its two points and for each traced event. */
     private val rotations = object : RotationCounter {
         override fun observe() = observeRotation()
         override val changes: Long get() = rotationChanges
         override val view: Long? get() = rotationView.takeIf { it > 0 }
     }
 
-    /**
-     * Take diagnostics: the controller traces through them; this service attaches the rotation trace and
-     * keeps the lab build's side of a take (the startup trace, the panel's geometry, the recording save).
-     */
     private val diagnostics = TraceDiagnostics(object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? get() = this@DictationImeService.startup
         override fun beginStartupTake() = this@DictationImeService.startup?.beginTake(wiring.engine.modelReadyNs != null)
@@ -163,10 +142,8 @@ class DictationImeService : InputMethodService() {
         override fun error(message: String) { Log.e(tag, message) }
     }
 
-    /** All take state and decisions; this service forwards its events and carries out the effects. */
     private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, MicrophoneOwner, log)
 
-    /** A locked phone must not keep listening. */
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             rotationEvent(RotationEvent.SCREEN_OFF)
@@ -209,10 +186,9 @@ class DictationImeService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         rotationView++
-        controller.panelCreated() // A rotation cancels the Back warning.
+        controller.panelCreated()
         rotationEvent(RotationEvent.VIEW_CREATE)
         startup?.event("inputViewCreateBegin")
-        // The panel uses the one application theme (#36); the service's own theme is the platform's.
         val v = LayoutInflater.from(ContextThemeWrapper(this, R.style.Theme_Dictation)).inflate(R.layout.ime, null)
         startup?.event("inputViewInflated")
         panel = v
@@ -223,7 +199,6 @@ class DictationImeService : InputMethodService() {
             v.viewTreeObserver.addOnDrawListener {
                 if (!drawn && diagnostics.tracing) {
                     drawn = true
-                    // A draw listener must not change the tree; record after this frame.
                     mainHandler.post { rotationEvent(RotationEvent.PANEL_DRAWN) }
                 }
             }
@@ -238,7 +213,6 @@ class DictationImeService : InputMethodService() {
                 val id = controller.startupTake
                 if (id != null && id != drawnTake) {
                     drawnTake = id
-                    // Render submission, NOT proof of the physical display time or microphone-key time.
                     startup?.event("panelDraw", id)
                 }
             }
@@ -270,7 +244,6 @@ class DictationImeService : InputMethodService() {
             RotationTrace.probeActive()) attachProbeTrace(RotationEvent.SERVICE_ATTACH)
     }
 
-    /** A probe runs: its rotation trace is attached, [event] is its first row, and display changes are counted from now. */
     private fun attachProbeTrace(event: RotationEvent) {
         diagnostics.attach(RotationTrace(File(wiring.storage.labFolder, "rotation-probe.jsonl")))
         rotationEvent(event)
@@ -287,7 +260,6 @@ class DictationImeService : InputMethodService() {
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
-        // Observe the framework result; never change the editor's exported insets.
         if (startup != null) {
             contentTopInsets = outInsets.contentTopInsets
             visibleTopInsets = outInsets.visibleTopInsets
@@ -359,16 +331,8 @@ class DictationImeService : InputMethodService() {
         rotationEvent(RotationEvent.INPUT_FINISH_DONE)
     }
 
-    /**
-     * method.xml declares orientation and screen-size changes as handled; rebuild only our panel
-     * for the new layout, the take lives in this service and the panel renders its state. Android
-     * may still restart input inside super.onConfigurationChanged (measured on the Pixel on every
-     * rotation, ADR-010); the rotation counted here identifies that restart for the rotation hold.
-     * Never starts, cancels or interrupts a take by itself.
-     */
     override fun onConfigurationChanged(newConfig: Configuration) {
         observeRotation()
-        // Own configuration counts too, unless the display already reported a rotation since the last one.
         if (rotationChanges == rotationsAtConfiguration && configurationOrientation != null &&
             configurationOrientation != newConfig.orientation) rotationChanges++
         configurationOrientation = newConfig.orientation
@@ -388,12 +352,10 @@ class DictationImeService : InputMethodService() {
                 it.screenHeightDp != newConfig.screenHeightDp
         } ?: false
         if (layoutChanged && panel != null) setInputView(onCreateInputView())
-        // An editor that keeps focus sends no event; the visible panel settles the rotation.
         controller.settleAfterRotation()
         rotationEvent(RotationEvent.CONFIGURATION_DONE)
     }
 
-    /** Extract mode would hide the editor and our panel; landscape uses the compact panel. */
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onWindowShown() {
@@ -411,13 +373,8 @@ class DictationImeService : InputMethodService() {
                               retention: EditorRetention? = null) =
         controller.rotationEvent(event, flag, configDiff, handledConfig, retention)
 
-    /** Trace only: the configuration this service last saw, to report what a change differs in. */
     private var lastConfiguration: Configuration? = null
 
-    /**
-     * Reads the default display's rotation and counts every change this service observes.
-     * Comparing with the take's start rotation would miss rotating there and back.
-     */
     private fun observeRotation(): Int? {
         val current = runCatching {
             getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
@@ -428,11 +385,9 @@ class DictationImeService : InputMethodService() {
         return current
     }
 
-    /** Counts display rotations as soon as Android reports them, before the editor reacts. */
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != Display.DEFAULT_DISPLAY) return
-            // The value can still be the old one here (#56 trace); configuration and editor events read it again.
             observeRotation()
             controller.settleAfterRotation()
             rotationEvent(RotationEvent.DISPLAY_CHANGED)
@@ -459,7 +414,6 @@ class DictationImeService : InputMethodService() {
         super.onDestroy()
     }
 
-    /** Only a take whose diagnostics decided to save its recording comes here (never in release). */
     private fun saveBenchmarkTake(pcm: ByteArray, result: TakeResult) {
         try {
             val json = BenchmarkStore.receipt(packageManager.getPackageInfo(packageName, 0).versionName, pcm, result)

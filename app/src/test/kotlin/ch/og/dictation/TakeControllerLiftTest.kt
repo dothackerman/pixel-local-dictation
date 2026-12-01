@@ -5,21 +5,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * The pure lift (#85): take state and decisions are the take controller's; the service forwards
- * events and carries out effects, and Wiring holds neither the controller nor the scheduler.
- */
 class TakeControllerLiftTest {
     private val root = File("src/main/kotlin/ch/og/dictation")
 
-    /** Source with comments blanked. */
     private fun code(name: String): String = File(root, name).readText()
         .replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "").replace(Regex("""//[^\n]*"""), "")
 
-    /**
-     * The service's mutable fields are its own business only: the panel, rotation counting, geometry and the
-     * startup trace. The startup trace's take id is the take's, so the controller's (#91).
-     */
     @Test fun theServiceKeepsNoTakeState() {
         val fields = Regex("""^\s*private var (\w+)""", RegexOption.MULTILINE).findAll(code("DictationImeService.kt")).map { it.groupValues[1] }.toSet()
         assertEquals(setOf("shownFrame", "panel", "panelConfiguration", "rotationView", "displayRotation", "rotationChanges",
@@ -27,10 +18,6 @@ class TakeControllerLiftTest {
             "geometryTake", "geometryUntilNs", "geometryRows", "contentTopInsets", "visibleTopInsets", "touchableInsets"), fields)
     }
 
-    /**
-     * The service forwards these Android callbacks and no other (#91): nothing else of Android reaches a take,
-     * a cursor move in the take's field (onUpdateSelection) least of all; Back is the only key it reads.
-     */
     @Test fun theServiceOverridesOnlyTheCallbacksItForwards() {
         val overridden = Regex("""^    override fun (\w+)""", RegexOption.MULTILINE).findAll(code("DictationImeService.kt")).map { it.groupValues[1] }.toSet()
         assertEquals(setOf("onCreate", "onCreateInputView", "onStartInput", "onStartInputView", "onComputeInsets", "onFinishInputView",
@@ -38,7 +25,6 @@ class TakeControllerLiftTest {
             "onKeyDown"), overridden)
     }
 
-    /** What decides a take is not reachable from the service except through the controller. */
     @Test fun theServiceDecidesNothingAboutATake() {
         val service = code("DictationImeService.kt")
         val used = listOf("InputSession", "EditorEventPolicy", "InsertReadBack", "commitToInput", "DeliveryHold", "PanelPhase",
@@ -48,7 +34,6 @@ class TakeControllerLiftTest {
         assertTrue(Regex("""private val controller = TakeController\(""").containsMatchIn(service))
     }
 
-    /** Everything a rotation decided for the take has one owner, the rotation hold (#90): neither the service nor the controller keeps a field of it. */
     @Test fun rotationHoldStateHasOneOwner() {
         fun fields(name: String) = Regex("""^\s*(?:private |internal )?var (\w+)""", RegexOption.MULTILINE).findAll(code(name)).map { it.groupValues[1] }.toSet()
         val owned = fields("take/RotationHold.kt")
@@ -61,7 +46,6 @@ class TakeControllerLiftTest {
         assertEquals("only the rotation hold starts the gap and the settle time", listOf("RotationHold.kt"), timed)
     }
 
-    /** Wiring is what a process is built from and nothing of the take: the recorder factory, Storage and the Engine (#90). */
     @Test fun wiringHoldsOnlyTheRecorderFactoryStorageAndTheEngine() {
         val parameters = Regex("""class Wiring private constructor\((.*?)\n\) \{""", RegexOption.DOT_MATCHES_ALL).find(code("Wiring.kt"))!!.groupValues[1]
         assertEquals(listOf("recorderFactory", "storage", "engineSource"),

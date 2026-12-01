@@ -1,6 +1,5 @@
 package ch.og.dictation.panel
 
-/** Every take state the panel shows, each also in a private field; one list for the panel tests and the gallery. */
 object PanelStates {
     fun all(words: String, heldWords: String): List<Pair<String, PanelState>> = listOf(
         "opening" to PanelState(PanelPhase.OPENING, running = true),

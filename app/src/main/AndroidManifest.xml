@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <!-- R3: no INTERNET permission, ever. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- AndroidX uses this compatibility permission only below API 33; minSdk is 36. -->
     <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
     <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
 
@@ -15,7 +13,6 @@
         android:fullBackupContent="false"
         android:theme="@style/Theme.Dictation">
 
-        <!-- Build marker (ADR-029): layout=<owner|test>;commit=…;hash=…, set per build type by Gradle. -->
         <meta-data android:name="ch.og.dictation.build" android:value="${buildMarker}" />
 
         <service
@@ -28,7 +25,6 @@
             </intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
-        <!-- Exported so Android's keyboard list can open it (method.xml settingsActivity). -->
         <activity
             android:name=".SettingsActivity"
             android:label="@string/settings_label"

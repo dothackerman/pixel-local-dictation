@@ -16,14 +16,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * History list and detail statuses, on the laptop (#79; the phone suite of this name is gone).
- * Marks on plain rows and long-press copy: HistoryScreenTest.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-port-xxhdpi")
 class HistoryActivityTest : HistoryPageCase() {
-    /** A row read as one node: its spoken description names the preview and, if any, ends with its mark's sentence. */
     private fun awaitMarkedRow(page: Page, text: String, sentence: Int?): View {
         val row = awaitRow(page, text)
         val spoken = row.contentDescription.toString()
@@ -48,7 +43,6 @@ class HistoryActivityTest : HistoryPageCase() {
         assertEquals(listOf(HistoryDelivery.UNKNOWN, HistoryDelivery.NOT_ATTEMPTED, HistoryDelivery.REJECTED, HistoryDelivery.ACCEPTED), entries.map { it.delivery })
         save(*entries.toTypedArray())
         val page = open().get()
-        // List and detail say the same sentence; a complete, inserted take says nothing.
         val lines = listOf(R.string.marker_uncertain_line, R.string.marker_not_inserted_line, R.string.marker_not_inserted_line, null)
         entries.forEachIndexed { index, _ ->
             val row = awaitMarkedRow(page, "Synthetic status $index", lines[index])
@@ -77,7 +71,6 @@ class HistoryActivityTest : HistoryPageCase() {
         HistoryProcess.owner.remove(id)
         controller.recreate()
         val page = controller.get()
-        // An abandoned checkpoint is cut short; that one marker wins over its delivery truth.
         val row = awaitMarkedRow(page, "Synthetic live checkpoint", R.string.marker_cut_short_line)
         assertTrue(shows(page, app.getString(R.string.history_explanation)))
         click(row)

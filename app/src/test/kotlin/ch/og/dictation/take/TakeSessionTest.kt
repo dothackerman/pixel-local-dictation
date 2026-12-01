@@ -136,7 +136,7 @@ class TakeSessionTest {
         session.stop()
         queue.drain()
         assertTrue(output.inserted.isEmpty())
-        capture.feed(floatArrayOf(2f)) // Audio already in flight when Stop was pressed.
+        capture.feed(floatArrayOf(2f))
         val pcm = byteArrayOf(1, 2)
         capture.drained(Result.success(pcm))
         queue.drain()
@@ -158,7 +158,7 @@ class TakeSessionTest {
         oldCapture.feed(floatArrayOf(1f))
         old.stop()
         old.cancel(inputChanged = true)
-        assertTrue(old.active) // A following microphone take must wait for the capture acknowledgement.
+        assertTrue(old.active)
         assertTrue(oldOutput.results.isEmpty())
         assertThrows(IllegalStateException::class.java) { runtime.close() }
         oldCapture.released!!()
@@ -183,7 +183,6 @@ class TakeSessionTest {
         assertThrows(IllegalStateException::class.java) { runtime.open(FakeCapture(), Output(), direct) }
     }
 
-    /** Authority gone before any write: nothing was inserted, so the result carries the text for the panel's Copy. */
     @Test fun commitSkippedBecauseTheInputChangedStillCarriesTheText() {
         val runtime = syntheticRuntime { "word" }
         val capture = FakeCapture()
@@ -375,7 +374,6 @@ class TakeSessionTest {
 
     private lateinit var capture: FakeCapture
 
-    /** A take that was stopped; its text is dispatched once [capture] drains and nothing holds it. */
     private fun stoppedTake(output: TakeOutput): TakeSession {
         val runtime = syntheticRuntime { "word" }
         capture = FakeCapture()
@@ -432,7 +430,6 @@ class TakeSessionTest {
             override fun commit(text: String, allowed: () -> Boolean): Boolean {
                 if (!allowed()) return false
                 attempted = true
-                // The write has started: a hold asked for now is refused and must not hold the take back.
                 refused = held.holdDelivery(DeliveryHold.FINISHING_CHOICE)
                 commits++
                 return true
@@ -496,7 +493,6 @@ class TakeSessionTest {
         take.start(); capture.feed(floatArrayOf(1f)); take.stop()
         capture.drained(Result.success(byteArrayOf()))
         assertEquals(0, commits)
-        // The second dispatch must be allowed to proceed.
         attempted = true
         take.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
         assertEquals(1, commits)

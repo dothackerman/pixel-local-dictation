@@ -1,4 +1,3 @@
-"""Device-class check on planted trees; the last tests read this checkout. No phone, no build."""
 import json
 import shutil
 import tempfile

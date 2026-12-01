@@ -8,7 +8,6 @@ from evaluation import evaluate_v4 as ev
 
 
 class SyntheticReportTests(unittest.TestCase):
-    """Real scoring against a temporary reference tree, never personal fixtures."""
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

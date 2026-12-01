@@ -12,8 +12,6 @@ from quality import gradle, gradle_environment, jvm_environment, preparation_pro
 
 class StagedQualityTests(unittest.TestCase):
     def setUp(self):
-        # Commit hooks export repository variables. Every Git call in this test,
-        # including staged_errors(), must operate only on its temporary repository.
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith('GIT_')}
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
@@ -41,7 +39,6 @@ class StagedQualityTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
-    """An unprepared checkout fails at once with the fix, not later inside Gradle."""
     setUp = StagedQualityTests.setUp
 
     def repository(self, base):
@@ -113,8 +110,6 @@ class JvmEnvironmentTests(unittest.TestCase):
             self.assertEqual(jvm_environment(Path(directory), {'HOME': '/h'}), {'HOME': '/h'})
 
     def test_git_hook_variables_never_reach_the_tests(self):
-        # A pre-commit hook in a worktree exports GIT_DIR; a test's `git init` then re-initialised
-        # the real repository (core.bare=true) on 2026-11-25.
         with tempfile.TemporaryDirectory() as directory:
             env = test_environment(Path(directory), {'GIT_DIR': '/repo/.git', 'GIT_INDEX_FILE': 'i', 'HOME': '/h'})
             self.assertEqual(env, {'HOME': '/h'})

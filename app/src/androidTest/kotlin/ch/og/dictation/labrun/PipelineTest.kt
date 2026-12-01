@@ -20,12 +20,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Runs the copies of owner recordings staged with `phone push DIR` in the
- * lab-run input folder through the classes the keyboard service uses (Engine, VadSegmenter,
- * TakeTranscriber), fed in recorder-sized chunks without pacing. Writes files/lab/pipeline.json.
- * No UI, no microphone.
- */
 @RunWith(AndroidJUnit4::class)
 class PipelineTest {
     private val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext

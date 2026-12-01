@@ -47,7 +47,6 @@ class ColdDictionarySaveTest {
         }.toList()
         val store = app.wiring.engine.dictionaryStore()
         val original = store.read()
-        // Each incomplete provisioning must leave the saved pointer alone.
         for (artifact in artifacts) {
             val bytes = artifact.readBytes()
             artifact.delete()
@@ -58,8 +57,6 @@ class ColdDictionarySaveTest {
             assertFalse(File(app.wiring.storage.dictionaryRoot, "current.json").exists())
             artifact.writeBytes(bytes)
         }
-        // Synthetic, deliberately wrong model hashes demonstrate this is a stat-only preflight.
-        // Full cryptographic verification remains required at first recognition.
         val saved = app.wiring.engine.saveDictionary(original, listOf("New term")).get(5, TimeUnit.SECONDS)
         assertEquals(saved, store.read())
         val empty = app.wiring.engine.saveDictionary(saved, emptyList()).get(5, TimeUnit.SECONDS)

@@ -10,7 +10,6 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
-/** Benchmark timing/geometry only: no audio, text, editor identity or permission changes. */
 class StartupTrace(private val lab: File) {
     companion object {
         private val processId = UUID.randomUUID().toString()
@@ -33,7 +32,6 @@ class StartupTrace(private val lab: File) {
             .put("returnAccepted", result.returnAccepted ?: JSONObject.NULL)
     }
 
-    /** Values sampled synchronously at the real IME callback; all distances are pixels. */
     fun geometry(phase: String, takeId: String?, ns: Long, geometry: JSONObject) = append("geometry") {
         JSONObject().put("protocol", "ime-geometry-v1")
             .put("clock", "CLOCK_MONOTONIC").put("processId", processId)
@@ -41,7 +39,6 @@ class StartupTrace(private val lab: File) {
             .put("ns", ns).put("geometry", geometry)
     }
 
-    /** Historical ns events have no uptime pair unless their caller captured one. */
     fun event(phase: String, takeId: String? = null, ns: Long? = null,
               modelReady: Boolean? = null, uptimeMs: Long? = null) {
         val eventNs = ns ?: System.nanoTime()
@@ -62,7 +59,6 @@ class StartupTrace(private val lab: File) {
         }
     }
 
-    /** Checkpoint latency receipt: identity and sample offsets only, never transcript or audio. */
     fun timing(takeId: String?, event: TimelineEvent) = append("recovery-timing") {
         JSONObject().put("protocol", "recovery-timing-v1").put("clock", "CLOCK_MONOTONIC")
             .put("processId", processId).put("serviceId", serviceId)
@@ -78,11 +74,6 @@ class StartupTrace(private val lab: File) {
             }
     }
 
-    /**
-     * Rows are built and written on the writer thread, off the IME callbacks. Each
-     * [name].jsonl in the lab folder rotates at the shared cap; [LabReceipts] logs rotation and write
-     * failure itself, once per file per process. Only a row that cannot be built is logged here.
-     */
     private fun append(name: String, row: () -> JSONObject) = writer.execute {
         runCatching { row().toString() + "\n" }
             .onSuccess { LabReceipts.append(File(lab, "$name.jsonl"), it) }

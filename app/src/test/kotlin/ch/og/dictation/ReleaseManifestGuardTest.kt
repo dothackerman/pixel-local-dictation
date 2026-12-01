@@ -6,10 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.w3c.dom.Element
 
-/**
- * Fixed through every refactoring step (#65): the phone stores the enabled keyboard by class
- * name, and the release manifest keeps its permissions (no INTERNET, R3) and components.
- */
 class ReleaseManifestGuardTest {
     private val android = "http://schemas.android.com/apk/res/android"
     private val tools = "http://schemas.android.com/tools"
@@ -37,11 +33,9 @@ class ReleaseManifestGuardTest {
 
     @Test fun componentsAndTheirExportsAreUnchanged() {
         val components = elements("service") + elements("activity") + elements("receiver") + elements("provider")
-        // Exported components keep their full names: Android's keyboard list and launcher hold them.
         assertEquals(listOf("service .DictationImeService", "activity .SettingsActivity"),
             components.filter { it.getAttributeNS(android, "exported") == "true" }
                 .map { "${it.tagName} ${it.getAttributeNS(android, "name")}" })
-        // Private components may change package, never kind or class.
         assertEquals(listOf("service DictationImeService", "activity SettingsActivity", "activity HistoryActivity",
             "activity DictionaryActivity", "activity PermissionActivity"),
             components.map { "${it.tagName} ${it.getAttributeNS(android, "name").substringAfterLast('.')}" })
@@ -51,7 +45,6 @@ class ReleaseManifestGuardTest {
         assertEquals("android.permission.BIND_INPUT_METHOD", ime.getAttributeNS(android, "permission"))
     }
 
-    /** FUTO and Android read subtypes by enabled count, so a later voice subtype can be skipped (#98). */
     @Test fun theKeyboardDeclaresOneSubtypeAndItIsVoice() {
         val method = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
             .newDocumentBuilder().parse(File("src/main/res/xml/method.xml")).documentElement

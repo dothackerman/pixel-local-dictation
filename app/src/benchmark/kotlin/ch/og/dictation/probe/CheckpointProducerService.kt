@@ -25,7 +25,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
-/** Synthetic producer in its own process; never binds to or stops the IME. */
 class CheckpointProducerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -72,7 +71,6 @@ class CheckpointProducerService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Uses a synthetic WAV and the production pipeline; dies unbound at a controlled checkpoint boundary. */
     private fun runFixtureScenario(mode: String, caseId: String, fixtureId: String) {
         Thread {
             runCatching { produceFixtureScenario(mode, caseId, fixtureId) }.onFailure {

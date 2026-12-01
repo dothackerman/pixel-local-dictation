@@ -60,7 +60,6 @@ class LabReceiptsTest {
     @Test fun aFailedRotationKeepsBothGenerationsAndIsNoticedOnce() {
         val file = file()
         LabReceipts.append(file, "a1\n", maxBytes = 4)
-        // A non-empty directory in the older generation's place cannot be replaced.
         val blocked = LabReceipts.previous(file).apply { mkdirs() }
         File(blocked, "keep").writeText("older")
         assertFalse(LabReceipts.append(file, "b1\n", maxBytes = 4))

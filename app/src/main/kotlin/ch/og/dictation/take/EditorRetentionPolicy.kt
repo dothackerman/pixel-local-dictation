@@ -1,21 +1,13 @@
 package ch.og.dictation.take
 
-/**
- * Why an editor may or may not retain content. Fixed names only; the rotation trace records them.
- * PASSWORD and NO_LEARNING are positively private. UNCLASSIFIABLE is a text-less or unusual
- * editor. NO_EDITOR is an input start without a field (null or TYPE_NULL): not private by itself.
- */
 enum class EditorRetention {
     ELIGIBLE, PASSWORD, NO_LEARNING, UNCLASSIFIABLE, NO_EDITOR;
 
     val eligible: Boolean get() = this == ELIGIBLE
-    /** Excludes a take the moment it is seen, even during a rotation hold. */
     val positivelyPrivate: Boolean get() = this == PASSWORD || this == NO_LEARNING
-    /** Excludes a take when it is the editor the take settles on (panel returned and settled, or Stop). */
     val excludesSettledTake: Boolean get() = positivelyPrivate || this == UNCLASSIFIABLE
 }
 
-/** Content may be retained only when the originating editor is clearly ordinary text. */
 object EditorRetentionPolicy {
     private val passwordVariations = setOf(
         EditorBits.TYPE_TEXT_VARIATION_PASSWORD,
@@ -29,7 +21,6 @@ object EditorRetentionPolicy {
         EditorBits.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT,
     )
 
-    /** [inputType] and [imeOptions] as the editor reported them; a null [inputType] means no editor. */
     fun classify(inputType: Int?, imeOptions: Int): EditorRetention {
         if (inputType == null) return EditorRetention.NO_EDITOR
         if ((inputType and EditorBits.TYPE_MASK_CLASS) == EditorBits.TYPE_NULL) return EditorRetention.NO_EDITOR
@@ -44,10 +35,6 @@ object EditorRetentionPolicy {
     }
 }
 
-/**
- * The bits of Android's `InputType`, `EditorInfo` and `View` that take logic reads, as plain values:
- * the take package uses nothing from Android (the adapter in `ime` reads the editor, a test pins the values).
- */
 internal object EditorBits {
     const val TYPE_MASK_CLASS = 0x0000000f
     const val TYPE_MASK_VARIATION = 0x00000ff0

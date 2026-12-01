@@ -26,12 +26,10 @@ class StartupTraceFileTest {
         throw AssertionError()
     }
 
-    /** The receipt seam is the lab folder Storage names; moved here from the device suite (#80). */
     @Test fun persistsCapturedClocksAndOwnProcessBounds() {
         val directory = Files.createTempDirectory("trace").toFile()
         try {
             val trace = StartupTrace(ch.og.dictation.storage.Storage.under(directory).labFolder)
-            // Literal historical stamps must survive the asynchronous file writer unchanged.
             trace.event("serviceCreate", ns = 123_000_000L, uptimeMs = 123L)
             trace.event("panelDraw", "test-take")
             trace.event("modelReady", ns = 456_000_000L)
@@ -79,7 +77,6 @@ class StartupTraceFileTest {
             assertEquals(3L, result.getJSONObject("eventsNs").getLong("finalReady"))
             assertFalse("no recognized text in receipts", live.readText().contains("never written"))
 
-            // A row that would cross the cap rotates the file instead of being lost (#64).
             val bound = LabReceipts.MAX_BYTES
             live.writeBytes(ByteArray((bound - 10).toInt()) { ' '.code.toByte() })
             trace.liveResult(take, JSONObject(), TakeResult(TakeOutcome.CANCELLED, null, emptyMap()))

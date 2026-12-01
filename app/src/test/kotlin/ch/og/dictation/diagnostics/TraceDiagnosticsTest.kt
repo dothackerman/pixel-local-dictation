@@ -18,14 +18,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Take diagnostics (#84): the trace gets the take's facts as arguments and writes the same rows as before. The lab
- * build's side (the recording save, the live result) is the [TraceDiagnostics.Lab] given here.
- */
 class TraceDiagnosticsTest {
     private val file: File = Files.createTempDirectory("take-diagnostics").resolve("trace.jsonl").toFile()
     private val trace = RotationTrace(file)
-    /** The owner's recording switch (lab build). */
     private var recordings = false
     private val saved = mutableListOf<TakeResult>()
     private val lab = object : TraceDiagnostics.Lab {
@@ -145,7 +140,6 @@ class TraceDiagnosticsTest {
         assertTrue(diagnostics.tracing)
     }
 
-    /** A recording is saved only for a take that decided so at its start (switch on, eligible editor) and was not interrupted. */
     @Test fun aRecordingIsSavedOnlyAsDecidedAtTheTakesStart() {
         val completed = TakeResult(TakeOutcome.COMPLETED, "words", emptyMap(), retentionEligible = true)
         val off = diagnostics.takeStarting(1, null, true)

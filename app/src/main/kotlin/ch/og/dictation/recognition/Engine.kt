@@ -15,27 +15,18 @@ import java.util.concurrent.Executors
 private const val TAG = "Recognizer"
 private const val ASSET_MODEL = "parakeet-v3"
 
-/**
- * One per process, created lazily by Wiring: the model is loaded once and reused for every take
- * while the process lives. Opening a take and the live receipt need no Context.
- */
 class Engine(
     private val dictionaryStoreOf: () -> DictionaryStore,
     private val receiptsEnabled: () -> Boolean,
     private val runtimes: Runtimes,
 ) {
-    /** How a runtime is made for one dictionary revision. */
     interface Runtimes {
-        /** Candidate A with per-stream dictionary leases, or the historical control. */
         fun build(dictionary: DictionarySnapshot): Pair<DictationRuntime, ProvisionalBaseline?>
-        /** Editing without a running model: the staged revision's provisioning is complete (no model load). */
         fun requireAvailable(staged: DictionarySnapshot)
-        /** Model loads behind dictionary leases so far. */
         val modelLoads: Int
     }
 
     private var runtime: DictationRuntime? = null
-    /** Null while the historical INT8 control runs (ADR-003): nothing provisioned and nothing edited. */
     private var baseline: ProvisionalBaseline? = null
     private var receipts = false
     @Volatile var modelReadyNs: Long? = null
@@ -55,15 +46,12 @@ class Engine(
         return created
     }
 
-    /** Stage/load/verify, then atomically save and publish. A failed refresh preserves the old runtime. */
     fun saveDictionary(expected: DictionarySnapshot, entries: List<String>): CompletableFuture<DictionarySnapshot> =
         CompletableFuture.supplyAsync({
             val store = dictionaryStore()
             val staged = store.prepare(entries)
             if (staged.sha256 == expected.sha256) return@supplyAsync expected
             synchronized(this) {
-                // Editing Settings alone must not load ASR. Its normal first-use checks still
-                // run when dictation starts; there is no cached runtime to refresh here.
                 if (runtime == null) {
                     runtimes.requireAvailable(staged)
                     store.commit(staged, expected)
@@ -88,17 +76,14 @@ class Engine(
             staged
         }, dictionaryQueue)
 
-    /** Benchmark builds only: the identity of the running Candidate A; null for the historical control. */
     @Synchronized fun liveReceipt(): org.json.JSONObject? = if (receipts) baseline?.receipt() else null
 
-    /** Opening and pinning identity must be atomic with publication/retirement of a revision. */
     @Synchronized fun openTake(open: (DictationRuntime, () -> org.json.JSONObject?) -> TakeSession): TakeSession {
         val current = runtime()
         val selected = baseline?.takeIf { receipts }
         return open(current) { selected?.receipt() }
     }
 
-    /** Starts loading the model in the background; safe to call repeatedly. */
     fun warmUp(): CompletableFuture<Unit> {
         val ready = try { runtime().warmUp() }
             catch (failure: Exception) { CompletableFuture.failedFuture<Unit>(failure) }
@@ -109,17 +94,12 @@ class Engine(
     }
 
     companion object {
-        /**
-         * The app's engine: Candidate A from `files/lab`, or the INT8 control from the APK's assets.
-         * The Dictionary is the one [storage] names, for as long as this engine lives.
-         */
         fun forApp(context: Context, storage: Storage): Engine {
             val app = context.applicationContext
             val runtimes = AppRuntimes(app, storage.labFolder)
             return Engine({ DictionaryStore(storage.dictionaryRoot, runtimes.provisionedDictionary()) }, { app.resources.getBoolean(R.bool.benchmark_receipts) }, runtimes)
         }
 
-        /** Host tests: an engine around a prepared runtime; no dictionary, no receipts. */
         fun prepared(runtime: DictationRuntime): Engine = Engine({ error("prepared engine has no dictionary") }, { false },
             object : Runtimes {
                 override fun build(dictionary: DictionarySnapshot) = runtime to null
@@ -129,9 +109,7 @@ class Engine(
     }
 }
 
-/** The app's runtimes: decode queue, dictionary leases and provisioning in the lab folder. */
 private class AppRuntimes(private val app: Context, private val labFolder: File) : Engine.Runtimes {
-    /** Serial: model load first, then segments in order. */
     private val decodeQueue: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "decode") }
     private val dictionaryModels = DictionaryModelLeases()
     override val modelLoads: Int get() = dictionaryModels.loads
@@ -139,7 +117,6 @@ private class AppRuntimes(private val app: Context, private val labFolder: File)
     private fun acceptance() =
         org.json.JSONObject(app.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() })
 
-    /** The frozen Candidate A list: what the Dictionary holds until a revision is saved. */
     fun provisionedDictionary() =
         File(labFolder, acceptance().getJSONObject("variant").getJSONObject("hotwords").getString("file"))
 

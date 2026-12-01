@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The pure panel: one frame per take state (#65 step 5). */
 class PanelFrameTest {
     @Test fun eachPhaseIsOneStatusAndOneMicrophoneState() {
         val table = mapOf(
@@ -73,17 +72,12 @@ class PanelFrameTest {
         assertNull(panelFrame(PanelState()).notice)
     }
 
-    /** The frame builder reads the phase itself, not its status text (#84). */
     @Test fun onlyTheNotInsertedPhaseCarriesTheNotInsertedMark() {
         assertEquals(setOf(PanelPhase.NOT_INSERTED),
             PanelPhase.entries.filter { panelFrame(PanelState(phase = it)).unableToInsert }.toSet())
         assertEquals(PanelPhase.entries.filter { it.status == R.string.status_unable_insert }, listOf(PanelPhase.NOT_INSERTED))
     }
 
-    /**
-     * The pending outcome is the take's fact, not a phase (#89): while it is not in, the two phases that
-     * offer a new take keep their status and offer none; every other phase is as it is without it.
-     */
     @Test fun whileTheOutcomeIsNotInNoNewTakeIsOffered() {
         for (phase in PanelPhase.entries) {
             val plain = panelFrame(PanelState(phase = phase))
@@ -93,7 +87,6 @@ class PanelFrameTest {
                 assertTrue(phase.name, plain.microphoneEnabled)
             } else assertEquals(phase.name, plain, waiting)
         }
-        // Held text keeps its own status and actions meanwhile.
         val held = panelFrame(PanelState(PanelPhase.NOT_INSERTED, held = HeldPanel(inHistory = true), awaitingOutcome = true))
         assertTrue(held.held && held.unableToInsert)
         assertEquals(R.string.status_unable_history, held.status)

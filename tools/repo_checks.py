@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Repository layout checks run by the host gate: relative Markdown links and agent skills.
-
-python3 tools/repo_checks.py   prints each problem; exit 1 when any exists.
-"""
 import json
 import re
 import subprocess
@@ -11,7 +7,6 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-# Installer-owned copies are never hand-edited; their links are theirs.
 VENDORED = ('.agents/skills/', '.claude/skills/', '.claude/agents/', 'licenses/')
 LINK = re.compile(r'!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
 FENCE = re.compile(r'^\s*(```|~~~)')
@@ -25,7 +20,6 @@ def tracked_markdown(root):
 
 
 def link_targets(text):
-    """Relative link targets outside fenced code and code spans."""
     fenced = False
     for number, line in enumerate(text.splitlines(), 1):
         if FENCE.match(line):
@@ -61,8 +55,6 @@ def impeccable_version(skill_file):
 
 
 def skill_problems(root=ROOT):
-    """Matt Pocock skills: one copy in .agents/skills, symlinked from .claude/skills (skills-lock.json).
-    Impeccable: one rendered copy per harness, never linked; both report one version."""
     root = Path(root)
     problems = []
     locked = json.loads((root / 'skills-lock.json').read_text())['skills']

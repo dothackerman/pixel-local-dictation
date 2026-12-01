@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Square switch track (#36): rind green when on; when off the panel-high fill with an outline edge.
-     The size sits on the layer item, not on the per-state shapes: a selector has no intrinsic size
-     until its state is set, so MaterialSwitch measured the track at the thumb's width (critique P1). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:width="52dp" android:height="32dp">
         <selector>

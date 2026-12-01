@@ -1,4 +1,3 @@
-"""BEFORE/AFTER images of the panel gallery (#77): a differing image or frame sequence yields pairs, a list and the stop rule."""
 import io
 from pathlib import Path
 import re
@@ -25,7 +24,6 @@ class VisibleChangeTests(unittest.TestCase):
         self.render_status = 0
 
     def render(self, gallery):
-        """Stands in for the Gradle run: AFTER holds the state images; a differing sequence leaves both sides."""
         self.renders += 1
         shutil.rmtree(gallery / 'after', ignore_errors=True)
         for side in ('before', 'after'):
@@ -198,7 +196,6 @@ class VisibleChangeTests(unittest.TestCase):
 
 
 class RuleTests(unittest.TestCase):
-    """One sentence, in the tool, the golden-sequence failure and ADR-029."""
     SENTENCE = ('A differing frame or image stops the work: the owner decides from the BEFORE/AFTER pairs; '
                 'text alone is not accepted.')
 

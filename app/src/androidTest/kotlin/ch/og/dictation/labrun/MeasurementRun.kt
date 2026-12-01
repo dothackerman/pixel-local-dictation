@@ -27,12 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Separate diagnostic protocol. LabTest's historical full-run procedure remains available. */
 class MeasurementRun(private val context: Context, private val lab: File) {
-    /** Inputs are read from the lab folder, including copies staged with `phone push DIR` under [LabRun.INPUTS]. */
     private fun isInput(file: File) = file.toPath().startsWith(lab.canonicalFile.toPath())
 
-    /** Preflight only: keep hashing outside the historical load/timing sequence. */
     fun verifyHistorical(takes: List<File>): JSONObject {
         val manifest = JSONObject(File(lab, "historical-manifest.json").readText())
         require(manifest.getString("mode") == "historical-full")
@@ -118,7 +115,6 @@ class MeasurementRun(private val context: Context, private val lab: File) {
         val variant = Variant.parse(rawVariant)
         val expectedProvenance = manifest.getJSONObject("provenance")
         val buildSha = sha(File(context.applicationInfo.sourceDir))
-        // The ORT core the app actually loads.
         val runtimeCore = java.util.zip.ZipFile(context.applicationInfo.sourceDir).use { apk ->
             apk.getInputStream(apk.getEntry("lib/arm64-v8a/libonnxruntime.so")).use { stream ->
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -128,7 +124,6 @@ class MeasurementRun(private val context: Context, private val lab: File) {
             }
         }
         require(!variant.runtime.placementLog) { "placement_log is diagnostic only; timed runs stay unlogged" }
-        // The patched ORT 1.31 WebGPU build is retired (ADR-022); the stock JNI would silently run CPU.
         require(variant.runtime.encoderProvider != "webgpu") { "WebGPU encoder runs are retired (archive/encoder-campaign-2026-10)" }
         val testBuildSha = instrumentationSha()
         require(buildSha == expectedProvenance.getString("build_sha256"))
@@ -300,7 +295,6 @@ class MeasurementRun(private val context: Context, private val lab: File) {
     }
 
     private companion object {
-        /** One measurement per process: a second one would time a warm runtime. */
         val ranInThisProcess = AtomicBoolean()
     }
 
@@ -357,7 +351,6 @@ class MeasurementRun(private val context: Context, private val lab: File) {
 
     private fun readAudio(file: File, item: JSONObject): FloatArray {
         val bytes = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-        // Only the canonical PCM WAVs prepared by setup are accepted.
         require(bytes.getInt(0) == 0x46464952 && bytes.getInt(8) == 0x45564157)
         require(bytes.getInt(12) == 0x20746d66 && bytes.getInt(16) == 16)
         require(bytes.getShort(20).toInt() == 1 && bytes.getShort(22).toInt() == 1)

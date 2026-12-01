@@ -18,10 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/**
- * History and Settings at large type, on a 320dp-wide screen and at landscape height, on the laptop
- * (#79; the phone suite of this name is gone, where the page was only measured at 320dp).
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class HistoryLayoutTest : HistoryPageCase() {
@@ -39,9 +35,7 @@ class HistoryLayoutTest : HistoryPageCase() {
         val body = target(preview)
         assertTrue(body.width + rowTrash(body).width <= width)
         assertTrue(body.height >= (64 * density).toInt())
-        // Preview stays within two lines in the primary text role.
         assertTrue(preview.maxLines <= 2 && preview.lineCount <= 2)
-        // The first row is on screen without scrolling even at 2x: the explanation scrolls away with the list.
         val list = page.findViewById<View>(R.id.history_list)
         val top = IntArray(2).also(body::getLocationOnScreen)[1]
         val listTop = IntArray(2).also(list::getLocationOnScreen)[1]
@@ -53,7 +47,6 @@ class HistoryLayoutTest : HistoryPageCase() {
         val deleteAt = IntArray(2).also(delete::getLocationOnScreen)
         assertTrue(delete.width >= (48 * density).toInt() && delete.height >= (48 * density).toInt())
         assertTrue(deleteAt[0] >= 0 && deleteAt[0] + delete.width <= width)
-        // The transcript wraps inside the screen.
         val text = page.findViewById<TextView>(R.id.history_detail_text)
         assertTrue(text.isShown && text.width <= width)
     }
@@ -80,7 +73,6 @@ class HistoryLayoutTest : HistoryPageCase() {
                 scroll.scrollTo(0, rect.top)
                 assertTrue(rect.bottom > scroll.scrollY && rect.top < scroll.scrollY + scroll.height)
             }
-            // Dictionary and History are navigation rows of equal weight.
             val dictionary = page.findViewById<View>(R.id.open_dictionary)
             val history = page.findViewById<View>(R.id.open_history)
             assertFalse(dictionary is Button || history is Button)

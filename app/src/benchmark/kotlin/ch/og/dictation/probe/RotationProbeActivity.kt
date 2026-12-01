@@ -30,16 +30,10 @@ import android.widget.Spinner
 import android.widget.ArrayAdapter
 import java.util.concurrent.CountDownLatch
 
-/**
- * Owner-operated host. Android recreates it normally on configuration changes. With a "step"
- * extra it is one screen of the guided visit (Do, Expect, answers); with a "case" extra it is
- * the plain probe window used by the automated privacy and rotation probes.
- */
 class RotationProbeActivity : Activity() {
     companion object {
         @Volatile var done = CountDownLatch(1)
         @Volatile var result = "skipped"
-        /** Index into the visit's step list chosen on the welcome screen. */
         @Volatile var selected = 0
         val cases = listOf(
             "app-capture-rotation", "app-finishing-rotation", "app-restart", "app-focus", "app-hide", "app-lock",
@@ -92,11 +86,10 @@ class RotationProbeActivity : Activity() {
     private fun page() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(16), dp(16), dp(24))
-        // An autofill suggestion can replace the keyboard's pinned mic. These fields use synthetic input.
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     }
 
-    @SuppressLint("AppCompatCustomView") // Plain Activity deliberately uses platform widgets.
+    @SuppressLint("AppCompatCustomView")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
@@ -147,8 +140,6 @@ class RotationProbeActivity : Activity() {
             column.addView(text(expectation.text, 18f, top = 12))
             column.addView(RadioGroup(this).apply {
                 orientation = RadioGroup.VERTICAL
-                // RadioGroup keeps one answer only for children with ids that it checks itself:
-                // a child added already checked without an id stayed checked (#61 visit).
                 Answer.entries.forEach { answer ->
                     addView(RadioButton(this@RotationProbeActivity).apply {
                         id = View.generateViewId()
@@ -181,7 +172,7 @@ class RotationProbeActivity : Activity() {
         outState.putCharArray("answers", answers)
     }
 
-    @SuppressLint("AppCompatCustomView") // Plain Activity deliberately uses platform widgets.
+    @SuppressLint("AppCompatCustomView")
     private fun plainProbe() {
         val caseName = requireNotNull(intent.getStringExtra("case"))
         require(caseName in RotationTrace.allowedCases || caseName in cases)
@@ -203,7 +194,6 @@ class RotationProbeActivity : Activity() {
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // An autofill suggestion can replace the keyboard's pinned mic. These fields use synthetic input.
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
         val host = if (caseName.startsWith("signal-")) "Do this in an unsent Signal draft. Use Recents to return here afterward.\n" else ""

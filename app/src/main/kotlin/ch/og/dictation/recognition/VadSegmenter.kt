@@ -3,11 +3,6 @@ package ch.og.dictation.recognition
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 
-/**
- * Silero VAD on the live stream finds the pauses; [PauseChunker] cuts there (parameters from the
- * [Variant], which defines the defaults). One thread at a time: the recording thread during a
- * take, the main thread around it.
- */
 class VadSegmenter(private val v: Variant, private val vadModel: ModelFiles) : Segmenter {
     private var vad: Vad? = null
     private var chunker = newChunker()
@@ -40,7 +35,6 @@ class VadSegmenter(private val v: Variant, private val vadModel: ModelFiles) : S
 
     override fun flush(): List<Chunk> = listOfNotNull(chunker.rest(vad?.isSpeechDetected() ?: false))
 
-    /** A fresh detector per take, so its sample positions start at zero again. */
     override fun reset() {
         vad?.release(); vad = null
         chunker = newChunker()

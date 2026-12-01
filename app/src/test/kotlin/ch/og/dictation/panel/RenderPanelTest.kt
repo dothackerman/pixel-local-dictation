@@ -23,7 +23,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** [renderPanel] is the only writer of the recording panel's views (#65 step 5). */
 @RunWith(RobolectricTestRunner::class)
 class RenderPanelTest {
     private fun inflate(): View {
@@ -84,7 +83,6 @@ class RenderPanelTest {
         assertSame("a new take's feedback is followed even when the frame is equal", next, ring.following)
     }
 
-    /** The seam of the golden frame sequences (#77): each frame a panel is about to show, once. */
     @Test fun everyFrameAPanelIsAboutToShowReachesTheObserverOnce() {
         val seen = mutableListOf<Pair<PanelFrame, Boolean>>()
         onPanelFrame = { frame, fresh -> seen += frame to fresh }
@@ -99,11 +97,6 @@ class RenderPanelTest {
         } finally { onPanelFrame = null }
     }
 
-    /**
-     * One mark per state (One Mark Rule): text that was not inserted carries the "not inserted" mark, an
-     * unconfirmed write the "Insertion uncertain" one. The mark reads with the words, directly after them;
-     * at the far edge it would read as a button.
-     */
     @Test fun theStatusMarkIsNotInsertedOrUncertainAndFollowsTheWords() {
         val notInserted = PanelFrame(unableToInsert = true, status = R.string.status_unable_insert, microphoneEnabled = true,
             microphoneLabel = R.string.start_recording)
@@ -155,7 +148,6 @@ class RenderPanelTest {
         var shown: PanelFrame? = null
         for ((name, state) in states) {
             val frame = panelFrame(state)
-            // Each state rendered on a fresh panel and as a change of the previous one look the same.
             for (fresh in listOf(true, false)) {
                 val view = if (fresh) inflate() else panel
                 val drawn = renderPanel(view, frame, if (fresh) null else shown, null)
@@ -210,11 +202,6 @@ class RenderPanelTest {
     @Test @Config(qualifiers = "w960dp-h440dp-land-night") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun everyStateInWideLandscapeDark() = everyState(960)
 
-    /**
-     * Private field, landscape, font 2× (#36 critique): the lock line costs the editor almost no
-     * height (the preview yields a line to it), and the lock glyph grows with the text.
-     * Replaces DictationProductionLifecycleTest.privateFieldLineStaysCompactInLandscapeAtLargeText.
-     */
     @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun privateFieldLineStaysCompactInLandscapeAtLargeText() {
         RuntimeEnvironment.setFontScale(2f)
@@ -234,13 +221,6 @@ class RenderPanelTest {
         assertTrue("private line adds ${(withLine - panel.height) / density}dp", withLine - panel.height <= 4 * density)
     }
 
-    /**
-     * The lock is as sharp as a freshly parsed one whatever was drawn before (#77). A vector
-     * drawable from the Resources cache copies the raster size of the cached one, and that size
-     * only grows: after a panel at font 2×, a cached lock at font 1× is drawn from the larger
-     * raster, scaled down. The cached one lives until a garbage collection, so the panel gallery
-     * differed from run to run.
-     */
     @Test @Config(qualifiers = "w411dp-h891dp-port-xxhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun privateFieldLockIsSharpAfterAPanelAtLargerText() {
         val private = recording.copy(notice = R.string.retention_field_off)
@@ -262,7 +242,6 @@ class RenderPanelTest {
         val fresh = Drawable.createFromXml(context.resources, context.resources.getXml(R.drawable.ic_lock), context.theme)
         fresh.bounds = small.bounds
         assertArrayEquals(pixels(fresh), pixels(small))
-        // The larger lock is still referenced here, so the cache kept it throughout.
         assertTrue(large.bounds.width() > small.bounds.width() && largePixels.size > small.bounds.width() * small.bounds.height())
     }
 }

@@ -25,11 +25,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-/** Clear History against saved and active takes, on the laptop (#79; the phone suite of this name is gone). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-port-xxhdpi")
 class HistoryClearTest : HistoryPageCase() {
-    /** Opens the real overflow menu and taps its Clear History row, a 48dp target. */
     private fun clickClear(page: Page) {
         assertTrue(toolbar(page).showOverflowMenu())
         idle()

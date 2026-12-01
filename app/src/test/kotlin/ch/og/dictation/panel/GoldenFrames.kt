@@ -4,12 +4,6 @@ import ch.og.dictation.Golden
 import java.io.File
 import org.robolectric.RuntimeEnvironment
 
-/**
- * Golden panel-frame sequences (#77): one file per scripted take scenario in
- * `app/src/test/golden/panel-frames`. A sequence that differs fails its test and puts every frame
- * of the golden and of the new sequence into the gallery as BEFORE/AFTER images.
- * `-PupdateGolden` on the Gradle command line rewrites the files instead; only after the owner decided.
- */
 object GoldenFrames {
     const val RULE = "A differing frame or image stops the work: the owner decides from the BEFORE/AFTER pairs; " +
         "text alone is not accepted."
@@ -40,7 +34,6 @@ object GoldenFrames {
         })
     }
 
-    /** The frames of a sequence, named by their place in it. */
     private fun numbered(lines: List<String>): List<Pair<String, PanelFrame>> {
         val resources = RuntimeEnvironment.getApplication().resources
         return lines.filter(FrameText::isFrame).mapIndexed { index, line -> "%02d".format(index + 1) to FrameText.frame(line, resources) }

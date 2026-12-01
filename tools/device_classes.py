@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""Host check (ADR-029, #81): every device class has a known purpose, and Lab runs stay apart from tests.
-
-`app/src/androidTest/device-classes.json` classifies every class of the test APK:
-  test           passes or fails; runs in the named phone batch through `phone run`
-  lab_run        measures, completed or incomplete; lives in the Lab run package, runs through `phone measure`
-  guided_check   a script the owner performs on the lab build; started by hand, never in the batch
-  helper         shared code without tests of its own
-`retired` names classes that are gone, each with its reason. `phoneBatch` is the named phone batch: the
-classes of the one batched run, and the classes that each need a fresh process of their own; each maps to
-the reason it needs the real phone (ADR-029: what the laptop can check runs on the laptop).
-
-A file without a top-level class is named after its file, as Kotlin does (`SessionReplayKt`).
-
-Checked as well: Lab run code reads app storage only through the lab folder, every Lab run goes through
-the harness (`LabRun.measure`), and the wrapper's Lab run package, input folder and outcome lines are the
-harness's.
-
-python3 tools/device_classes.py          prints each problem; exit 1 when any exists.
-python3 tools/device_classes.py --batch  prints the `phone run` arguments of the named phone batch.
-"""
 import importlib.machinery
 import importlib.util
 import json
@@ -32,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = 'app/src/androidTest/kotlin'
 CLASSIFICATION = 'app/src/androidTest/device-classes.json'
 WRAPPER = 'tools/phone'
-LAB_FOLDER = 'files/lab'  # Storage.labFolder, relative to the app's data folder
+LAB_FOLDER = 'files/lab'
 KINDS = ('test', 'lab_run', 'guided_check', 'helper')
 _PACKAGE = re.compile(r'^package\s+([\w.]+)', re.M)
 _CLASS = re.compile(r'^(?:\w+\s+)*(?:class|object|interface)\s+(\w+)', re.M)
@@ -50,7 +30,6 @@ _ANDROID_STORAGE = re.compile(
 
 
 def device_classes(root):
-    """name -> (package, source text without comments, path) of every class of the test APK."""
     found = {}
     for path in sorted((Path(root) / SOURCES).rglob('*.kt')):
         text = code(path.read_text(encoding='utf-8'))
@@ -63,7 +42,6 @@ def device_classes(root):
 
 
 def wrapper(root=ROOT):
-    """tools/phone of this checkout, loaded as a module; the one loader the host checks share."""
     loader = importlib.machinery.SourceFileLoader('phone_wrapper', str(Path(root) / WRAPPER))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
@@ -129,7 +107,6 @@ def problems(root=ROOT):
 
 
 def wrapper_problems(root, package, classes):
-    """The wrapper tells Lab runs by this package, names this input folder and reads these outcome lines."""
     phone = wrapper(root)
     found = []
     if phone.LAB_RUN != package:
@@ -148,7 +125,6 @@ def wrapper_problems(root, package, classes):
 
 
 def batch_arguments(root=ROOT):
-    """One line per `phone run`: the batched run first, then each fresh-process class."""
     listing = json.loads((Path(root) / CLASSIFICATION).read_text(encoding='utf-8'))['phoneBatch']
     return [','.join(listing['batch']), *listing['freshProcess']]
 

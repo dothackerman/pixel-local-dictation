@@ -1,4 +1,3 @@
-"""Experiment decisions use synthetic evidence, never personal recordings."""
 import copy
 import json
 from pathlib import Path
@@ -69,8 +68,6 @@ def fixture():
 
 
 class CommandComparisonTests(unittest.TestCase):
-    """Exercise the operator boundary with explicitly fabricated, nonpersonal receipts."""
-
     def command(self, *args, ok=True):
         completed = subprocess.run([sys.executable, str(experiment.ROOT / "tools/experiments/lab.py"), *map(str, args)],
                                    capture_output=True, text=True)

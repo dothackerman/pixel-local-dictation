@@ -12,16 +12,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Lab run, collection only. Protocol: build, `phone check`, then `phone measure` one of the two
- * methods (`ch.og.dictation.labrun.EditorGeometryTest#…`, no inputs) with the probe editor visible and
- * the phone awake. Within the 90 s window, twice: tap FUTO's microphone, wait for our panel, Cancel.
- * Then pull `files/lab/editor-geometry.jsonl` and the IME receipts into a `corpus/` visit directory.
- * `completed` says the collection is whole, nothing more: the owner confirms
- * the handoffs and two matching panel requests, never inferred from geometry. The callback method
- * changes Android's animation routing, so compare the two as separate hosts. Polling sees framework
- * geometry, not compositor motion, and the probe is not the original editor.
- */
 @RunWith(AndroidJUnit4::class)
 class EditorGeometryTest {
     @Test fun collectManualKeyboardHandoffs() = LabRun.measure("EditorGeometryTest.collectManualKeyboardHandoffs") { collect(false) }
@@ -71,7 +61,6 @@ class EditorGeometryTest {
                 val bounds = it.getJSONObject("values").getJSONObject("editor")
                 bounds.getInt("width") > 0 && bounds.getInt("height") > 0
             })
-            // Deliberately no handoff count: geometry cannot identify another IME.
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

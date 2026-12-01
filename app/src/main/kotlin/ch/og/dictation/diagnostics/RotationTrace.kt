@@ -7,7 +7,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
-/** One service's observations; the shared writer serializes rows from successive services. */
 class RotationTrace(private val file: File, private val maxBytes: Long = LabReceipts.MAX_BYTES) {
     companion object {
         private val process = UUID.randomUUID().toString()
@@ -90,7 +89,6 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
             probeLock.notifyAll()
         }
 
-        /** A successful probe requires view teardown and every started take's terminal receipt. */
         fun finishProbe(timeoutMs: Long): Boolean {
             val end = System.nanoTime() + timeoutMs.coerceAtLeast(0) * 1_000_000
             synchronized(probeLock) {
@@ -145,15 +143,11 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
         flag?.let { row.put("flag", it) }
         view?.let { row.put("view", it) }
         take?.let { row.put("take", it) }
-        // Display rotation (Surface.ROTATION_*) and how many rotation changes the service has seen.
         rotation?.let { row.put("rotation", it) }
         rotations?.let { row.put("rotations", it) }
-        // CONFIGURATION only: ActivityInfo.CONFIG_* bitmasks (integers, no device data).
         configDiff?.let { row.put("configDiff", it) }
         handledConfig?.let { row.put("handledConfig", it) }
-        // INPUT_START_DONE only: the fixed retention class of the editor that started input.
         retention?.let { row.put("retention", it.name) }
-        // Booleans and integers only: nothing the editor or the user wrote can pass through here.
         detail?.forEach { (key, value) -> if (value is Boolean || value is Int) row.put(key, value) }
         val line = row.toString() + "\n"
         writer.execute {
@@ -161,7 +155,6 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
         }
     }
 
-    /** Waits for previously submitted rows; false after a write failed (a full file rotates, it does not fail). */
     fun flush(): Boolean = try { writer.submit<Boolean> { !failed }.get() } catch (_: Exception) { false }
     @Synchronized fun close(): Boolean {
         closed = true

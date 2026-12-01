@@ -21,11 +21,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Focused normal Engine replay. Stores identities/hashes only; never audio or recognized text. */
 @RunWith(AndroidJUnit4::class)
 class NormalBaselineTest {
     @Test fun runtimeInventoryMatchesFrozenPythonIdentityOnAndroid() {
-        // Android org.json escapes slashes differently from the laptop implementation.
         assertEquals("99d4d9ed446a0c93f7a8752e1d0727511fed0bc4071629a2144adbc677b48a6c",
             ArtifactFiles.inventoryHash(mapOf("lib/arm64-v8a/runtime.so" to "abc")))
     }
@@ -47,7 +45,6 @@ class NormalBaselineTest {
         }
     }
 
-    /** The lab build reads the test Dictionary; with no revision saved there, the frozen Candidate A list applies. */
     @Test fun normalPathMatchesRetainedCandidateAOutputs() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertFalse("the test Dictionary holds a saved revision; the frozen Candidate A list must apply",

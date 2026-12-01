@@ -1,4 +1,3 @@
 <resources>
-    <!-- Benchmark builds write timing, geometry and identity receipts under files/lab. -->
     <bool name="benchmark_receipts">false</bool>
 </resources>

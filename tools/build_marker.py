@@ -23,7 +23,6 @@ import xml.etree.ElementTree as ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'ch.og.dictation.build'
 FORMAT = re.compile(r'layout=(owner|test);(commit=[0-9a-f]{40};hash=[0-9a-f]{64})')
-# What a build reads: sources and build scripts by content, pinned binaries (gitignored) by content too.
 INPUTS = ('app', 'gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'assets.lock',
           'tools/build_marker.py')
 BINARIES = ('app/libs', 'app/src/main/assets')
@@ -47,7 +46,6 @@ def _digest(path):
 
 
 def identity(root=ROOT, runtime_aar=None, native_abis=None):
-    """`commit=…;hash=…`: HEAD and a hash over HEAD and every build input as it is on disk."""
     root = Path(root)
     commit = _git(root, 'rev-parse', 'HEAD').decode().strip()
     names = set(_git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *INPUTS)
@@ -68,13 +66,11 @@ def identity(root=ROOT, runtime_aar=None, native_abis=None):
 
 
 def source_problems(root=ROOT):
-    """App and test manifest both carry the build marker entry Gradle fills in."""
     return [f'{name}: no build marker entry' for name in SOURCE_MANIFESTS
             if not SOURCE_ENTRY.search((Path(root) / name).read_text(encoding='utf-8'))]
 
 
 def manifest_marker(path):
-    """The marker value in a text manifest, or None."""
     for entry in ElementTree.parse(path).getroot().iter('meta-data'):
         if entry.get('{http://schemas.android.com/apk/res/android}name') == NAME:
             return entry.get('{http://schemas.android.com/apk/res/android}value')
@@ -82,7 +78,6 @@ def manifest_marker(path):
 
 
 def manifest_problems(release, lab, test):
-    """Release is owner; the lab build and its test APK are test and equal; all three are one build."""
     problems, parsed = [], {}
     for label, path, layout in (('release', release, 'owner'), ('lab build', lab, 'test'), ('test APK', test, None)):
         value = manifest_marker(path)

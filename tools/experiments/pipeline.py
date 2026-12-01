@@ -1,28 +1,13 @@
 #!/usr/bin/env python3
-"""Laptop twin of the app's decode path, driven by a variant file (tools/experiments/variant.py).
-
-Decodes WAV takes exactly as the app would: the take is fed in recorder-sized pieces, silero VAD
-finds pauses, the chunker cuts contiguous chunks (PauseChunker in Engine.kt), each chunk is decoded
-and the chunk texts are joined with one space. Guard clips (short public clips) are decoded whole.
-
-Usage:
-  models/venv/bin/python tools/experiments/pipeline.py VARIANT.json OUT.json [--takes corpus/files/benchmark]
-                                            [--guard models/guard] [--models models]
-Timings are laptop screen numbers. This independent implementation is not app-flow evidence.
-"""
 import argparse, glob, json, os, sys, time, wave
 import numpy as np
 import sherpa_onnx
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from experiments.runtime_config import provider  # noqa: E402
 from experiments import variant as variant_mod  # noqa: E402
 
 RATE = 16000
-# Samples per recorder read. The live recorder's read size is not fixed, and the chunk boundary moves
-# by a few tens of milliseconds with it; measured on 2026-10-10, that alone moves the ten-take error
-# count by several words. Every take is therefore decoded with three feed sizes and the evaluator
-# averages them. The first is the primary one (PipelineTest feeds 640).
 FEEDS = (640, 512, 800)
 
 
@@ -33,13 +18,11 @@ def read_wav(path):
 
 
 def one(model_dir, *stems):
-    """The single file in model_dir whose name contains one of the stems and ends with .onnx."""
     for stem in stems:
         hits = sorted(f for f in glob.glob(os.path.join(model_dir, "*.onnx")) if stem in os.path.basename(f))
         if len(hits) == 1:
             return hits[0]
         if len(hits) > 1:
-            # Prefer the int8 file when both precisions are present (whisper archives ship both).
             int8 = [h for h in hits if ".int8." in h]
             if len(int8) == 1:
                 return int8[0]
@@ -52,14 +35,11 @@ def tokens(model_dir):
     return hits[0]
 
 
-# ---------------------------------------------------------------- recognizers
-
 class Transducer:
     def __init__(self, v, model_dir, hotwords_path=""):
         d = v["decoding"]
         extra = {}
         if hotwords_path:
-            # Hotwords need the BPE vocabulary of the model (bpe.vocab next to the ONNX files).
             vocab = glob.glob(os.path.join(model_dir, "*.vocab"))
             assert len(vocab) == 1, f"hotwords need exactly one *.vocab in {model_dir}"
             extra = dict(hotwords_file=hotwords_path, hotwords_score=v["hotwords"]["score"], modeling_unit="bpe", bpe_vocab=vocab[0])
@@ -92,10 +72,6 @@ class Whisper:
 
 
 class LanguageSwitched:
-    """A model that needs the language as input; spoken-language identification on the first chunk
-    picks the language per take. Cohere: one recognizer, the language is set on each stream
-    (verified 2026-10-12: the runtime reads it per stream). Canary: one recognizer per language."""
-
     def __init__(self, v, model_dir, lid_dir, build, per_stream=False):
         self.per_stream = per_stream
         self.recs = {"de": build("de")} if per_stream else {lang: build(lang) for lang in ("de", "en")}
@@ -126,8 +102,6 @@ class LanguageSwitched:
 
 
 class Qwen3:
-    """Qwen3-ASR: conv frontend + encoder + LLM decoder; hotwords go in as a comma-separated prompt."""
-
     def __init__(self, v, model_dir, hotwords_path=""):
         words = ""
         if hotwords_path:
@@ -148,8 +122,6 @@ class Qwen3:
         if len(samples) > round(self.max_chunk_s * RATE):
             raise ValueError("qwen3: input exceeds validated chunk duration")
         s = self.rec.create_stream(); s.accept_waveform(RATE, samples); self.rec.decode_stream(s)
-        # sherpa strips up to 16 language/scaffold tokens from the reported tokens. Refuse a
-        # near-limit result rather than returning a possibly truncated transcript as success.
         if len(s.result.tokens) >= self.qwen3["max_new_tokens"] - 16:
             raise ValueError("qwen3: result approaches generation limit; increase budget or shorten chunks")
         return s.result.text.strip()
@@ -189,14 +161,7 @@ def recognizer(v, models_root, hotwords_path=""):
         src_lang=lang, tgt_lang=lang, num_threads=v["threads"], provider=provider(v)))
 
 
-# ---------------------------------------------------------------- cutting (twin of VadSegmenter + PauseChunker)
-
 class Chunker:
-    """PauseChunker: contiguous chunks; a chunk ends pad after a speech end once it is at least
-    min_samples long; max_samples > 0 forces a cut when the pending audio reaches that length.
-    Each chunk carries whether the VAD found speech in it: a speech end was reported inside it, or
-    speech was in progress at the cut (no-speech gate, post.skip_silent_chunks)."""
-
     def __init__(self, min_samples, pad_samples, max_samples):
         self.min, self.pad, self.max = min_samples, pad_samples, max_samples
         self.pending = np.zeros(0, dtype=np.float32)
@@ -242,7 +207,6 @@ def make_vad(v, vad_model):
 
 
 def chunks(v, vad_model, x, feed):
-    """Returns [(start_sample, samples)] as the app would cut them, feeding `feed` samples at a time."""
     c = v["cutting"]
     ch = Chunker(int(c["min_chunk_s"] * RATE), int(c["pad_s"] * RATE), int(c["max_chunk_s"] * RATE))
     vad = make_vad(v, vad_model)
@@ -264,8 +228,6 @@ def chunks(v, vad_model, x, feed):
     return out
 
 
-# ---------------------------------------------------------------- post-processing (closed set)
-
 def post_join(v, texts):
     p = v["post"]
     out = []
@@ -281,15 +243,13 @@ def post_join(v, texts):
     return " ".join(out)
 
 
-# ---------------------------------------------------------------- main
-
 def run(v, models_root, take_files, guard_dir, vad_model, hotwords_path=""):
     t0 = time.perf_counter()
     rec = recognizer(v, models_root, hotwords_path)
     gate = v["post"]["skip_silent_chunks"]
     report = {"variant": v, "side": "laptop", "loadSeconds": time.perf_counter() - t0,
               "runtime": "sherpa-onnx " + sherpa_onnx.__version__, "takes": [], "guard": []}
-    rec.transcribe(np.zeros(RATE, dtype=np.float32))  # warm-up, as the app's first decode would
+    rec.transcribe(np.zeros(RATE, dtype=np.float32))
     for path in take_files:
         x = read_wav(path)
         runs = []
@@ -324,11 +284,9 @@ def run(v, models_root, take_files, guard_dir, vad_model, hotwords_path=""):
                 report["guard"].append({"id": cid, "lang": lang, "audioSeconds": len(x) / RATE, "lid": lid,
                                         "decodeSeconds": time.perf_counter() - t, "text": post_join(v, [text])})
         print(f"guard: {len(report['guard'])} clips", file=sys.stderr)
-    # Silence guard: a model that writes text on silence or faint noise would pass the takes and fail the user.
     rng = np.random.default_rng(0)
     silent, noise = np.zeros(5 * RATE, dtype=np.float32), (rng.standard_normal(5 * RATE) * 0.003).astype(np.float32)
     if gate:
-        # The gate decides from the VAD, exactly as the app would for a chunk of this audio.
         texts = []
         for x in (silent, noise):
             got = chunks(v, vad_model, x, FEEDS[0])

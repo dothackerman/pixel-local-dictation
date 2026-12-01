@@ -36,8 +36,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DictionaryEditorRecoveryTest {
-    // AndroidX's process-wide default factory retains the first Application across Robolectric
-    // cases. Give each simulated process its actual Application without replacing model behavior.
     class EditorActivity : DictionaryActivity() {
         override val defaultViewModelProviderFactory: ViewModelProvider.Factory
             get() = ViewModelProvider.AndroidViewModelFactory(application)
@@ -105,7 +103,6 @@ class DictionaryEditorRecoveryTest {
         val saved = Bundle()
         original.saveInstanceState(saved).pause().stop().destroy()
 
-        // A new controller/ViewModel models process death; recreate() would retain the model.
         val restored = Robolectric.buildActivity(EditorActivity::class.java).setup(saved)
         try {
             val freshModel = ViewModelProvider(restored.get())[DictionaryModel::class.java]
@@ -166,7 +163,6 @@ class DictionaryEditorRecoveryTest {
         else -> false
     }
 
-    /** #36 critique: an empty dictionary is its state line alone; no search, no orphaned languages. */
     @Test fun emptyDictionaryShowsOnlyItsStateLine() {
         val clearing = model()
         clearing.save(emptyList(), "delete")
@@ -191,7 +187,6 @@ class DictionaryEditorRecoveryTest {
         } finally { filled.pause().stop().destroy() }
     }
 
-    /** #36 critique: Add term is filled primary like every other commit; the search hint is centred on its icon. */
     @Test fun addIsAFilledCommitAndTheSearchHintSitsOnTheIconLine() {
         val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
         try {
@@ -210,7 +205,6 @@ class DictionaryEditorRecoveryTest {
             val feedback = editor.findViewById<TextView>(R.id.dictionary_editor_feedback)
             fun left(view: android.view.View): Int { val at = IntArray(2); view.getLocationInWindow(at); return at[0] + view.paddingLeft }
             assertEquals("helper and feedback share one inset", left(helper), left(feedback))
-            // The header never scrolls away: the commit is outside the field's scroller (device capture, landscape 2×).
             var parent = editor.findViewById<android.view.View>(R.id.dictionary_commit).parent
             while (parent is android.view.View) { assertFalse("commit scrolls with the field", parent is androidx.core.widget.NestedScrollView); parent = parent.parent }
         } finally { controller.pause().stop().destroy() }
@@ -257,12 +251,11 @@ class DictionaryEditorRecoveryTest {
             page.findViewById<android.view.View>(R.id.dictionary_add).performClick()
             val editor = ShadowDialog.getLatestDialog()
             editor.findViewById<TextInputEditText>(R.id.dictionary_entry).setText("original")
-            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1)) // the error's entrance animation
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
             return check(page, editor)
         } finally { controller.pause().stop().destroy() }
     }
 
-    /** #36 critique round 3: at font 1.3× Material moves the filled box's text down; the search hint stays on the icon line. */
     @Test @Config(fontScale = 1.3f)
     fun searchHintStaysOnTheIconLineAtLargeFont() {
         val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
@@ -272,7 +265,6 @@ class DictionaryEditorRecoveryTest {
         } finally { controller.pause().stop().destroy() }
     }
 
-    /** #36 critique round 3: at font 1.3× the error line starts where the feedback line does. */
     @Test @Config(fontScale = 1.3f)
     fun errorAndFeedbackShareOneInsetAtLargeFont() = withDuplicate { _, editor ->
         val error = editor.findViewById<TextView>(com.google.android.material.R.id.textinput_error)
@@ -280,7 +272,6 @@ class DictionaryEditorRecoveryTest {
         assertEquals("error and feedback share one inset", left(error), left(editor.findViewById<TextView>(R.id.dictionary_editor_feedback)))
     }
 
-    /** #36 critique round 3: landscape 2×: one header row (field, Add, Close); the error sits right under it, outside the scroller. */
     @Test @Config(qualifiers = "w891dp-h411dp-land", fontScale = 2f)
     fun landscapeEditorIsOneRowWithTheErrorDirectlyUnderTheField() = withDuplicate { _, editor ->
         val layout = editor.findViewById<TextInputLayout>(R.id.dictionary_entry_layout)
@@ -295,7 +286,6 @@ class DictionaryEditorRecoveryTest {
         assertTrue(error.isShown)
         var parent = error.parent
         while (parent is android.view.View) { assertFalse("error scrolls away", parent is androidx.core.widget.NestedScrollView); parent = parent.parent }
-        // Directly under the field, inside the header: nothing between the field and its error.
         val header = editor.findViewById<android.view.View>(R.id.dictionary_editor_header)
         fun top(view: android.view.View) = IntArray(2).also(view::getLocationInWindow)[1]
         val field = editor.findViewById<android.view.View>(R.id.dictionary_entry)
@@ -303,7 +293,6 @@ class DictionaryEditorRecoveryTest {
         assertTrue("error right under the field", top(error) - (top(field) + field.height) <= 6 * app.resources.displayMetrics.density)
     }
 
-    /** #36 critique round 3: landscape 2×: the explanation, search and count scroll away, and Add term sits in the top bar. */
     @Test @Config(qualifiers = "w891dp-h411dp-land", fontScale = 2f)
     fun landscapeListScrollsItsHeaderAwayAndAddTermLeavesTheRows() {
         val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
@@ -320,7 +309,6 @@ class DictionaryEditorRecoveryTest {
             val item = toolbar.menu.findItem(R.id.dictionary_add_item)
             assertTrue(item.isVisible && item.isEnabled)
             assertEquals(app.getString(R.string.dictionary_add), item.title.toString())
-            // Device capture: the shared ic_add carries the FAB's onPrimary tint; on the top bar it is ink.
             val ink = com.google.android.material.color.MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface)
             assertEquals(ink, androidx.core.view.MenuItemCompat.getIconTintList(item)?.defaultColor)
             toolbar.menu.performIdentifierAction(R.id.dictionary_add_item, 0)

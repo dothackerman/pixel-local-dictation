@@ -13,7 +13,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** History read and removal errors on the page, on the laptop (#79; the phone suite of this name is gone). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-port-xxhdpi")
 class HistoryErrorTest : HistoryPageCase() {
@@ -37,7 +36,6 @@ class HistoryErrorTest : HistoryPageCase() {
         val page = open().get()
         awaitText(page, app.getString(R.string.history_empty))
         assertFalse(shows(page, app.getString(R.string.history_read_error)))
-        // Empty state is its own block, distinct from the explanation above the list.
         val explanation = page.findViewById<View>(R.id.history_explanation)
         val emptyState = page.findViewById<View>(R.id.history_empty)
         assertEquals(View.VISIBLE, emptyState.visibility)

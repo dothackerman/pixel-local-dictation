@@ -21,7 +21,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.concurrent.Executors
 
-/** Reached from Android's keyboard list (method.xml settingsActivity). */
 open class SettingsActivity : AppCompatActivity() {
     private val store by lazy { BenchmarkStore.of(this) }
     private var stored: TextView? = null
@@ -29,7 +28,6 @@ open class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.settings)
-        // The shared toolbar structure: bars inset the whole page; content keeps the 24dp text inset.
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.settings_root)) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -46,8 +44,6 @@ open class SettingsActivity : AppCompatActivity() {
             isChecked = BenchmarkStore.isEnabled(this@SettingsActivity)
             setOnCheckedChangeListener { _, on -> BenchmarkStore.setEnabled(this@SettingsActivity, on) }
         } else {
-            // Release is the product only (ADR-010 amendment): no switch, its rule and its explanation;
-            // the count and the delete control for old recordings stay.
             for (id in listOf(R.id.benchmark_switch, R.id.benchmark_switch_rule, R.id.benchmark_explanation))
                 findViewById<View>(id).let { (it.parent as ViewGroup).removeView(it) }
         }
@@ -72,7 +68,6 @@ open class SettingsActivity : AppCompatActivity() {
 
     protected open fun historyRoot() = wiring.storage.historyRoot
 
-    /** The History row shows only how many transcripts are saved; warnings live on the History page. */
     private fun showHistoryCount() {
         val row = findViewById<View>(R.id.open_history)
         val countView = findViewById<TextView>(R.id.settings_history_count)
@@ -89,7 +84,6 @@ open class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** The Dictionary row shows its term count, read off the main thread; no terms are kept here. */
     private fun showDictionaryCount() {
         val countView = findViewById<TextView>(R.id.settings_dictionary_count)
         val app = applicationContext

@@ -47,11 +47,9 @@ class WiringTest {
         val prepared = Engine.prepared(runtime())
         assertSame(prepared, base.with(engine = prepared).engine)
         assertNotSame(prepared, base.engine)
-        // An engine a test gave stays when the storage changes: it has no Dictionary of its own.
         assertSame(prepared, base.with(engine = prepared).with(storage = Storage.under(File(app.cacheDir, "kept"))).engine)
     }
 
-    /** Host tests through Wiring with temporary roots: the engine's Dictionary is the temporary root's. */
     @Test fun aNewStorageGetsItsOwnEngine() {
         val base = app.wiring
         val root = File(app.cacheDir, "wiring-engine-storage").apply { deleteRecursively() }

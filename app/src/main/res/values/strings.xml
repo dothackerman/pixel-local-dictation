@@ -67,7 +67,6 @@
     <string name="history_clear_title">Clear History?</string>
     <string name="history_clear_action">Clear</string>
     <string name="history_clear_retry">Retry clear</string>
-    <!-- One plain sentence: what Clear deletes (saved transcripts, takes still in progress), then what stays. -->
     <string name="history_clear_confirmation">Deletes %1$s. Clipboard copies and benchmark recordings stay.</string>
     <string name="history_clear_both">%1$s and %2$s</string>
     <string name="history_clear_copies">the History copies left on this device</string>
@@ -107,9 +106,6 @@
     <string name="history_missing">This transcript is no longer in History.</string>
     <string name="continue_recording">Continue recording</string>
     <string name="discard_take">Discard take</string>
-    <!-- History marks (#36 Crate B2): one glyph and one sentence per mark, shared by the detail
-         line, TalkBack and "Marks explained". Titles are history_recording, history_finishing,
-         history_status_incomplete, history_delivery_rejected, history_status_uncertain. -->
     <string name="marker_recording_sentence">The text so far is saved.</string>
     <string name="marker_preparing_sentence">It appears when ready; open it again in a moment.</string>
     <string name="marker_cut_short_sentence">Words at the end may be missing.</string>
@@ -130,6 +126,5 @@
     <plurals name="history_words"><item quantity="one">%d word</item><item quantity="other">%d words</item></plurals>
     <plurals name="history_words_so_far"><item quantity="one">%d word so far</item><item quantity="other">%d words so far</item></plurals>
     <string name="history_detail_meta">%1$s · %2$s</string>
-    <!-- A row read as one node: time, preview, then its mark's sentence (if any). -->
     <string name="history_row_description">%1$s, %2$s</string>
 </resources>

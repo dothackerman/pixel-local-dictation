@@ -6,7 +6,6 @@ import android.view.Surface
 
 private typealias TakeStep = (String, TakeBench.() -> Unit) -> Unit
 
-/** The actions shared by the panel and trace goldens. Each suite observes its own output. */
 internal fun rotateWhileRecordingSteps(step: TakeStep, released: () -> Unit) {
     step("open on a text field") { open() }
     step("speech") { speak() }

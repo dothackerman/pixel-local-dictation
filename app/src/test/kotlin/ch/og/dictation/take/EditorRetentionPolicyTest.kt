@@ -14,7 +14,6 @@ import org.robolectric.annotation.Config
 class EditorRetentionPolicyTest {
     private fun eligible(editor: EditorInfo?) = retentionOf(editor).eligible
 
-    /** The take package reads the editor's bits as plain values; they are Android's. */
     @Test fun plainEditorBitsAreAndroids() {
         assertEquals(InputType.TYPE_MASK_CLASS, EditorBits.TYPE_MASK_CLASS)
         assertEquals(InputType.TYPE_MASK_VARIATION, EditorBits.TYPE_MASK_VARIATION)

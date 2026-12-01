@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# Laptop only: export Parakeet TDT 0.6B v3 to fp32 ONNX with sherpa-onnx's own script
-# (tag v1.13.8), for the INT8 parity check (ADR-003). Needs about 12 GB of disk
-# and downloads the official 2.5 GB checkpoint. Result: models/parakeet-v3-fp32/.
-# Pins that upstream leaves open: torch 2.7.1 (newer torch switches to an exporter the
-# script was not written for), pyarrow<18 (newer needs NumPy 2, upstream pins NumPy 1),
-# and a uv-managed Python (the system one lacks headers for one NeMo dependency).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 W="$ROOT/models/export"
 RAW="https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/scripts/nemo"
 mkdir -p "$W/parakeet-tdt-0.6b-v3" && cd "$W"
 
-fetch() {  # path sha256 url
+fetch() {
   [ -f "$1" ] || curl --fail --location --silent --output "$1" "$3"
   echo "$2  $1" | sha256sum --check --quiet
 }

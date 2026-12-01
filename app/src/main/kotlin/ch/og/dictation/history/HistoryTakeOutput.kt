@@ -9,7 +9,6 @@ import ch.og.dictation.take.emit
 import java.util.UUID
 import java.util.concurrent.Executor
 
-/** Decorates the real take completion; serial I/O owns all transcript access. */
 class HistoryTakeOutput(
     private val delegate: TakeOutput,
     private val store: () -> HistoryStore,
@@ -24,7 +23,7 @@ class HistoryTakeOutput(
     private val timeline: TimelineObserver? = null,
 ) : TakeOutput by delegate {
     private var eligible = false
-    private var saved = false // Serial I/O executor only.
+    private var saved = false
     private val lock = Any()
     private data class Pending(
         val text: String,
@@ -39,7 +38,7 @@ class HistoryTakeOutput(
     private var suppressed = false
     private var finalQueued = false
     private var revision = 0L
-    private var durablePrefix = false // Serial History I/O executor only.
+    private var durablePrefix = false
 
     override fun startHistory(eligible: Boolean) {
         this.eligible = eligible
@@ -48,8 +47,6 @@ class HistoryTakeOutput(
     override fun finishingHistory() { if (eligible) HistoryProcess.owner.finishing(id) }
     override fun finished(result: TakeResult, pcm: ByteArray) {
         if (eligible && result.outcome == TakeOutcome.FAILED && result.text == null) {
-            // Run after all prior checkpoints so the persistent warning reflects what
-            // this process actually committed, without delaying take completion.
             io.execute { if (durablePrefix) onTakeFailure(true) }
         }
         if (eligible) HistoryProcess.owner.remove(id)
@@ -170,7 +167,6 @@ class HistoryTakeOutput(
             try { if (saved) store().updateDelivery(id, status) } catch (_: Exception) { onReceiptFailure() }
         }
     }
-    /** Suppress further writes and acknowledge every queued terminal item once, unsaved. */
     private fun dropPending() {
         val dropped = synchronized(lock) {
             suppressed = true
@@ -186,7 +182,6 @@ class HistoryTakeOutput(
         eligible = false
         dropPending()
         HistoryProcess.owner.remove(id)
-        // Serial I/O: runs after any checkpoint already being written.
         io.execute { try { store().delete(id) } catch (_: Exception) { onDeleteFailure() } }
     }
     override fun discardStaged(done: (Boolean) -> Unit) {

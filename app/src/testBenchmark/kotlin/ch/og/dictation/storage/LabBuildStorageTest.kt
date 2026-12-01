@@ -18,7 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowApplication
 
-/** The lab build is its own app (#98): release's paths in its own storage, its own clipboard and label. */
 @RunWith(RobolectricTestRunner::class)
 class LabBuildStorageTest {
     private val app get() = RuntimeEnvironment.getApplication()
@@ -46,11 +45,9 @@ class LabBuildStorageTest {
         val storage = app.wiring.storage
         storage.clipboard.copy("Test transcript")
         assertEquals("Test transcript", storage.copiedText)
-        // History's copy and the panel's Copy go the same way.
         app.wiring.storage.clipboard.copy("Second test transcript")
         assertEquals("Second test transcript", storage.copiedText)
         assertEquals("the owner's clipboard", system.primaryClip!!.getItemAt(0).text.toString())
-        // A temporary root: its stand-in for the system clipboard is never written either.
         val base = Files.createTempDirectory("storage").toFile()
         val temporary = Storage.under(base)
         temporary.clipboard.copy("Third test transcript")
@@ -69,14 +66,12 @@ class LabBuildStorageTest {
         } finally { ShadowApplication.setProcessName(app.packageName) }
     }
 
-    /** The phone wrapper tells the lab build by this marker. */
     @Test fun theBuildMarkerNamesTheTestLayout() {
         val marker = app.packageManager.getApplicationInfo(app.packageName, PackageManager.GET_META_DATA)
             .metaData.getString("ch.og.dictation.build")!!
         assertTrue(marker, Regex("layout=test;commit=[0-9a-f]{40};hash=[0-9a-f]{64}").matches(marker))
     }
 
-    /** Android gives the lab app its own storage and keyboard label (#98). The code namespace stays. */
     @Test fun theLabAppIsItsOwnPackageWithItsOwnKeyboardLabel() {
         assertEquals("ch.og.dictation.lab", app.packageName)
         assertEquals("ch.og.dictation", R::class.java.packageName)

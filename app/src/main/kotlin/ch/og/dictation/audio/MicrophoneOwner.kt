@@ -3,7 +3,6 @@ package ch.og.dictation.audio
 import ch.og.dictation.take.MicrophoneState
 import ch.og.dictation.take.TakeMicrophone
 
-/** Real microphone ownership survives IME service replacement. */
 object MicrophoneOwner : TakeMicrophone {
     private var owner: MicrophoneCapture? = null
     private var failed = false

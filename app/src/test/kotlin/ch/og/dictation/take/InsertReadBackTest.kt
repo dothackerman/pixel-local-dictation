@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class InsertReadBackTest {
-    /** An editor connection that answers reads with fixed values and counts them. */
     private class Connection(val before: () -> CharSequence?, val extracted: () -> Int?) : EditorConnection {
         var beforeReads = 0
         var extractedReads = 0
@@ -35,7 +34,6 @@ class InsertReadBackTest {
         assertEquals(InsertCheck.NONE, InsertReadBack.look(failing, "hello there", 5))
         assertNull(InsertReadBack.extractedLength(failing))
         assertEquals(7, InsertReadBack.extractedLength(Connection({ null }, { 7 })))
-        // The text before the cursor failing does not hide the extracted text's growth.
         assertEquals(InsertCheck.EXTRACTED_GROWTH, InsertReadBack.look(Connection({ error("dead") }, { 16 }), "hello there", 5))
     }
 

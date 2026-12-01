@@ -16,7 +16,6 @@ import android.view.MenuItem
 import android.view.accessibility.AccessibilityNodeInfo
 import com.google.android.material.textfield.TextInputEditText
 
-/** Native Dictionary editing with the lab's in-app clipboard. */
 class DictionaryInput(context: Context, attrs: AttributeSet?) : TextInputEditText(context, attrs) {
     private val storage get() = context.wiring.storage
     private var textActionMode: ActionMode? = null
@@ -66,7 +65,6 @@ class DictionaryInput(context: Context, attrs: AttributeSet?) : TextInputEditTex
         updatePasteItem(menu)
     }
 
-    /** Android populates Paste from the system clipboard. The lab's clipboard holds plain text. */
     private fun updatePasteItem(menu: Menu): Boolean {
         val plainPaste = menu.findItem(android.R.id.pasteAsPlainText)
         if (plainPaste != null) menu.removeItem(plainPaste.itemId)

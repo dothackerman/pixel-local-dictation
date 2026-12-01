@@ -41,15 +41,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-/**
- * The engine around a fake runtime builder, placed through Wiring: saving the Dictionary before the
- * first take builds nothing; saving it later builds one runtime per revision and publishes it while
- * an open take keeps the runtime it started with. The Dictionary is the one Storage names.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DictionaryRuntimeUpdateTest {
-    /** Stands in for the model: Candidate A's record over synthetic files, one fake recognizer per runtime. */
     private class FakeRuntimes(private val lab: File, private val manifest: JSONObject, private val apk: File) : Engine.Runtimes {
         val built = mutableListOf<DictionarySnapshot>()
         var availabilityChecks = 0

@@ -7,11 +7,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Fresh process only: a synthetic edit of the lab app's Dictionary, next to the real model, must
- * not load it. The edit is removed afterwards, so the frozen Candidate A list applies again. No speech
- * or terms in output. Host twin: DictionaryRuntimeUpdateTest.
- */
 @RunWith(AndroidJUnit4::class)
 class ColdSettingsTest {
     @Test fun coldSettingsChangesDoNotInitialiseTheModel() {

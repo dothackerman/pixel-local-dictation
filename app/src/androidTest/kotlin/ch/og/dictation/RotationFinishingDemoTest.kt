@@ -25,28 +25,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * #53 automated Pixel demo, the one rotation-finishing case the phone keeps (#90): the app-owned
- * editor rotates itself right after Stop, while the final decode is still running, and is recreated
- * with the keyboard hidden. The panel is opened with FUTO's own voice key through [KeyboardHandoff];
- * speech is the synthetic #54 fixture fed through the take's recorder seam (no room audio, nothing
- * saved: the field disables personalized learning). Asserts one take, one capture start (no
- * restarted microphone), exactly one insertion, the panel back finishing, and FUTO restored.
- * Sanitized trace rows and a summary go to files/lab only.
- *
- * Every other boundary of the Stop wait and every Cancel choice through a rotation is decided by the
- * take controller and tested on the host: TakeControllerTest.
- *
- * Owner preconditions: phone unlocked, screen on, FUTO the current keyboard, the fixture pushed
- * to files/lab/issue36-inputs (#54). Run: `phone run ch.og.dictation.RotationFinishingDemoTest`.
- */
 @RunWith(AndroidJUnit4::class)
 class RotationFinishingDemoTest {
     private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val traceFile = File(context.wiring.storage.labFolder, "rotation-probe.jsonl")
 
-    /** Rotate right after Stop, while the final decode is still running. */
     @Test fun recreatedEditorRotationBeforeFinalDecodeInsertsOnce() = demo("demo53-hidden-before-decode") {
         stop()
         rotate()
@@ -54,8 +38,6 @@ class RotationFinishingDemoTest {
         bound("rotatedBeforeFinalReady", before("PROBE_ROTATE_REQUESTED", "FINAL_READY"))
         expectInsertion()
     }
-
-    // ---- one run ----
 
     private inner class Run(val case: String, val run: String, val marks: RotationTrace) {
         val bounds = JSONObject()
@@ -78,7 +60,6 @@ class RotationFinishingDemoTest {
     private fun rows(): List<JSONObject> = LabReceipts.lines(traceFile)
         .map { JSONObject(it) }.filter { it.optString("run") == current!!.run }
     private fun count(event: String) = rows().count { it.getString("event") == event }
-    /** First [a] row precedes first [b] row (a missing [b] counts as later). */
     private fun before(a: String, b: String): Boolean {
         val r = rows().map { it.getString("event") }
         val i = r.indexOf(a)
@@ -109,13 +90,11 @@ class RotationFinishingDemoTest {
         instrumentation.runOnMainSync { current!!.inserted = activity().editor.text.toString().trim() }
     }
 
-    /** Plays the synthetic fixture at real time through the recorder seam, then silence until stopped. */
     private class FixtureInput(private val audio: FloatArray, val starts: AtomicInteger) : Recorder.AudioInput {
         override val bufferSize = 1280
         private val stopped = AtomicBoolean(false)
         private var offset = 0
         private var startedNs = 0L
-        // A restart after the inline choice's pause continues the fixture where it stopped.
         override fun start() { starts.incrementAndGet(); stopped.set(false); startedNs = System.nanoTime() - offset * 1_000_000_000L / SAMPLE_RATE }
         override fun read(buffer: ShortArray): Int {
             if (stopped.get()) return -1
@@ -134,7 +113,6 @@ class RotationFinishingDemoTest {
         override fun release() {}
     }
 
-    /** Events after the (first) rotation request, as ms offsets; names and counts only. */
     private fun afterRotation(): Pair<JSONArray, Long?> {
         val all = rows()
         val at = all.firstOrNull { it.getString("event") == "PROBE_ROTATE_REQUESTED" && it.optBoolean("flag") }?.getLong("ns")
@@ -158,7 +136,6 @@ class RotationFinishingDemoTest {
             power.isInteractive && !keyguard.isKeyguardLocked)
         val showKeyboard = { SelfRotationProbeActivity.current?.showKeyboard(); Unit }
         if (!keys.futoSelected()) {
-            // An earlier test may have left our keyboard selected: hand back with our own controls.
             instrumentation.startActivitySync(Intent(context, SelfRotationProbeActivity.Keep::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Thread.sleep(600)
             status("$case: our keyboard still selected, handing back")
@@ -186,7 +163,7 @@ class RotationFinishingDemoTest {
             keys.tapFutoVoiceKey()
             if (keys.awaitOurPanelRecording({ count("CAPTURE_STARTED") == 1 })) status("$case: explicit start was needed")
             until(5_000, "our panel recording") { statusText() == context.getString(R.string.status_recording) }
-            Thread.sleep(6_000) // Some synthetic speech; the final decode transcribes it at Stop.
+            Thread.sleep(6_000)
             steps()
             Thread.sleep(1_000)
             val terminal = rows().lastOrNull { it.getString("event").startsWith("TERMINAL_") }?.getString("event")

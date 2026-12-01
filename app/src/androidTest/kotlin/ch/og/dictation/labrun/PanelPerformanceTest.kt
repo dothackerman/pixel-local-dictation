@@ -34,7 +34,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Opt-in matched component replay. No mic or real editor: not end-to-end IME timing. */
 @RunWith(AndroidJUnit4::class)
 class PanelPerformanceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -65,7 +64,6 @@ class PanelPerformanceTest {
             val width = context.resources.displayMetrics.widthPixels
             val inflateTimes = JSONArray()
             report.put("inflateDrawMs", inflateTimes)
-            // Component-only startup; no claim about FUTO touch, process creation or physical display.
             repeat(12) {
                 instrumentation.runOnMainSync {
                     val began = System.nanoTime()
@@ -97,7 +95,6 @@ class PanelPerformanceTest {
                 val pcm = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).apply { position(44) }
                 val samples = FloatArray(pcm.remaining() / 2) { pcm.short / 32768f }
                 if (!warmed) {
-                    // Both arms decode the same real clip before timing, paying first-inference allocation.
                     replaySession(runtime, samples, paced = false)
                     warmed = true
                 }
@@ -125,7 +122,6 @@ class PanelPerformanceTest {
     }
 
     private fun panel(width: Int): View {
-        // Resource lookup and reflection keep this test APK compatible with the original app.
         val layout = context.resources.getIdentifier("ime", "layout", context.packageName)
         return LayoutInflater.from(context).inflate(layout, null).apply {
             measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -192,7 +188,6 @@ class PanelPerformanceTest {
         try {
             instrumentation.runOnMainSync {
                 take.start()
-                // Original panel is static. Only the new ring continuously redraws.
                 drawing = ring != null
                 if (drawing) main.post(frame)
             }

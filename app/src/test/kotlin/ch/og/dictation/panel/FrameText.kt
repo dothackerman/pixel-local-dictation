@@ -5,11 +5,6 @@ import android.content.res.Resources
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/**
- * One panel frame as one line of a golden file (#77), and back. Resource ids are written by name,
- * flags only when set:
- * `[new panel] status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive | preview: "words"`
- */
 object FrameText {
     private const val FRESH = "[new panel] "
     private val flags: List<Pair<String, (PanelFrame) -> Boolean>> = listOf(
@@ -28,7 +23,6 @@ object FrameText {
         return (if (fresh) FRESH else "") + parts.joinToString(" | ")
     }
 
-    /** True for a line written by [line]; steps (`> …`) are not frames. */
     fun isFrame(line: String) = line.isNotBlank() && !line.startsWith(">")
 
     fun frame(line: String, resources: Resources): PanelFrame {

@@ -20,7 +20,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-/** A take on release: History keeps it, nothing is recorded to storage (ADR-010 amendment). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -35,7 +34,6 @@ class ReleaseTakeTest {
     private fun files(folder: File) = folder.walkTopDown().filter { it.isFile }.map { it.relativeTo(folder).path }.toSet()
 
     @Test fun aFinishedTakeWritesNothingUnderTheRecordingsFolderAndHistoryStillSavesIt() {
-        // An earlier build left its switch on and one recording.
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
         recordings.mkdirs()
         File(recordings, "20261001-080000-000.wav").writeBytes(ByteArray(44))

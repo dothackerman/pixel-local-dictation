@@ -51,7 +51,7 @@ class MicrophoneOwnershipTest {
         assertTrue(finished.await(2, TimeUnit.SECONDS))
         assertFalse(take.active)
         assertFalse(MicrophoneOwner.state().occupied)
-        assertEquals(1, starts()) // release never starts a new microphone
+        assertEquals(1, starts())
         replacement.start { }
         assertEquals(2, starts())
         val cleanup = CountDownLatch(1)

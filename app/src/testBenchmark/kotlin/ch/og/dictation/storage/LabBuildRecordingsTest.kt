@@ -18,7 +18,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-/** The lab build keeps the Benchmark switch; its recordings are saved in its own app (#98). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)

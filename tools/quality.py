@@ -27,8 +27,6 @@ def staged_errors(root=ROOT):
 
 
 def preparation_problem(root=ROOT):
-    """A checkout lacks its own Gradle home, or a linked worktree the links tools/prepare_checkout.py
-    makes; the main checkout owns its inputs."""
     root = Path(root)
     git = lambda option: subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', option],
                                                  cwd=root, text=True).strip()
@@ -44,8 +42,6 @@ def preparation_problem(root=ROOT):
 
 
 def jvm_environment(root, environment):
-    """JVM options for the agent sandbox: temp files under $TMPDIR and, once
-    tools/prepare_checkout.py linked the jars, Robolectric without its $HOME lock."""
     options = []
     if environment.get('TMPDIR'):
         options.append('-Djava.io.tmpdir=' + environment['TMPDIR'])
@@ -60,14 +56,10 @@ def jvm_environment(root, environment):
 
 
 def test_environment(root, environment):
-    """What the tests run with: the JVM options, and no GIT_* variable, so a hook's GIT_DIR never
-    points a test's own `git init` at this repository."""
     return jvm_environment(root, {k: v for k, v in environment.items() if not k.startswith('GIT_')})
 
 
 def gradle_environment(root, environment, sdk=Path.home() / 'Android/Sdk'):
-    """What a gate or render Gradle run gets: the test environment and ANDROID_HOME, defaulting to the
-    conventional SDK folder when it exists."""
     environment = test_environment(root, environment)
     if 'ANDROID_HOME' not in environment and Path(sdk).is_dir():
         environment['ANDROID_HOME'] = str(sdk)
@@ -75,7 +67,6 @@ def gradle_environment(root, environment, sdk=Path.home() / 'Android/Sdk'):
 
 
 def gradle(command, root, environment):
-    """Runs an offline Gradle build; a dependency missing from the caches names the fill."""
     missing = False
     with subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True) as process:
@@ -108,11 +99,9 @@ def main():
         return code
     if code := gradle([str(ROOT / 'gradlew'), '--offline', *GATE_TASKS], ROOT, environment):
         return code
-    # Release owner; lab build and its test APK test and equal; one build.
     marker = [sys.executable, str(ROOT / 'tools/build_marker.py'), '--check']
     if code := subprocess.run(marker, cwd=ROOT, env=environment).returncode:
         return code
-    # Detect edits during the gate too; no cached success claims.
     if args.staged and (staged_errors() or index_before != subprocess.check_output(['git', 'ls-files', '--stage'], cwd=ROOT)):
         print('checkout changed during quality gate', file=sys.stderr)
         return 1

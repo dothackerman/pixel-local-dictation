@@ -1,8 +1,6 @@
-"""Explicit CPU session controls; defaults preserve the stock provider."""
 import tempfile
 from pathlib import Path
 
-# Keep configuration paths alive for the process lifetime. Profiles belong in the run directory.
 _configs = []
 _profile_dir = None
 

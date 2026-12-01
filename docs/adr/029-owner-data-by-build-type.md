@@ -229,3 +229,24 @@ History contained the take, and the Dictionary count stayed the same.
   clipboard and no lab code or lab string; the lab build's views share one in-app selection Copy
   (`app/src/benchmark/.../LabCopy.kt`). No run-time check of the build type remains. Device tests' History
   roots and scratch folder are in `DeviceTestFolders.kt` of the lab build.
+
+## Amendment (2026-12-01, #73 comment cleanup): release identity; what device tests may touch
+
+Recorded from code comments removed in the cleanup.
+
+- Release identity is fixed: package `ch.og.dictation`, `.DictationImeService`, `.DictationApplication`,
+  exported `.SettingsActivity`, `RECORD_AUDIO` as the only permission (`ReleaseManifestGuardTest`). Android
+  holds the enabled keyboard and the launcher entry by component name, so a rename ships as an update that
+  drops the owner's keyboard enablement, which only the owner can restore (ADR-024). Private components
+  may move package, never change kind or class.
+- `method.xml` declares exactly one subtype, and it is voice (#98). The reason given in code: FUTO and
+  Android pick subtypes by enabled count, so a later voice subtype can be skipped. Not verified
+  independently.
+- Device tests act only on the lab app's own views and prompt, plus FUTO's voice key once per take, found
+  by its accessibility label and refused if ambiguous (`KeyboardHandoff`). If that key opens release's
+  panel, the test presses system Back and fails, so no test drives the owner's app. `PhoneReadyTest` only
+  reads state: it never unlocks, wakes, selects a keyboard or changes a setting.
+- Test output names no other app: booleans and counts only, never FUTO's IME id, package or key labels.
+  Audio stays in memory: the rotation demos feed the synthetic #54 fixture, the self-rotation probe
+  captures room audio in memory only, and the probe fields disable personalized learning, so takes there
+  never reach History.

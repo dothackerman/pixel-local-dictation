@@ -11,7 +11,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Rotation-probe trace collection: the owner operates the host and any other app; no gesture is automated. */
 @RunWith(AndroidJUnit4::class)
 class RotationProbeTest {
     @Test fun observeUntilOwnerFinishes() = LabRun.measure("RotationProbeTest.observeUntilOwnerFinishes") { observe() }

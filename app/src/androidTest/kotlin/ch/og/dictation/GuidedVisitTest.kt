@@ -21,11 +21,6 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Guided check on the lab build. The default is one take and a History copy on screen S1.
- * `extended=true` opens the historical 12-step suite. `steps=A7,A8` selects those steps.
- * `start=A7` resumes the historical suite at A7.
- */
 @RunWith(AndroidJUnit4::class)
 class GuidedVisitTest {
     @Test fun ownerVisit() {

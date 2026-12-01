@@ -4,7 +4,6 @@ import ch.og.dictation.R
 import ch.og.dictation.wiring
 import android.content.Context
 
-/** Stores only warning kinds, never transcript content or take identifiers. */
 class HistoryNotices(private val read: () -> Set<String>, private val write: (Set<String>) -> Unit) {
     companion object { private val lock = Any() }
     fun record(notice: HistoryNotice) = synchronized(lock) { write(read() + notice.name) }
@@ -15,7 +14,6 @@ class HistoryNotices(private val read: () -> Set<String>, private val write: (Se
     fun dismiss(notice: HistoryNotice) = synchronized(lock) { write(read() - notice.name) }
 }
 
-/** The build's notice store (Storage): warning kinds only. */
 fun historyNotices(context: Context): HistoryNotices {
     val stored = context.wiring.storage.historyNotices
     return HistoryNotices({ stored.names("pending") }, { stored.setNames("pending", it) })

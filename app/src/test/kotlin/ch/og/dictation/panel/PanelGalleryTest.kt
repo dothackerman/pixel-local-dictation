@@ -11,12 +11,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * The panel gallery (#73, #77): every panel state, each also in a private field, in portrait,
- * narrow and wide landscape, light, dark and at font 2×, as images in
- * `app/build/panel-gallery/after/states/<look>/<state>.png`. It replaces the captures of the
- * recording panel device suite. tools/visible_change.py stores them as BEFORE and compares.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

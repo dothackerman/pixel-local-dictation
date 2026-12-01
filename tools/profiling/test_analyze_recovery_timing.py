@@ -1,4 +1,3 @@
-"""Analyzer contract tests use metadata-only synthetic receipts."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,8 +57,6 @@ class RecoveryTimingTests(unittest.TestCase):
         self.assertIsNone(result["atRiskBacklogAtStopSec"])
 
     def test_a_take_whose_head_was_rotated_away_yields_no_lag_or_backlog_numbers(self):
-        # Everything but the head (captureStart and what preceded this window) survives;
-        # the durable frontier before it is unknown, so lags and backlog would be invented.
         rows = [dict(phase="captureSampleAnchor", ns=5_000_000_000, sampleEnd=80000),
                 dict(phase="checkpointQueued", ns=5_100_000_000, revision=7, sampleEnd=80000),
                 dict(phase="chunkReady", ns=5_150_000_000, chunkId=4, sampleEnd=80000),

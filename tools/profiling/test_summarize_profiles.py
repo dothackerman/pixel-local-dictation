@@ -1,4 +1,3 @@
-"""Synthetic profile evidence checks; never loads models or recordings."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory

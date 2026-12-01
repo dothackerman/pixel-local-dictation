@@ -88,7 +88,6 @@ class HistoryTakeTest {
             runtime.close().join()
         } finally { dir.deleteRecursively() }
     }
-    /** Was asserted on the phone by RecoveryTimingTest, which now only times the Stop (Lab run). */
     @Test fun safeStopCompletesWithTheTextPrivateHistoryHolds() {
         val dir = Files.createTempDirectory("history-safe-stop").toFile()
         try {
@@ -264,13 +263,11 @@ class HistoryTakeTest {
             var saved: Boolean? = null
             ok.stage("private words", true) { saved = it }
             assertEquals(true, saved)
-            // The store throws.
             val broken = HistoryTakeOutput(inert, { HistoryStore(root) }, Executor { it.run() }, {})
             broken.startHistory(true)
             saved = null
             broken.stage("private words", true) { saved = it }
             assertEquals(false, saved)
-            // History cleared mid-take: the checkpoint is suppressed.
             val cleared = HistoryTakeOutput(inert, { HistoryStore(dir) }, Executor { it.run() }, { fail("save failed") }, id = "00000000-0000-0000-0000-000000000099")
             cleared.startHistory(true)
             cleared.preview("first")
@@ -278,7 +275,6 @@ class HistoryTakeTest {
             saved = null
             cleared.stage("first second", true) { saved = it }
             assertEquals(false, saved)
-            // Ineligible and empty text.
             saved = null
             ok.stage("x", false) { saved = it }
             assertEquals(false, saved)

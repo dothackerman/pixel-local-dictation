@@ -26,24 +26,16 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.roundToInt
 
-/**
- * The recording panel device suite on the laptop (#77): only our panel, through the service's own
- * renderer, at the Pixel's portrait and landscape window sizes. Its captures are the panel gallery
- * (PanelGalleryTest).
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RecordingPanelTest {
     private companion object {
-        /** The Pixel 10 Pro XL's window: 1344 px at density 3 in portrait. */
         const val PORTRAIT_DP = 448
         const val LANDSCAPE_DP = 960
-        /** The short side of the phone held sideways. */
         const val LANDSCAPE_HEIGHT_DP = 440
     }
 
-    /** The themed context of a panel in this window (#36: inflated from Theme.Dictation). */
     private fun themed(landscape: Boolean, fontScale: Float = 1f, narrowWidthDp: Int? = null): Context {
         RuntimeEnvironment.setQualifiers(when {
             narrowWidthDp != null -> "w${narrowWidthDp}dp-h360dp-land-xxhdpi"
@@ -67,7 +59,6 @@ class RecordingPanelTest {
         microphoneEnabled = true, microphoneLabel = R.string.stop_recording)
     private val privateField = R.string.retention_field_off
 
-    /** A recording panel on the phone, in either orientation: the last 240 characters from a whole word, newest line in view. */
     private fun phonePanel(landscape: Boolean, fontScale: Float, narrowWidthDp: Int? = null, notice: Int? = null): Pair<View, Int> {
         val panel = panelOf(themed(landscape, fontScale, narrowWidthDp))
         val widthDp = narrowWidthDp ?: if (landscape) LANDSCAPE_DP else PORTRAIT_DP
@@ -77,7 +68,6 @@ class RecordingPanelTest {
         return panel to widthDp
     }
 
-    /** The view's box in [root]'s coordinates; its own scroll (the preview shows its newest lines) does not move it. */
     private fun bounds(view: View, root: View): Rect {
         val r = Rect(view.scrollX, view.scrollY, view.scrollX + view.width, view.scrollY + view.height)
         (root as ViewGroup).offsetDescendantRectToMyCoords(view, r)
@@ -86,7 +76,6 @@ class RecordingPanelTest {
 
     private fun unclipped(text: TextView) = text.height >= text.layout.height + text.compoundPaddingTop + text.compoundPaddingBottom
 
-    /** Recording: a thick red-orange ribbon around a pale field; at rest a hairline in the outline role. */
     @Test fun recordingRingIsAnInkRibbonAroundAPaleFieldAndRestIsAHairline() {
         val context = themed(landscape = false)
         val density = context.resources.displayMetrics.density
@@ -120,7 +109,6 @@ class RecordingPanelTest {
         val disclosure = panel.findViewById<TextView>(R.id.retention_notice)
         assertEquals(View.GONE, disclosure.visibility)
 
-        // The same latched decision is rendered again after the system recreates the panel.
         renderPanel(panel, finishing.copy(notice = privateField), null, null)
         val recreated = panelOf(context)
         renderPanel(recreated, finishing.copy(notice = privateField), null, null)
@@ -153,7 +141,6 @@ class RecordingPanelTest {
             assertEquals(View.VISIBLE, notice.visibility)
             assertTrue("notice clipped at fontScale=$fontScale", unclipped(notice))
             assertTrue("status clipped at fontScale=$fontScale", unclipped(status))
-            // The gap after the last visible line is not clipped text.
             assertTrue("preview clipped at fontScale=$fontScale",
                 preview.height >= preview.layout.getLineBottom(2, false) + preview.compoundPaddingTop + preview.compoundPaddingBottom)
             val stage = mic.parent as ViewGroup
@@ -172,7 +159,6 @@ class RecordingPanelTest {
         for (fontScale in listOf(1f, 2f)) {
             val (panel, _) = phonePanel(landscape = true, fontScale, notice = privateField)
             val density = panel.resources.displayMetrics.density
-            // The editor stays visible above: the panel takes well under half the sideways height.
             assertTrue("panel ${panel.height / density}dp too tall at fontScale=$fontScale for ${LANDSCAPE_HEIGHT_DP}dp",
                 panel.height <= LANDSCAPE_HEIGHT_DP * density * 0.45f)
             val back = panel.findViewById<ImageButton>(R.id.back)
@@ -218,7 +204,6 @@ class RecordingPanelTest {
         }
     }
 
-    /** Draws the ring until its smoothed loudness has settled at the given synthetic sample amplitude. */
     private fun settledRing(ring: RecordingRingView, amplitude: Float): Bitmap {
         val feedback = RecordingFeedback().apply { start() }
         ring.follow(feedback)
@@ -247,7 +232,6 @@ class RecordingPanelTest {
         } finally { image.recycle() }
     }
 
-    /** The held-text states (Unable to insert text) as the service renders them; labels are the status the service shows. */
     private class HeldState(val name: String, val status: Int, val privateField: Boolean = false,
                             val uncertain: Boolean = false)
     private val heldStates = listOf(
@@ -259,14 +243,6 @@ class RecordingPanelTest {
     private val words = PanelPreview.tail("… zwei Hokkaido, eine Zwiebel, ein Stück Ingwer und Kokosmilch. " +
         "And please bring fresh coriander on Saturday. ".repeat(3).trim())
 
-    /**
-     * Every panel state the service renders (idle, recording, paused choice, preparing text,
-     * preparing choice, unable to insert, private field), portrait and landscape, font 1× and 2×,
-     * through the service's own renderer. Every target ≥ 48dp (≥ 52dp for the paused buttons),
-     * inside the panel and on one row; status never clipped; the preview keeps three lines (two
-     * beside the private-field line in landscape); portrait keeps one panel height in every state.
-     * The images are in the panel gallery.
-     */
     @Test fun everyPanelStateKeepsItsTargetsStatusAndHeightAtBothFontScales() {
         for (landscape in listOf(false, true)) for (fontScale in listOf(1f, 2f)) {
             val (panel, widthDp) = phonePanel(landscape, fontScale)
@@ -329,7 +305,6 @@ class RecordingPanelTest {
                 assertTrue(preview.text.isNotBlank())
                 oneRow(held.name, listOf(R.id.choice_safe, R.id.choice_discard))
             }
-            // Held text says what to do: at font 2 its status may take one more line than the others.
             val held = heldStates.map { it.name }.toSet()
             if (!landscape) {
                 assertEquals("portrait keeps one panel height ($suffix): $heights", 1,
@@ -342,10 +317,6 @@ class RecordingPanelTest {
         }
     }
 
-    /**
-     * Narrow landscape (under 600dp wide, layout-land): Copy and Discard text stack in the stage, so
-     * the panel keeps the height of the other states; the preview stays in the status column.
-     */
     @Test fun heldTextInNarrowLandscapeStacksInTheStageAndKeepsThePanelHeight() {
         for (fontScale in listOf(1f, 2f)) {
             val (panel, widthDp) = phonePanel(landscape = true, fontScale, narrowWidthDp = 560)
@@ -362,7 +333,6 @@ class RecordingPanelTest {
             val pausedChoice = PanelFrame(choice = PanelChoice.RECORDING, backLabel = R.string.continue_recording)
             val idle = draw(R.string.status_idle, PanelFrame(), false)
             val paused = draw(R.string.status_paused, pausedChoice, false)
-            // A private field adds the notice line to every state: compare with the same field's other states.
             val privateIdle = draw(R.string.status_idle, PanelFrame(), true)
             val privatePaused = draw(R.string.status_paused, pausedChoice, true)
             for (held in heldStates) {
@@ -372,8 +342,6 @@ class RecordingPanelTest {
                 val discard = panel.findViewById<View>(R.id.choice_discard)
                 val stage = panel.findViewById<View>(R.id.stage)
                 val whole = Rect(0, 0, panel.width, panel.height)
-                // The status says what to do: at font 2 it may be a few dp taller than the other states (a private field,
-                // with its notice line, up to 40dp: measured 34dp on the Pixel), no more.
                 assertTrue("${held.name} ($suffix): panel $height px vs $reference px", height <= reference + (if (held.privateField && fontScale > 1f) 40 else 16) * density)
                 for (button in listOf(safe, discard)) {
                     assertTrue("${held.name} ($suffix): button outside panel", whole.contains(bounds(button, panel)))
@@ -384,13 +352,11 @@ class RecordingPanelTest {
                 assertTrue("${held.name} ($suffix): status clipped", unclipped(status))
                 assertEquals(View.VISIBLE, panel.findViewById<View>(R.id.status_marker).visibility)
             }
-            // Leaving the held state puts the choice row back in the status column for the paused choice.
             draw(R.string.status_paused, pausedChoice, false)
             assertEquals(paused, panel.height)
         }
     }
 
-    /** Visible tap targets on the panel (Back and the microphone at rest). */
     private fun actions(view: View): Int = when {
         view.visibility != View.VISIBLE -> 0
         view is ImageButton || view is android.widget.Button -> 1

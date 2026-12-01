@@ -37,18 +37,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * The service as an adapter, through Robolectric (#91): real service, output and History wiring; only
- * audio/model system boundaries are substituted. What decides a take is TakeControllerTest's; here only
- * what the service itself does: build the take from its Wiring, count rotations and recreate the panel,
- * attach the rotation trace, catch the lock, and carry the platform's capture and History failures.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)
 class DictationProductionLifecycleTest {
     @Volatile private var failLoudDecode = false
-    /** The real service on this test's Wiring: an engine around a scripted recognizer and one fake microphone per take. */
     private val bench = TakeBench(recognize = { samples ->
         if (failLoudDecode && samples[0] > 0.4f) error("synthetic decoder failure")
         if (samples[0] > 0.4f) "private speech" else "old speech"
@@ -71,10 +64,6 @@ class DictationProductionLifecycleTest {
     private fun status(view: View) = view.findViewById<TextView>(R.id.status).text.toString()
     private fun button(view: View) = view.findViewById<ImageButton>(R.id.microphone)
 
-    /**
-     * Signal-like editor: its activity is recreated in the new orientation and does not show the
-     * keyboard again. The new field starts input; the panel stays hidden unless someone shows it.
-     */
     private fun rotateHidden(service: DictationImeService, rotation: Int, info: EditorInfo = editor()): TakeBench.Field {
         bench.turn(service, rotation)
         service.onFinishInputView(true)
@@ -86,7 +75,6 @@ class DictationProductionLifecycleTest {
         return next
     }
 
-    /** The framework shows our panel on the live session (after the app or editor asked). */
     private fun showPanel(service: DictationImeService, info: EditorInfo = editor()): View? {
         service.onStartInputView(info, false)
         service.onWindowShown()
@@ -94,23 +82,17 @@ class DictationProductionLifecycleTest {
         return service.window.findViewById<View?>(R.id.panel)
     }
 
-    /**
-     * Pixel order (#56 trace, recreated editor): inside the configuration change Android still
-     * restarts input and shows a recreated panel; the old editor hides it ~95 ms later.
-     */
     private fun platformResetOnRotation(service: DictationImeService, rotation: Int, info: EditorInfo = editor()): View? {
-        bench.turn(service, rotation) // Recreates the panel for the new orientation.
+        bench.turn(service, rotation)
         service.onStartInput(info, true)
         return showPanel(service, info)
     }
 
-    /** The old take's outcome is in (decoded, saved, delivered); text it holds is discarded so the next take may start. */
     private fun awaitOutcomeThenDiscardHeld(view: View) {
         await { decode.drain(); settleHistory(); !MicrophoneOwner.state().occupied && button(view).isEnabled }
         if (view.findViewById<View>(R.id.choice).visibility == View.VISIBLE) discardAction(view).performClick()
     }
 
-    /** Device demos keep synthetic takes out of the owner's History (same isolation as the History UI tests). */
     @Test fun testHistoryRootKeepsTheTakeOutOfTheRealHistory() {
         val storage = Storage.under(File(RuntimeEnvironment.getApplication().cacheDir, "history-ui-test-hook"))
         val isolated = storage.historyRoot
@@ -129,11 +111,6 @@ class DictationProductionLifecycleTest {
         assertEquals(listOf("old speech"), bench.firstField.getValue(service).inserted)
     }
 
-    // What a rotation does to a take is the take controller's (TakeControllerTest, #90). Here: what only the service
-    // does with a rotation: it counts it and recreates the panel from the take's state. That it forwards nothing
-    // else (no cursor move, for one) is TakeControllerLiftTest.theServiceOverridesOnlyTheCallbacksItForwards (#91).
-
-    /** The service counts every display change: turning there and back is still a rotation, though the display ends where it started. */
     @Test fun repeatedRotationsAndRotatingBackKeepOneTakeWithAllSpeech() {
         val input = FakeMicrophone()
         bench.plug(input)
@@ -142,7 +119,6 @@ class DictationProductionLifecycleTest {
         rotateHidden(service, android.view.Surface.ROTATION_90)
         showPanel(service)
         feed(input, 20000, 2)
-        // There and back before the editor reacts: the display ends where it started.
         bench.turn(service, android.view.Surface.ROTATION_0)
         bench.turn(service, android.view.Surface.ROTATION_90)
         bench.turn(service, android.view.Surface.ROTATION_0)
@@ -236,7 +212,6 @@ class DictationProductionLifecycleTest {
         assertEquals(HistoryCompletion.COMPLETE, rows().single().completion)
     }
 
-    /** The rest of the Pixel order: the old editor hides the panel and a recreated one starts input. */
     private fun recreatedEditorTakesInput(service: DictationImeService, info: EditorInfo = editor()): TakeBench.Field {
         bench.advance(95)
         service.onFinishInputView(false)
@@ -250,7 +225,6 @@ class DictationProductionLifecycleTest {
 
     private fun discardAction(panel: View) = panel.findViewById<ImageButton>(R.id.choice_discard)
 
-    /** Brightest ink the panel's ring draws now; the ring is laid out by the caller. */
     private fun ringAlpha(panel: View): Int {
         val ring = panel.findViewById<RecordingRingView>(R.id.recording_ring)
         val bitmap = Bitmap.createBitmap(ring.width, ring.height, Bitmap.Config.ARGB_8888)
@@ -268,10 +242,6 @@ class DictationProductionLifecycleTest {
         panel.layout(0, 0, panel.measuredWidth, panel.measuredHeight)
     }
 
-    /**
-     * After a Stop-wait rotation the returned landscape panel reads as finishing, not recording,
-     * in a still frame (animations off), at fontScale 2, with Back and the microphone reachable.
-     */
     private fun returnedFinishingPanelIsDistinctWithoutAnimation() {
         RuntimeEnvironment.setFontScale(2f)
         val durationScale = android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
@@ -297,7 +267,6 @@ class DictationProductionLifecycleTest {
             assertTrue("status clipped", status.height >= status.layout.height + status.compoundPaddingTop + status.compoundPaddingBottom)
             val mic = button(returned)
             assertFalse(mic.isEnabled)
-            // Preparing text… (#35/#36): no disk and no ring; the arc says it, segmented when still.
             assertEquals("a preparing panel shows no microphone disk", View.INVISIBLE, mic.visibility)
             assertEquals(View.INVISIBLE, returned.findViewById<View>(R.id.recording_ring).visibility)
             val arc = returned.findViewById<PreparingArcView>(R.id.processing)
@@ -366,7 +335,6 @@ class DictationProductionLifecycleTest {
                 "active", "authority", "flag", "view", "take", "rotation", "rotations", "configDiff", "handledConfig", "retention",
                 "sameField", "typeNull", "selValid", "connectionChanged", "verified", "check")
             assertTrue(rows.all { allowed.containsAll(it.keys().asSequence().toSet()) })
-            // Only the fixed retention class, and only where input starts.
             assertEquals("ELIGIBLE", row(RotationEvent.INPUT_START_DONE).getString("retention"))
             assertTrue(rows.filter { it.has("retention") }.all { it.getString("event") == RotationEvent.INPUT_START_DONE.name &&
                 it.getString("retention") in EditorRetention.entries.map { e -> e.name } })
@@ -381,7 +349,7 @@ class DictationProductionLifecycleTest {
         feed(original, 1000, 1)
         decode.drain(); settleHistory()
         val saved = rows().single()
-        feed(original, 1000, 2) // Leave this chunk queued while capture is interrupted.
+        feed(original, 1000, 2)
         old.onFinishInputView(true)
         assertEquals("", preview(oldView))
         await { !MicrophoneOwner.state().occupied }
@@ -474,12 +442,9 @@ class DictationProductionLifecycleTest {
             val oldId = starts[starts.size - 2].getString("takeId")
             val newId = starts.last().getString("takeId")
             assertNotEquals(oldId, newId)
-            // Decode the late chunk alone and let its checkpoint run (and fail) first: queued
-            // together with the interruption's final save, History keeps only the newer one.
             if (decode.waiting > 0) decode.one()
             settleHistory()
             decode.drain(); settleHistory()
-            // Late decode work may be queued after the first drain; keep draining while waiting.
             await { decode.drain(); receipts().any { it.optString("phase") == "checkpointFailed" } &&
                 receipts().any { it.optString("phase") == "takeEnded" && it.optString("takeId") == oldId } }
             val late = receipts().filter { it.optString("phase") in setOf("checkpointFailed", "takeEnded") }
@@ -529,7 +494,6 @@ class DictationProductionLifecycleTest {
             feed(input, 1000, 1)
             decode.drain(); settleHistory()
             val prefix = rows().single()
-            // Block only the next atomic checkpoint's temporary file; keep the durable prefix.
             blocked = File(root, "${prefix.id}.tmp")
             assertTrue(blocked.mkdir())
             File(blocked, "block").writeText("synthetic")
@@ -542,7 +506,6 @@ class DictationProductionLifecycleTest {
             assertEquals(prefix.id, rows().single().id)
             assertEquals("old speech", rows().single().text)
             assertEquals(HistoryCompletion.INTERRUPTED, rows().single().completion)
-            // The warning is pending for the History page, and the panel is unchanged by it.
             val panelNotice = view.findViewById<TextView>(R.id.retention_notice)
             assertEquals(android.view.View.GONE, panelNotice.visibility)
             assertEquals("", panelNotice.text.toString())
@@ -562,7 +525,6 @@ class DictationProductionLifecycleTest {
         val size = (200 * service.resources.displayMetrics.density).toInt()
         ring.layout(0, 0, size, size)
         val primary = view.context.getColor(R.color.b2_primary)
-        /** Pixels in the recording ink (red-orange); the resting ring is an outline hairline. */
         fun inkPixels(): Int {
             val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             return try {

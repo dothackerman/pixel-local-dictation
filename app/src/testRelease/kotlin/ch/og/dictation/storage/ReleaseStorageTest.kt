@@ -31,7 +31,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowApplication
 import org.robolectric.shadows.ShadowToast
 
-/** Release is the owner's daily build: literal owner paths and the owner marker. */
 @RunWith(RobolectricTestRunner::class)
 class ReleaseStorageTest {
     private val app get() = RuntimeEnvironment.getApplication()
@@ -46,7 +45,6 @@ class ReleaseStorageTest {
         val root = app.wiring.storage.dictionaryRoot
         assertEquals(File(app.filesDir, "dictionary"), root)
         assertTrue(root.path, root.path.endsWith("/files/dictionary"))
-        // The engine saves and reads there: the owner's list, where it has always been.
         val store = DictionaryStore(root, File(root, "none"))
         store.commit(store.prepare(listOf("Owner term")), store.read())
         assertEquals(listOf("Owner term"), app.wiring.engine.dictionaryStore().read().entries)
@@ -54,7 +52,6 @@ class ReleaseStorageTest {
     }
 
     @Test fun historyNoticesAndSettingsAreTheOwners() {
-        // What the owner's daily keyboard has saved under these names stays in force.
         app.getSharedPreferences("history_notices", 0).edit().putStringSet("pending", setOf("INCOMPLETE")).commit()
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
         assertEquals(setOf(HistoryNotice.INCOMPLETE), historyNotices(app).pending())
@@ -88,7 +85,6 @@ class ReleaseStorageTest {
         assertFalse("no sensitive-content flag, by owner decision", clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) ?: false)
         app.wiring.storage.clipboard.copy("Second owner transcript")
         assertEquals("Second owner transcript", system.primaryClip!!.getItemAt(0).text.toString())
-        // A temporary root stands in for the system clipboard too, so host tests leave the real one alone.
         val base = Files.createTempDirectory("storage").toFile()
         Storage.under(base).clipboard.copy("Temporary transcript")
         assertEquals("Temporary transcript", File(base, "clipboard").readText())
@@ -137,7 +133,6 @@ class ReleaseStorageTest {
         val storage = app.wiring.storage
         assertEquals(File(app.filesDir, "benchmark"), storage.recordingsRoot)
         assertTrue(storage.recordingsRoot.path, storage.recordingsRoot.path.endsWith("/files/benchmark"))
-        // The speech model is read where the wrapper put it.
         assertEquals(File(app.filesDir, "lab"), storage.labFolder)
         assertTrue(storage.labFolder.path, storage.labFolder.path.endsWith("/files/lab"))
         assertEquals(storage.recordingsRoot, Wiring.forApp(app).storage.recordingsRoot)
@@ -149,12 +144,10 @@ class ReleaseStorageTest {
 
     @Test fun releaseNeverSavesRecordingsWhateverTheOldSwitchSays() {
         assertFalse(app.wiring.storage.savesRecordings)
-        // The owner's daily keyboard may still hold the switch of an earlier build, switched on.
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
         assertFalse(BenchmarkStore.isEnabled(app))
         BenchmarkStore.setEnabled(app, true)
         assertFalse(BenchmarkStore.isEnabled(app))
-        // Nor does its store write one when asked directly.
         val completed = TakeResult(TakeOutcome.COMPLETED, "ordinary result", emptyMap(), retentionEligible = true)
         val before = BenchmarkStore.of(app).takeCount()
         assertNull(BenchmarkStore.of(app).saveIfEligible(true, completed, ByteArray(4), 16_000, "{}"))
@@ -167,7 +160,6 @@ class ReleaseStorageTest {
         assertTrue(marker, Regex("layout=owner;commit=[0-9a-f]{40};hash=[0-9a-f]{64}").matches(marker))
     }
 
-    /** Release keeps its package, so the owner's app updates in place; the lab app is another (#98). */
     @Test fun releaseKeepsItsPackageAndKeyboardLabel() {
         assertEquals("ch.og.dictation", app.packageName)
         assertEquals("Local dictation", app.getString(R.string.ime_label))

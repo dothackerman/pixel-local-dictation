@@ -15,7 +15,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The editor port's adapter: every call goes to Android's connection as it is; identity is the connection's. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class InputConnectionEditorTest {

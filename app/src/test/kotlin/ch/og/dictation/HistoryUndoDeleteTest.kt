@@ -17,11 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * Delete one transcript with no dialog, on the laptop (#79; the phone suite of this name is gone):
- * what happens when the Undo window ends. Hide at once, Undo, delete from the detail and leaving
- * the page: HistoryScreenTest.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-port-xxhdpi")
 class HistoryUndoDeleteTest : HistoryPageCase() {
@@ -30,7 +25,6 @@ class HistoryUndoDeleteTest : HistoryPageCase() {
 
     @Before fun seed() = save(HistoryEntry(id, 100, "Synthetic row to delete"), HistoryEntry(other, 90, "Synthetic row to keep"))
 
-    // The windows are long: idling also runs the Snackbar's animation, which moves the test clock.
     @Test fun deleteFromListHidesAtOnceAndKeepsTheFileUntilTheWindowEnds() {
         undoWindow = 60_000
         val page = open().get()
@@ -81,7 +75,6 @@ class HistoryUndoDeleteTest : HistoryPageCase() {
         click(find(list) { it is TextView && it.isShown && it.id == R.id.history_row_preview }!!)
         awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
         page.onBackPressedDispatcher.onBackPressed()
-        // Before the reload answers: the rows are still there and nothing says Loading.
         assertFalse(page.findViewById<View>(R.id.history_status).visibility == View.VISIBLE &&
             page.findViewById<TextView>(R.id.history_status_text).text.toString() == app.getString(R.string.history_loading))
         assertEquals(before, first())

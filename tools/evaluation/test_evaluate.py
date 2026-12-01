@@ -1,4 +1,3 @@
-"""Acceptance regressions at the evaluator's public report boundaries (stdlib only)."""
 import copy
 from contextlib import redirect_stdout
 import io
@@ -125,7 +124,7 @@ class ReportAcceptanceTests(unittest.TestCase):
         self.assertEqual(evaluate.phone_check(result, self.good, self.base)[0], "fail")
         laptop = copy.deepcopy(self.good)
         laptop.pop("guard")
-        self.assertEqual(evaluate.compare(self.base, laptop)[0], "pass")  # preliminary stage 1
+        self.assertEqual(evaluate.compare(self.base, laptop)[0], "pass")
         self.assertEqual(evaluate.phone_check(self.phone(), laptop, self.base)[0], "fail")
 
     def test_dictionary_rejects_missing_or_different_twin(self):

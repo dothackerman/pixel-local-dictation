@@ -31,7 +31,6 @@ RENDERERS = ('ch.og.dictation.panel.PanelGalleryTest', 'ch.og.dictation.Settings
 
 
 def gradle_render(gallery):
-    """Runs the rendering host tests again. A differing golden sequence fails the run; its images are the result."""
     from quality import gradle_environment
     shutil.rmtree(gallery / 'after', ignore_errors=True)
     shutil.rmtree(gallery / 'before' / 'sequences', ignore_errors=True)
@@ -79,13 +78,11 @@ def compare(gallery, out, after, partial):
         partial = True
         after = {name: path for name, path in after.items() if name.startswith('sequences/')}
     if partial:
-        # A render that stopped early cannot establish a state or screen was removed.
         before = {name: path for name, path in before.items() if name in after or name.startswith('sequences/')}
     listed, differing = [], 0
     for name in sorted(before.keys() | after.keys()):
         sides = {'BEFORE': before.get(name), 'AFTER': after.get(name)}
         same = bool(sides['BEFORE'] and sides['AFTER']) and sides['BEFORE'].read_bytes() == sides['AFTER'].read_bytes()
-        # Every frame of a differing sequence is shown, also one whose image did not change.
         if same and not name.startswith('sequences/'):
             continue
         differing += not same

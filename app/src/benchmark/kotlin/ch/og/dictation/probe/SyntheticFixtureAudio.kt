@@ -6,9 +6,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Shared benchmark-only WAV reader and real-time feeder; input samples are never written. */
 object SyntheticFixtureAudio {
-    /** The fixture [fixtureId] in the lab folder [lab]. */
     fun file(lab: File, fixtureId: String): File {
         val name = when (fixtureId) {
             "continuous" -> "recovery_continuous_60s.wav"

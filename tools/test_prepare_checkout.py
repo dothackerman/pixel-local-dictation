@@ -19,8 +19,6 @@ def write(path, text=''):
 
 
 class Fixture:
-    """A main checkout, a fresh worktree, filled ~/.gradle and Maven caches and its read-only copy."""
-
     def __init__(self, base):
         self.main, self.root = base / 'main', base / 'main/build/wt'
         self.source, self.shared, self.m2 = base / 'user-gradle', base / 'user-gradle/ro-dep-cache', base / 'm2'
@@ -166,8 +164,6 @@ class PrepareCheckoutTests(unittest.TestCase):
 
 
 class RefreshTests(unittest.TestCase):
-    """The read-only copy: downloads only, no locks, swapped in whole."""
-
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -240,8 +236,6 @@ class RefreshTests(unittest.TestCase):
 
 
 class GradlewTests(unittest.TestCase):
-    """Every ./gradlew run, direct or from quality.py, gets this checkout's own home."""
-
     def environment(self, **extra):
         with tempfile.TemporaryDirectory() as directory:
             java = Path(directory) / 'bin/java'

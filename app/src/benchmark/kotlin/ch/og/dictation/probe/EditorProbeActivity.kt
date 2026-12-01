@@ -24,7 +24,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
-/** Host observation; optional animation callback is a controlled, behavior-affecting variant. */
 class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
     companion object {
         const val EXTRA_ANIMATION_CALLBACK = "ch.og.dictation.editorAnimationCallback"

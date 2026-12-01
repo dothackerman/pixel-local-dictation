@@ -25,19 +25,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * #52 automated Pixel demo, the one rotation-continuity case the phone keeps (#90): the app-owned
- * editor rotates itself while our panel records and is recreated with the keyboard hidden, like
- * Signal, so the panel comes back only because Android honours our own request for it. The panel
- * is opened with FUTO's own voice key. Speech is the synthetic #54 fixture fed through the take's
- * own recorder seam, so no room audio is used and nothing is saved: the field disables
- * personalized learning. Asserts one take, one capture start, speech from before and after the
- * rotation inserted exactly once, the panel back recording, and FUTO restored by Stop. Writes
- * sanitized trace rows and a summary (events, booleans, counts, ms) to files/lab only.
- *
- * Every other order (kept editor, Signal order, a detached, missing or other field) is decided by
- * the take controller and tested on the host: TakeControllerTest.
- */
 @RunWith(AndroidJUnit4::class)
 class RotationContinuityDemoTest {
     private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -57,7 +44,6 @@ class RotationContinuityDemoTest {
     private fun currentIme(): String? = keys.currentIme()
     private fun ours(id: Int): AccessibilityNodeInfo? = keys.ourNode(id)
 
-    /** In memory only; never logged or written. */
     private fun previewText(): String = ours(R.id.preview)?.text?.toString().orEmpty()
     private fun statusText(): String = ours(R.id.status)?.text?.toString().orEmpty()
 
@@ -67,7 +53,6 @@ class RotationContinuityDemoTest {
 
     private fun activity(): SelfRotationProbeActivity = SelfRotationProbeActivity.current ?: error("probe editor gone")
 
-    /** Plays the synthetic fixture at real time through the recorder seam, then silence until stopped. */
     private class FixtureInput(private val audio: FloatArray, val starts: AtomicInteger) : Recorder.AudioInput {
         override val bufferSize = 1280
         private val stopped = AtomicBoolean(false)
@@ -98,7 +83,6 @@ class RotationContinuityDemoTest {
             power.isInteractive && !keyguard.isKeyguardLocked)
         val showKeyboard = { SelfRotationProbeActivity.current?.showKeyboard(); Unit }
         if (!keys.futoSelected()) {
-            // An earlier test may have left our keyboard selected: hand back with our own controls.
             instrumentation.startActivitySync(Intent(context, SelfRotationProbeActivity.Keep::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Thread.sleep(600)
             status("$case: our keyboard still selected, handing back")
@@ -125,7 +109,6 @@ class RotationContinuityDemoTest {
             keys.tapFutoVoiceKey()
             val explicitStart = keys.awaitOurPanelRecording({ count(run, "CAPTURE_STARTED") == 1 })
             if (explicitStart) status("$case: explicit start was needed")
-            // Continuous speech yields its first chunk after about 26 s (#54).
             until(45_000, "speech before rotation in the preview") { previewText().isNotBlank() }
             Thread.sleep(1_000)
             val before = previewText().trim()
@@ -140,8 +123,6 @@ class RotationContinuityDemoTest {
             val panelBackMs = SystemClock.uptimeMillis() - rotatedAt
             assertTrue("take ended during rotation", rows(run).none { it.getString("event").startsWith("TERMINAL_") })
             until(45_000, "speech after rotation in the preview") {
-                // The preview keeps only the newest ~240 characters, so a long second chunk can push the
-                // first one out (Pixel run 20261111T131042): any new text after the restored preview counts.
                 previewText().trim().let { it.isNotBlank() && it != before }
             }
             Thread.sleep(1_500)
@@ -156,7 +137,6 @@ class RotationContinuityDemoTest {
             val terminal = rows(run).last { it.getString("event").startsWith("TERMINAL_") }.getString("event")
             val commits = count(run, "COMMIT_ACCEPTED")
             val captures = count(run, "CAPTURE_STARTED")
-            // The preview shows at most the newest 240 characters; compare with its tail.
             val tail = before.takeLast(40)
             val at = inserted.indexOf(tail)
             val beforeInserted = tail.isNotEmpty() && at >= 0

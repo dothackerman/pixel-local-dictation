@@ -32,7 +32,7 @@ LIMIT = 64 * 1024 * 1024
 
 
 class Invalid(ValueError):
-    """Fixed diagnostics only: never interpolate private source content."""
+    pass
 
 
 def require(ok, code):
@@ -159,7 +159,6 @@ def duration(events, start, end, optional=False):
 
 
 def fifo(jobs, stop, final, encoder_role):
-    """Replay whole observed FIFO incl. pre-Stop encoder and final callback work."""
     require(jobs, "missing-worker-jobs")
     previous_end = -1
     dispatch_gaps = []
@@ -172,11 +171,6 @@ def fifo(jobs, stop, final, encoder_role):
     service = sum(j["endNs"] - j["startNs"] for j in jobs)
     encoder = sum(j["encoderNs"] for j in jobs)
     require(jobs[-1]["startNs"] <= final <= jobs[-1]["endNs"], "final-outside-finish-worker")
-    # Gaps include OS dispatch and observer/executor work outside worker spans.
-    # Hold each observed gap fixed after its release/prior-job dependency; this
-    # reproduces the observed baseline without assuming scheduling accelerates.
-    # finish's callback is synchronous in MeasurementRun; use its actual offset,
-    # retaining the trailing worker cleanup in service accounting only.
     def replay(a):
         end = jobs[0]["releaseNs"]
         for i, job in enumerate(jobs):
@@ -230,7 +224,6 @@ def case_analysis(events, spans, case, encoder_role, enabled):
     require(jobs and jobs[-1]["kind"] == "finish" and sum(j["kind"] == "finish" for j in jobs) == 1,
             "missing-finish-job")
     require([j["startNs"] for j in jobs] == sorted(j["startNs"] for j in jobs), "fifo-order")
-    # Validate all worker intervals, even controls, before interval attribution.
     fifo(jobs, stop["ns"], final["ns"], encoder_role)
     starts = [j["startNs"] for j in jobs]
     recognition_intervals, lid_intervals = [], []
@@ -280,7 +273,6 @@ def case_analysis(events, spans, case, encoder_role, enabled):
 
 
 def semantic_receipt(events, row, case, config):
-    """Observed sample/routing values only; clock/queue timing is deliberately absent."""
     ready = [e for e in events if e["phase"] == "chunkReady"]
     require(ready and all(integer(e.get("chunkId")) and integer(e.get("samples"))
                          and e["samples"] > 0 for e in ready), "chunk-coverage-missing")
@@ -333,13 +325,11 @@ def semantic_receipt(events, row, case, config):
 
 
 def monotonic_drift(values):
-    """Frozen zero-tolerance rule: nonconstant monotonic thermal sequence."""
     return len(set(values)) > 1 and (all(a <= b for a, b in zip(values, values[1:]))
                                    or all(a >= b for a, b in zip(values, values[1:])))
 
 
 def thermal_signature(boundaries):
-    """Compare required producer states; retain every observed state transition."""
     required = {"before-load", "after-load", "after-warmup", "buffer-loaded",
                 "after-chunk", "buffer-released", "recognizer-released", "profile-flushed"}
     states = [status for i, (_, status) in enumerate(boundaries)
@@ -355,13 +345,6 @@ def config_without_profile(config):
 
 
 def case_event_scopes(events, count, routing):
-    """Associate shared-recognizer LID events only through observed opening work.
-
-    MeasurementRun's recognizer observer is global; TakeTranscriber's observer
-    carries inputIndex. beginTake emits exactly one LID triplet between the
-    opening gate and that chunk's recognitionStart, inside its worker. Preserve
-    explicit scopes and reject any contradictory or ambiguous temporal match.
-    """
     phases = ("lidStart", "lidEnd", "lidDecision")
     scoped = [[e for e in events if e.get("inputIndex") == i] for i in range(count)]
     lid = [e for e in events if e["phase"] in phases]
@@ -419,8 +402,6 @@ def analyze_run(base, spec, cases, encoder_role, required_roles):
     for item, case in zip(inputs, expected):
         require(item["sha256"] == case["inputSha256"], "input-identity-mismatch")
         require(item.get("stop_sample", case["samples"]) == case["samples"], "input-stop-mismatch")
-    # Device-observed receipts, not just the intended manifest inventory. These
-    # maps are keyed by the exact lab-relative paths used by MeasurementRun.
     require(report.get("verifiedArtifacts") == measurement["artifacts"],
             "observed-artifact-mismatch-or-missing")
     expected_inputs = {}
@@ -444,7 +425,6 @@ def analyze_run(base, spec, cases, encoder_role, required_roles):
             and type(timeline.get("droppedEvents")) is int and timeline["droppedEvents"] == 0
             and timeline.get("eventLimit") == 65536 and len(events) <= 65536, "timeline-overflow-invalid")
     require(all(integer(e.get("ns")) and isinstance(e.get("phase"), str) for e in events), "event-invalid")
-    # Recorder calls from different threads can append slightly out of timestamp order.
     events = sorted(events, key=lambda e: e["ns"])
     require(all(e.get("repetition", 0) == 0 and ("inputIndex" not in e or
             integer(e["inputIndex"]) and e["inputIndex"] < len(cases)) for e in events), "event-scope-invalid")
@@ -507,9 +487,6 @@ def analyze_run(base, spec, cases, encoder_role, required_roles):
         "maxThermalStatus": max(m["thermalStatus"] for m in memory),
         "thermalBoundaries": [[m["phase"], m["thermalStatus"]] for m in memory],
         "thermalDrift": monotonic_drift([m["thermalStatus"] for m in memory])}, "valid": True}
-    # The pinned configuration hash and report variant were verified above.
-    # Its profile flag differs by design; compare the remaining config semantics
-    # and retain every other frozen provenance field in the pair identity.
     identity = {"config": config_without_profile(config), "artifacts": artifacts,
                 "provenance": {key: value for key, value in measurement["provenance"].items()
                                if key != "configuration_sha256"}}
@@ -635,7 +612,6 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--stage", choices=("A",), help="Analyze only A; B remains explicit and unexecuted")
     args = parser.parse_args()
-    # Internal deadline complements the operator's required external hard KILL.
     signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(Invalid("analysis-deadline")))
     signal.alarm(55)
     try:
@@ -644,7 +620,6 @@ def main():
         result = analyze(manifest, args.manifest.resolve().parent, args.stage)
         code = 0 if result["valid"] else 1
     except (Invalid, KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
-        # Detailed source exceptions can contain transcripts or private paths.
         result = {"schema": 1, "valid": False, "error": "invalid-or-missing-input; analysis withheld"}
         code = 1
     args.output.parent.mkdir(parents=True, exist_ok=True)

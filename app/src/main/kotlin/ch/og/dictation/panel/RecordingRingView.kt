@@ -15,11 +15,6 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
-/**
- * The ring around the microphone disk (#36 Crate B2). At rest: a hairline in the outline role
- * around a pale field. Recording: red-orange soft ink whose reach, thickness and shape follow the
- * take's measured loudness; with animations off it is a static red-orange ring that only thickens. Colours are theme roles resolved from the panel's themed context.
- */
 class RecordingRingView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private val field = Paint(Paint.ANTI_ALIAS_FLAG)
     private val hairline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -36,7 +31,6 @@ class RecordingRingView @JvmOverloads constructor(context: Context, attrs: Attri
     private var lastFrame = 0L
     private val density get() = resources.displayMetrics.density
 
-    /** The feedback the ring draws now, or null at rest. */
     val following: RecordingFeedback? get() = source
 
     fun follow(feedback: RecordingFeedback?) {
@@ -52,7 +46,6 @@ class RecordingRingView @JvmOverloads constructor(context: Context, attrs: Attri
         hairline.color = MaterialColors.getColor(this, MaterialR.attr.colorOutline)
     }
 
-    /** True when the last frame drew the recording ribbon rather than the resting hairline. */
     var recording = false
         private set
 
@@ -70,16 +63,11 @@ class RecordingRingView @JvmOverloads constructor(context: Context, attrs: Attri
         val cy = height / 2f
         recording = source?.isCapturing == true
         if (!recording && level == 0f) {
-            // At rest: a pale field inside a 1dp hairline.
             canvas.drawCircle(cx, cy, 70 * scale, field)
             hairline.strokeWidth = density
             canvas.drawCircle(cx, cy, 70 * scale, hairline)
             return
         }
-        // Soft ink: loudness pushes the ring outward unevenly and thickens it, and the shape
-        // drifts slowly, so the ring visibly answers the voice (owner: keep this motion).
-        // The motion shrinks to fit a short stage (landscape) so the loudest ring is never
-        // clipped; the resting ring keeps its size. One dp short of the edge for the antialiased rim.
         if (animated && target > 0.01f) motion += dt * (0.5 + target * 2)
         val room = (minOf(width, height) / 2f - density) / scale
         val reach = ((room - REST_OUTER) / MOTION_REACH).coerceIn(0f, 1f)
@@ -99,7 +87,6 @@ class RecordingRingView @JvmOverloads constructor(context: Context, attrs: Attri
         contour(inside, innerX, innerY)
         canvas.drawPath(inside, field)
         ribbon.rewind()
-        // rewind resets the fill rule; keep the centre hollow on every frame.
         ribbon.fillType = Path.FillType.EVEN_ODD
         contour(ribbon, outerX, outerY)
         contour(ribbon, innerX, innerY)
@@ -117,11 +104,8 @@ class RecordingRingView @JvmOverloads constructor(context: Context, attrs: Attri
     }
 
     private companion object {
-        /** Mock units (the 70dp disk is 94): the resting ring's outer edge, plus a hair. */
         const val REST_OUTER = 75f
-        /** Thickness of the quiet recording ring: thick enough to differ from the resting hairline in a still frame. */
         const val REST_WEIGHT = 6.0
-        /** How far beyond the resting ring the loudest ink reaches. */
         const val MOTION_REACH = 69.72f
     }
 

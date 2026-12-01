@@ -12,7 +12,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** Android replay adapter. Editor and keyboard receipts are simulated, never live UI evidence. */
 fun replaySession(
     runtime: DictationRuntime, audio: FloatArray, paced: Boolean,
     timeline: TimelineObserver? = null, preview: (String) -> Unit = {},
@@ -48,7 +47,7 @@ fun replaySession(
         }
         delivery.submit { session.stop() }.get(10, TimeUnit.MINUTES)
         check(finished.await(10, TimeUnit.MINUTES)) { "no final session output" }
-        delivery.submit {}.get(10, TimeUnit.SECONDS) // Include cleanup after the result callback.
+        delivery.submit {}.get(10, TimeUnit.SECONDS)
         return requireNotNull(result)
     } finally {
         try { delivery.submit { session.cancel() }.get(10, TimeUnit.SECONDS) }

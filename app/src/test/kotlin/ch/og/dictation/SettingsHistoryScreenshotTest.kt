@@ -32,15 +32,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Settings and History as gallery images (#79; they were captures of the phone suite of this name):
- * `app/build/panel-gallery/after/screens/<look>/<screen>.png`, in portrait in the one light scheme
- * at font 1× and 2×. Settings with the switch off and on; the History list, its overflow menu, the
- * warning row, the marks sheet (plain and opened at a mark), a detail, one detail per mark, the
- * Clear confirmation, a deleted row with Undo, and the empty state. Synthetic text at fixed times in
- * one zone and language, so the same checkout gives the same bytes; Today and Yesterday headers
- * depend on the day of the run and are not shown. tools/visible_change.py compares the images.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -55,7 +46,6 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         "history-deleted-undo", "history-detail-recording", "history-detail-preparing", "history-detail-cut-short",
         "history-detail-not-inserted", "history-detail-uncertain", "history-empty")
 
-    /** 14 March 2020, 09:26:40 UTC; every year shows, so no image changes with the day of the run. */
     private val day = 1_584_178_000_000L
     private fun id(n: Int) = "00000000-0000-4000-8000-%012d".format(n)
     private val entries = listOf(
@@ -94,12 +84,10 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
             val images = File(folder, look.name).listFiles()!!
             assertEquals(look.name, screens.toSet(), images.map { it.nameWithoutExtension }.toSet())
             assertTrue(images.all { it.length() > 1000 })
-            // Each screen is its own picture.
             assertEquals(look.name, images.size, images.map { it.readBytes().contentHashCode() }.toSet().size)
         }
     }
 
-    /** Walks Settings and History once in the current look and hands each screen to [shot]. */
     private fun capture(shot: (name: String, view: View, underlay: View?) -> Unit) {
         root.deleteRecursively()
         save(*entries.toTypedArray())
@@ -114,7 +102,6 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
                 page.findViewById<View>(R.id.settings_history_count).isShown && page.findViewById<View>(R.id.settings_dictionary_count).isShown
             }
             assertEquals("4 saved", page.findViewById<TextView>(R.id.settings_history_count).text.toString())
-            // Both switch states, drawn without touching the stored benchmark setting.
             val switch = page.findViewById<MaterialSwitch>(R.id.benchmark_switch)
             switch.setOnCheckedChangeListener(null)
             for (on in listOf(false, true)) {
@@ -131,7 +118,6 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         awaitText(page, entries.last().text)
         shot("history-list", page.window.decorView, null)
 
-        // The overflow menu: Marks explained, then Clear History… in the error colour.
         assertTrue(toolbar(page).showOverflowMenu())
         idle()
         val menu = WindowInspector.getGlobalWindowViews().last()
@@ -140,7 +126,6 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         toolbar(page).hideOverflowMenu()
         idle()
 
-        // Warning row on the History page; dismissed through the row's own button.
         historyNotices(app).record(HistoryNotice.SAVE)
         list.recreate()
         page = list.get()
@@ -151,14 +136,12 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         idle()
         assertEquals(View.GONE, page.findViewById<View>(R.id.history_status).visibility)
 
-        // Marks explained, from the overflow menu.
         fun sheet() = WindowInspector.getGlobalWindowViews().last { it.findViewById<View>(R.id.history_marks_rows) != null }
         toolbar(page).menu.performIdentifierAction(R.id.history_marks_item, 0)
         idle()
         shot("history-marks", sheet(), page.window.decorView)
         sheet().findViewById<View>(R.id.history_marks_close).performClick()
         idle()
-        // A detail with a mark: its line opens the sheet at that mark.
         click(awaitRow(page, entries[2].text))
         awaitText(page, app.getString(R.string.history_delete_transcript), exact = true)
         shot("history-detail-marked", page.window.decorView, null)
@@ -183,7 +166,6 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         idle()
         assertEquals(entries.size, root.listFiles().orEmpty().count { it.name.endsWith(".history") })
 
-        // Delete from a row: the row goes, the Snackbar offers Undo; Undo brings it back.
         undoWindow = 60_000
         find(page.window.decorView) {
             it.isShown && it.contentDescription == app.getString(R.string.history_delete_row, HistoryRows.date(entries.first().timestamp),
@@ -196,7 +178,6 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         awaitText(page, entries.first().text)
         list.pause().stop().destroy()
 
-        // One detail per mark: the mark's sentence under the meta line. In-progress marks need a live take.
         root.deleteRecursively()
         save(*marked.values.toTypedArray())
         HistoryProcess.owner.register(marked.getValue(HistoryMarker.RECORDING).id)
@@ -219,7 +200,6 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         blank.pause().stop().destroy()
     }
 
-    /** [view] as PNG; a menu, sheet or dialog is drawn where it sits over [underlay], its page, dimmed as the window asks. */
     private fun png(view: View, underlay: View?): ByteArray {
         check(view.width > 0 && view.height > 0)
         val page = underlay ?: view

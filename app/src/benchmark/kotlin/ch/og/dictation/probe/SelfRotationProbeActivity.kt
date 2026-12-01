@@ -17,14 +17,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/**
- * App-owned editor that rotates itself through its requested orientation; no phone setting
- * changes. This class is recreated on rotation and leaves the keyboard hidden afterwards, as
- * Signal does. [Keep] handles the rotation itself, keeps focus and asks for the keyboard again.
- * The field disables personalized learning, so takes here are never kept in History.
- */
 open class SelfRotationProbeActivity : Activity() {
-    /** Keeps focus across rotation and shows the keyboard again. */
     class Keep : SelfRotationProbeActivity() {
         override fun onConfigurationChanged(newConfig: Configuration) {
             super.onConfigurationChanged(newConfig)
@@ -58,7 +51,6 @@ open class SelfRotationProbeActivity : Activity() {
         if (this is Keep || savedInstanceState == null) editor.requestFocus()
     }
 
-    /** The probe field; becomes [editor]. */
     private fun newEditor(): EditText = EditText(this).apply {
         id = R.id.probe_no_learning
         inputType = InputType.TYPE_CLASS_TEXT
@@ -81,7 +73,6 @@ open class SelfRotationProbeActivity : Activity() {
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
-    /** Is any part of the editor on screen above the keyboard? Geometry only, never text. */
     fun editorVisibleAboveKeyboard(): Boolean {
         val insets = window.decorView.rootWindowInsets ?: return false
         if (!insets.isVisible(WindowInsets.Type.ime())) return false

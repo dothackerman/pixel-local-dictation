@@ -3,7 +3,6 @@ package ch.og.dictation.panel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** What the panel preview shows of the text so far: its end, from a whole word. */
 class PanelPreviewTest {
     @Test fun shortTextIsShownWhole() {
         assertEquals("guten Morgen", PanelPreview.tail("guten Morgen"))

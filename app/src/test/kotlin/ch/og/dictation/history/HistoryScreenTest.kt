@@ -30,7 +30,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 
-/** The History page through its real layouts: list, detail, Undo delete, warning row. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class HistoryScreenTest {
@@ -85,14 +84,12 @@ class HistoryScreenTest {
         val page = open()
         val markers = (0..1).map { rowAt(page, it).findViewById<View>(R.id.history_row_marker).visibility }
         assertEquals("a clean row shows nothing; at most one marker", listOf(View.GONE, View.VISIBLE), markers)
-        // No text chips: the words are the row's spoken description, the same sentence as the detail.
         assertFalse(shown(page, app.getString(R.string.history_delivery_rejected)))
         assertEquals(app.getString(R.string.history_row_description, HistoryRows.time(100), "Second synthetic transcript") + ", " +
             app.getString(R.string.marker_not_inserted_line), rowAt(page, 1).findViewById<View>(R.id.history_row_body).contentDescription.toString())
         assertEquals("a complete, inserted take names no status", app.getString(R.string.history_row_description, HistoryRows.time(200), "First synthetic transcript"),
             rowAt(page, 0).findViewById<View>(R.id.history_row_body).contentDescription.toString())
         assertEquals(HistoryRows.time(200), rowAt(page, 0).findViewById<TextView>(R.id.history_row_time).text.toString())
-        // One day header above both rows.
         val days = texts(page.window.decorView).filter { it.id == R.id.history_day }.map { it.text.toString() }
         assertEquals(listOf(HistoryRows.dayText(200)), days)
         assertEquals(View.VISIBLE, page.findViewById<View>(R.id.history_explanation).visibility)
@@ -108,9 +105,7 @@ class HistoryScreenTest {
         assertTrue(shown(page, "Second synthetic transcript"))
         assertNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
         assertTrue("transcript stays stored while Undo is open", File(root, "$a.history").exists())
-        // Nothing is written inside the window: after a process death a fresh page lists the row again.
         assertFalse(File(root, "$a.deleted").exists())
-        // Holding the remaining row at its time also copies, without taking Undo away.
         longPress(page, firstRow(page).findViewById(R.id.history_row_time))
         settle { clipText() == "Second synthetic transcript" }
         assertEquals("Copied to the lab clipboard", ShadowToast.getTextOfLatestToast())
@@ -119,7 +114,6 @@ class HistoryScreenTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(shown(page, "First synthetic transcript"))
         assertTrue(File(root, "$a.history").exists())
-        // Undone is never deleted, also once the window would have ended.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(120))
         HistoryIo.executor.submit {}.get()
         shadowOf(Looper.getMainLooper()).idle()
@@ -139,13 +133,11 @@ class HistoryScreenTest {
         assertTrue(File(root, "$b.history").exists())
     }
 
-    /** Item 0 of the list is the explanation header; rows follow under their day headers. */
     private fun rowAt(page: Page, n: Int): View {
         val list = page.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.history_list)
         return (0 until list.childCount).map(list::getChildAt).filter { it.findViewById<View>(R.id.history_row_body) != null }[n]
     }
     private fun firstRow(page: Page) = rowAt(page, 0)
-    /** The build's clipboard (in the lab build the in-app one; plain text on the system clipboard: ReleaseStorageTest). */
     private fun clipText() = lastCopy(app)
     private fun toolbar(page: Page) = page.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.history_toolbar)
 
@@ -194,7 +186,6 @@ class HistoryScreenTest {
         android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888).also { view.draw(android.graphics.Canvas(it)) }
     private fun role(view: View, attr: Int) = Integer.toHexString(com.google.android.material.color.MaterialColors.getColor(view, attr))
 
-    /** #36 critique: sheets sit on the kraft surface (no elevation tint); the named mark carries an ink start bar. */
     @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun marksSheetIsOnTheSurfaceAndTheNamedMarkHasAStartBar() {
         val page = open()
@@ -213,7 +204,6 @@ class HistoryScreenTest {
         assertEquals("start bar", role(body, com.google.android.material.R.attr.colorOnSurface), Integer.toHexString(drawn.getPixel((2 * dp).toInt(), body.height / 2)))
     }
 
-    /** The overflow menu draws on the kraft surface, not Material's baseline (device capture, #36). */
     @Test fun overflowMenuUsesTheAppSurface() {
         val page = open()
         val toolbar = toolbar(page)
@@ -224,7 +214,6 @@ class HistoryScreenTest {
             Integer.toHexString(com.google.android.material.color.MaterialColors.getColor(popup, com.google.android.material.R.attr.colorOnSurface, 0)))
     }
 
-    /** #36 critique: the Clear confirmation is on the surface; Clear is error-coloured, Cancel stays neutral. */
     @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun clearDialogMarksOnlyTheDestructiveButton() {
         val page = open()
@@ -243,9 +232,8 @@ class HistoryScreenTest {
             Integer.toHexString(pixels(decor).getPixel(at[0] + content.width / 2, at[1] + 4)))
     }
 
-    /** #36 critique round 3: the confirmation is one plain sentence, not a ledger of counts. */
     @Test fun clearDialogSaysWhatItDeletesInOnePlainSentence() {
-        HistoryProcess.owner.activeIds().forEach(HistoryProcess.owner::remove) // takes left by other cases in this process
+        HistoryProcess.owner.activeIds().forEach(HistoryProcess.owner::remove)
         val page = open()
         toolbar(page).menu.performIdentifierAction(R.id.history_clear_item, 0)
         shadowOf(Looper.getMainLooper()).idle()
@@ -272,7 +260,6 @@ class HistoryScreenTest {
         assertFalse(shown(page, "First synthetic transcript"))
         assertTrue(shown(page, app.getString(R.string.dictionary_undo)))
         assertTrue(File(root, "$a.history").exists())
-        // The window ends: the transcript is removed, the other one stays.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(60))
         settle { !File(root, "$a.history").exists() }
         assertTrue(File(root, "$b.history").exists())
@@ -342,9 +329,7 @@ class HistoryScreenTest {
         val trash = firstRow(page).findViewById<View>(R.id.history_row_delete)
         val density = app.resources.displayMetrics.density
         assertTrue(trash.layoutParams.width >= (48 * density).toInt() && trash.layoutParams.height >= (48 * density).toInt())
-        // Date plus the first words, so two takes in one minute are told apart.
         assertEquals(app.getString(R.string.history_delete_row, HistoryRows.date(200), "First synthetic transcript"), trash.contentDescription.toString())
-        // One node per row: the body carries tap and long-press, the trash is the only other focus.
         val body = firstRow(page).findViewById<View>(R.id.history_row_body)
         assertTrue(body.isClickable && body.isLongClickable && trash.isClickable)
     }
@@ -369,7 +354,6 @@ class HistoryScreenTest {
         assertEquals(app.getString(R.string.marker_not_inserted_line), sentence)
         assertTrue("row and detail share one sentence", spoken.endsWith(sentence))
         assertTrue(page.findViewById<TextView>(R.id.history_detail_text).isTextSelectable)
-        // A clean take has no exception line.
         page.onBackPressedDispatcher.onBackPressed()
         shadowOf(Looper.getMainLooper()).idle()
         firstRow(page).findViewById<View>(R.id.history_row_body).performClick()
@@ -389,7 +373,6 @@ class HistoryScreenTest {
         historyNotices(app).record(HistoryNotice.DELETE)
         val page = open()
         assertEquals(View.VISIBLE, slot(page).visibility)
-        // Plain words: what happened, then what may be missing (#36 critique).
         assertEquals("Couldn’t save the last change to History. Some text may be missing.", slotText(page))
         val dismiss = slotAction(page)
         assertEquals(app.getString(R.string.history_notice_dismiss), dismiss.text.toString())
@@ -402,7 +385,6 @@ class HistoryScreenTest {
         assertTrue(historyNotices(app).pending().isEmpty())
     }
 
-    /** The page's own state comes first; a pending warning waits for the same slot, never a second row. */
     @Test fun pageStateAndPendingWarningShareOneStatusSlot() {
         historyNotices(app).record(HistoryNotice.SAVE)
         root.deleteRecursively()

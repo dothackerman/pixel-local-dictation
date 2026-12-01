@@ -1,4 +1,3 @@
-"""Kotlin and Java source without comments, as the host checks read it."""
 import unittest
 
 import kotlin_source

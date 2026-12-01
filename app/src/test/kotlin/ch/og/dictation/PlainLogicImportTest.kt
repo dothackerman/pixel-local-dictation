@@ -5,11 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Plain logic stays testable on the host: these modules use nothing from Android (`android.`,
- * `androidx.`, `com.google.android.`) except the app's resource ids (`ch.og.dictation.R`). The list
- * only grows (#65); the take package is guarded as a whole, new files included (#84).
- */
 class PlainLogicImportTest {
     private val root = File("src/main/kotlin/ch/og/dictation")
 
@@ -26,7 +21,6 @@ class PlainLogicImportTest {
         "panel/PanelFrame.kt",
     )
 
-    /** An Android package reference outside comments: imports and fully qualified uses alike. */
     private val androidUse = Regex("""(?<![\w.])(?:android|androidx|com\.google\.android)\.[a-z]""")
 
     private fun offenders(name: String, source: String): List<String> =
@@ -43,18 +37,12 @@ class PlainLogicImportTest {
         assertEquals(emptyList<String>(), offenders)
     }
 
-    /** Every file of the take package, so the take controller and its ports cannot let Android in. */
     @Test fun takePackageUsesNothingFromAndroid() {
         val files = File(root, "take").walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path }.toList()
         assertTrue("take package not found", files.any { it.name == "TakeSession.kt" })
         assertEquals(emptyList<String>(), files.flatMap { offenders(it.relativeTo(root).path, it.readText()) })
     }
 
-    /**
-     * Nor through what it uses: no main file it imports, or that one uses in turn (its imports and its own
-     * package's declarations), uses Android; resource ids are allowed. Take code itself names no org.json type
-     * (Android's, on the phone); the recognizer's own files may read JSON.
-     */
     @Test fun takePackageReachesNoAndroidThroughWhatItUses() {
         val sources = root.walkTopDown().filter { it.isFile && it.extension == "kt" }
             .associate { it.relativeTo(root).path to it.readText() }
@@ -78,10 +66,6 @@ class PlainLogicImportTest {
         assertEquals(null, graph.leak("take/Clean.kt"))
     }
 
-    /**
-     * Main sources as a graph: a file uses the files declaring what it imports from the app, and the files of its own
-     * package declaring a name it mentions. [leak] is a path to a file that uses Android directly, or org.json in [leak]'s own file.
-     */
     private inner class SourceGraph(sources: Map<String, String>) {
         private val stripped = sources.mapValues { (_, source) -> code(source).replace(Regex(""""(?:\\.|[^"\\\n])*""""), "\"\"") }
         private val packageOf = stripped.mapValues { (_, c) -> Regex("""^package ([\w.]+)""", RegexOption.MULTILINE).find(c)?.groupValues?.get(1) ?: "" }
@@ -128,11 +112,9 @@ class PlainLogicImportTest {
             offenders("take/Planted.kt", "import com.google.android.material.button.MaterialButton\n"))
         assertEquals(listOf("take/Planted.kt:1: val l: androidx.lifecycle.Lifecycle? = null"),
             offenders("take/Planted.kt", "val l: androidx.lifecycle.Lifecycle? = null"))
-        // Other packages that merely end in these names are not Android.
         assertEquals(emptyList<String>(), offenders("take/Planted.kt", "import org.example.android.Thing\nimport org.androidx.Thing\n"))
     }
 
-    /** The editor port is the only main code that writes to or reads from an editor connection (#84). */
     @Test fun onlyTheEditorPortAdapterTalksToTheEditor() {
         val editorCall = Regex("""\.(commitText|getTextBeforeCursor|getTextAfterCursor|getExtractedText|setComposingText|deleteSurroundingText)\(""")
         val users = root.walkTopDown().filter { it.isFile && it.extension == "kt" && editorCall.containsMatchIn(code(it.readText())) }
@@ -140,7 +122,6 @@ class PlainLogicImportTest {
         assertEquals(listOf("ime/InputConnectionEditor.kt"), users)
     }
 
-    /** Source with comments blanked (line structure kept); string contents stay, they are rare here. */
     private fun code(source: String): String =
         source.replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)) { m -> m.value.replace(Regex("[^\n]"), " ") }
             .replace(Regex("""//[^\n]*"""), "")

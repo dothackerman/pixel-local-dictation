@@ -12,11 +12,6 @@ import ch.og.dictation.take.TakeStart
 import ch.og.dictation.take.attachHistory
 import java.util.concurrent.Executor
 
-/**
- * Opens one take ([ch.og.dictation.take.TakeOpener]): its microphone capture on [recorder], traced,
- * and its session from [engine] with History in [store] (its I/O on [io]) attached before the session
- * starts. The service's opener and the take controller's tests share it.
- */
 fun openTake(start: TakeStart, recorder: Recorder, engine: Engine, store: () -> HistoryStore, io: Executor): OpenedTake {
     val microphone = MicrophoneCapture(onStarted = start.onStarted, feedback = start.feedback,
         onInterrupted = start.onInterrupted, recorder = recorder)

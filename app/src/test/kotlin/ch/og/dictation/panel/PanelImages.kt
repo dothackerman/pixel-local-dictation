@@ -11,11 +11,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import org.robolectric.RuntimeEnvironment
 
-/**
- * Panel frames as images on the laptop (#77): each frame on a fresh panel, through [renderPanel],
- * in every [Look]. Needs Robolectric's native graphics. The same frame gives the same bytes on
- * every run: a recording ring draws its first frame at a fixed loudness.
- */
 object PanelImages {
     class Look(val name: String, val qualifiers: String, val widthDp: Int, val fontScale: Float = 1f)
 
@@ -24,12 +19,10 @@ object PanelImages {
         Look("$name-dark", "$size-night-xxhdpi", widthDp),
         Look("$name-font2", "$size-notnight-xxhdpi", widthDp, fontScale = 2f))
 
-    /** Portrait, narrow landscape (under 600dp) and the phone's landscape; light, dark and font 2×. */
     val LOOKS = looks("portrait", "w411dp-h891dp-port", 411) +
         looks("narrow-landscape", "w540dp-h360dp-land", 540) +
         looks("wide-landscape", "w960dp-h440dp-land", 960)
 
-    /** The gallery: `after/` is what this checkout renders, `before/` what a ticket stored at its start (tools/visible_change.py). */
     val GALLERY = File("build/panel-gallery")
 
     fun png(frame: PanelFrame, look: Look): ByteArray {
@@ -37,7 +30,6 @@ object PanelImages {
         RuntimeEnvironment.setFontScale(look.fontScale)
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Dictation)
         val panel = LayoutInflater.from(context).inflate(R.layout.ime, null)
-        // Mid-loudness speech, so a recording frame shows the ribbon as it looks while talking.
         val feedback = if (frame.ringLive) RecordingFeedback().apply { start(); accept(FloatArray(256) { 0.05f }) } else null
         val observer = onPanelFrame
         onPanelFrame = null
@@ -52,7 +44,6 @@ object PanelImages {
         } finally { image.recycle() }
     }
 
-    /** Writes [frames] under [folder] as `<look>/<name>.png`, replacing what was there. */
     fun write(folder: File, frames: List<Pair<String, PanelFrame>>) {
         folder.deleteRecursively()
         for (look in LOOKS) {

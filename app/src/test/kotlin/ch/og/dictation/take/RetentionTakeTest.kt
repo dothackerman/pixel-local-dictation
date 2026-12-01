@@ -51,7 +51,6 @@ class RetentionTakeTest {
                 val eligible = retentionOf(original).eligible
                 val take = runtime.open(capture, output, direct, retentionEligible = eligible)
                 take.start()
-                // A newly focused editor must not change the already opened take.
                 assertEquals(!eligible, retentionOf(if (eligible) null else editor(text)).eligible)
                 capture.feed(floatArrayOf(0.25f))
                 take.stop()

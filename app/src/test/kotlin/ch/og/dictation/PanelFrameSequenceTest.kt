@@ -11,10 +11,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-/**
- * Golden panel-frame sequences (#73, #77): each scripted take scenario runs through the real
- * service and must show exactly the frames of its golden file, in order.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)

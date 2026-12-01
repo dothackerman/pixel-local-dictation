@@ -4,7 +4,6 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 
-/** Byte/path primitives only. Selection and acceptance policies remain with their callers. */
 class ArtifactFiles(root: File) {
     private val root = root.canonicalFile
 
@@ -22,8 +21,6 @@ class ArtifactFiles(root: File) {
             while (true) { val n = it.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
             digest.digest().joinToString("") { b -> "%02x".format(b) }
         }
-        // Frozen Python json.dumps defaults: ASCII escapes, unescaped slash, sorted keys.
-        // org.json.quote is platform-dependent (Android escapes every slash).
         private fun quote(value: String) = buildString {
             append('"')
             for (c in value) when (c) {

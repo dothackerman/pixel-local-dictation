@@ -3,7 +3,6 @@ package ch.og.dictation.probe
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Owner's answer per expected outcome. Anything not answered stays "not observed". */
 enum class Answer(val code: Char, val word: String, val label: String) {
     PASSED('P', "passed", "Passed"), FAILED('F', "failed", "Failed"), NOT_OBSERVED('N', "not observed", "Not observed");
     companion object { fun of(code: Char) = entries.firstOrNull { it.code == code } ?: NOT_OBSERVED }
@@ -11,12 +10,10 @@ enum class Answer(val code: Char, val word: String, val label: String) {
 
 enum class Outcome { DONE, SKIPPED, RETRY, END, INTERRUPTED }
 
-/** What a step screen offers besides text: a way into the real Settings, or a private-field editor. */
 enum class Aid { NONE, SETTINGS, NO_LEARNING_FIELD, PASSWORD_FIELD }
 
 data class Expectation(val id: String, val text: String)
 
-/** One screen of the owner visit. [traceCase] names the sanitized rotation trace for the step, if any. */
 data class VisitStep(
     val id: String, val title: String, val where: String, val doItems: List<String>, val expect: List<String>,
     val traceCase: String? = null, val traceMinutes: Int = 6, val aid: Aid = Aid.NONE,
@@ -26,7 +23,6 @@ data class VisitStep(
 }
 
 data class StepResult(val outcome: Outcome, val answers: List<Answer> = emptyList()) {
-    /** Stored in [RotationProbeActivity.result]: "done:PFN" (one letter per expectation) or the bare outcome. */
     fun encode(): String = if (outcome == Outcome.DONE) "done:" + answers.joinToString("") { it.code.toString() } else outcome.name.lowercase()
 
     companion object {
@@ -39,7 +35,6 @@ data class StepResult(val outcome: Outcome, val answers: List<Answer> = emptyLis
     }
 }
 
-/** Which step is next: Retry repeats, Skip and Done advance, End and a missing answer stop the visit. */
 class GuidedVisitProgress(private val steps: List<VisitStep>, start: Int) {
     var index = start
         private set
@@ -65,15 +60,8 @@ object GuidedVisit {
     private const val BACK_DURING_STOP_WAIT = "While the panel says Preparing text…, tap its back arrow."
     private const val HISTORY_COPY_CONFIRMATION = "Long-pressing the History row shows \"Copied to the lab clipboard\"."
     private const val FIELD = "appears in the message field, not duplicated."
-    /** Every Signal take starts with its step, so History (B9) can be checked take by take. */
     private fun say(step: String, rest: String = "then one sentence") = "Say \"step $step\", $rest."
 
-    /**
-     * #61 re-visit changes: A4 is system Back (it opens the choice; a real hide has no separate
-     * control in Signal: the navigation bar's keyboard-down chevron sends the same Back), C12b
-     * (password field) is gone because FUTO shows no microphone key there; the password path is
-     * covered by host tests and the automated privacy probe.
-     */
     val script = listOf(
         VisitStep("A1", "Ordinary Stop", SIGNAL,
             listOf("Tap the message field in the Signal draft.", MIC, say("A1"), "Tap Stop."),
@@ -153,10 +141,6 @@ object GuidedVisit {
 
     fun step(id: String): VisitStep = requireNotNull(availableSteps.firstOrNull { it.id == id }) { "unknown step $id" }
 
-    /**
-     * [steps] selects comma-separated ids in script order. [extended] selects the historical
-     * script. [start] resumes at a known step; without a selector, the run shows only S1.
-     */
     fun select(steps: String?, start: String?, extended: Boolean): List<VisitStep> {
         val chosen = steps?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
         chosen?.forEach { step(it) }

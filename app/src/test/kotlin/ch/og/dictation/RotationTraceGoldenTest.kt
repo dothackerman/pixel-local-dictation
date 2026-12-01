@@ -18,11 +18,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-/**
- * Golden rotation traces (#73, #84): each scripted rotation scenario runs through the real service
- * with the rotation probe on and must write exactly the rows of its golden file, in order. Recorded
- * before the take controller work, so every slice proves the trace unchanged.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -32,7 +27,6 @@ class RotationTraceGoldenTest {
     private val lines = mutableListOf<String>()
     private var read = 0
     private lateinit var bench: TakeBench
-    /** The trace writer is shared: flushing any trace waits for every row submitted so far. */
     private lateinit var flusher: RotationTrace
 
     @After fun tearDown() {
@@ -56,7 +50,6 @@ class RotationTraceGoldenTest {
         GoldenTrace.check(name, lines)
     }
 
-    /** One step of the script and the rows the service wrote during it. */
     private fun traced(name: String, action: () -> Unit) {
         lines += "> $name"
         action()
@@ -67,7 +60,6 @@ class RotationTraceGoldenTest {
 
     private fun TakeBench.trace(name: String, action: TakeBench.() -> Unit) = traced(name) { step(name, action) }
 
-    /** The microphone's release is reported off the main thread; the step ends once the main thread has it. */
     private fun TakeBench.released() = trace("microphone released") {
         releaseMicrophone()
         await { rows().any { it.getString("event") == RotationEvent.CAPTURE_STOPPED.name } }

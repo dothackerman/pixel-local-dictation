@@ -38,23 +38,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 
-/**
- * One scripted take through the real service on the host (#77): audio, the recognizer and the
- * editor are substituted, everything between is the app's. Each step is written to [lines] as
- * `> step`, followed by every frame a panel showed during it, so a script's lines are its
- * panel-frame sequence. Decoding, the microphone's release and the main thread run only when a
- * step runs them, so the sequence is the same on every run.
- */
 class TakeBench(
-    /** What the recognizer writes for a chunk of these samples. */
     recognize: (FloatArray) -> String = { if (it[0] > 0.4f) "second words" else "first words" },
-    /** Each take records from the next microphone handed to [plug]; none left, the recorder cannot be made. Else all take [microphone]. */
     perTakeMicrophones: Boolean = false,
 ) : AutoCloseable {
-    /** One editor field; [accepts] is what its write answers, [shows] whether the written text can be read back. */
     inner class Field(service: DictationImeService) : BaseInputConnection(View(service), false) {
         private val content = StringBuilder()
-        /** Every text written to it. */
         val inserted = mutableListOf<String>()
         override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
             commits++
@@ -69,36 +58,25 @@ class TakeBench(
 
     val app: android.app.Application = RuntimeEnvironment.getApplication()
     private val owner = FreeMicrophoneOwner().also { it.before() }
-    /** Decoding runs only when the bench or the test drains it. */
     val decode = ManualExecutor()
-    /** Chunks the segmenter was handed, and its flushes. */
     val accepted = AtomicInteger()
     val flushes = AtomicInteger()
-    /** The microphone every take records from, unless each has its own; its release waits for [releaseMicrophone]. */
     val microphone = FakeMicrophone(releaseGate = CountDownLatch(1))
     private val plugged = LinkedBlockingQueue<FakeMicrophone>()
     private val microphones = ConcurrentLinkedQueue(listOf(microphone))
     val runtime: DictationRuntime
-    /** This bench's Wiring: an engine around [runtime] and the fake recorder; restored by [close]. */
     val wiring: WiringOverride
-    /** The build's History folder when the bench was made. */
     val historyRoot: File
     private val services = mutableListOf<ServiceController<DictationImeService>>()
-    /** The field each service started on. */
     val firstField = mutableMapOf<DictationImeService, Field>()
-    /** Writes that reached any field. */
     var commits = 0
         private set
     private var closed = false
     private var fed = 0
 
-    /** What the editor's write answers. */
     var accepts = true
-    /** The written text shows in the field; false: the editor answers the write and shows nothing (yet). */
     var shows = true
-    /** Steps and the frames each one showed. */
     val lines = mutableListOf<String>()
-    /** The panel shown now. */
     lateinit var panel: View
         private set
     private val service get() = services.last().get()
@@ -114,46 +92,37 @@ class TakeBench(
         onPanelFrame = { frame, fresh -> lines += FrameText.line(frame, fresh, app.resources) }
     }
 
-    /** The next takes record from [inputs], one each, in order. */
     fun plug(vararg inputs: FakeMicrophone) { inputs.forEach { plugged.add(it); microphones.add(it) } }
 
-    /** History's rows now, in the folder the build's History had when the bench was made. */
     fun historyRows(): List<HistoryEntry> = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(historyRoot).list() }.get(2, TimeUnit.SECONDS)
 
-    /** What History was handed so far is done, and the main thread saw its acknowledgements. */
     fun settleHistory() {
         pump()
         HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
         pump()
     }
 
-    /** Puts [text] on the build's clipboard, as an earlier Copy did. */
     fun copy(text: String) = app.wiring.storage.clipboard.copy(text)
 
-    /** What the build's clipboard holds: the service's Copy goes through Storage (ADR-029). */
     fun copied(): String? = lastCopy(app)
 
-    /** Runs [action] as the named step. */
     fun step(name: String, action: TakeBench.() -> Unit) {
         lines += "> $name"
         action()
         pump()
-        // What History acknowledged during the step belongs to it.
         HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
         pump()
     }
 
     fun editor(privateField: Boolean = false, pkg: String? = null) = EditorInfo().apply {
         packageName = pkg
-        initialSelStart = 0; initialSelEnd = 0 // A real editor reports its selection; the default is -1.
+        initialSelStart = 0; initialSelEnd = 0
         inputType = InputType.TYPE_CLASS_TEXT or
             if (privateField) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_NORMAL
     }
 
-    /** FUTO's microphone key: our service starts on [info] and shows its panel. */
     fun open(info: EditorInfo = editor()) { panel = service(info, warmUp = true).second }
 
-    /** A new service starts on [info] and shows its panel; [warmUp] runs the decoding queued so far. */
     fun service(info: EditorInfo = editor(), warmUp: Boolean = accepted.get() == 0): Pair<DictationImeService, View> {
         val created = Robolectric.buildService(DictationImeService::class.java).create()
         services.add(created)
@@ -171,14 +140,12 @@ class TakeBench(
         return service to view
     }
 
-    /** Android destroys [service]. */
     fun destroy(service: DictationImeService) {
         val controller = services.single { it.get() === service }
         services.remove(controller)
         controller.destroy()
     }
 
-    /** One chunk of speech reaches the recognizer and its text the panel. [second]: other words. */
     fun speak(second: Boolean = false) {
         val before = decode.submitted.get()
         fed++
@@ -188,7 +155,6 @@ class TakeBench(
         pump()
     }
 
-    /** One frame of [sample] reaches [input]; returns once the segmenter has had [count] chunks in all and decoding was handed one. */
     fun feed(input: FakeMicrophone, sample: Short, count: Int) {
         val before = decode.submitted.get()
         input.feed(sample)
@@ -199,14 +165,12 @@ class TakeBench(
 
     fun systemBack() { service.onKeyDown(KeyEvent.KEYCODE_BACK, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)); pump() }
 
-    /** The microphone's release, which waits for this step, completes. */
     fun releaseMicrophone() {
         microphone.releaseGate!!.countDown()
         microphone.awaitReleaseCallbacks()
         pump()
     }
 
-    /** The recognizer finishes and History acknowledges, until nothing is left to do. */
     fun finish() {
         repeat(3) {
             decode.drain()
@@ -220,20 +184,15 @@ class TakeBench(
 
     fun advance(ms: Long) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)) }
 
-    /** The display turns and Android recreates our panel inside the configuration change. */
     fun turn(rotation: Int) { panel = turn(service, rotation) }
 
-    /** The display turns and [service]'s own configuration follows (Android's order); returns its recreated panel. */
     fun turn(service: DictationImeService, rotation: Int): View {
         val display = app.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
         shadowOf(display).setRotation(rotation)
         return configure(service, if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) "+land" else "+port")
     }
 
-    /** Changes [service]'s own configuration the way Android does when the method handles it; returns its recreated panel. */
     fun configure(service: DictationImeService, qualifiers: String): View {
-        // Robolectric does not load the android.view.im meta-data, so hand the framework's own
-        // configuration tracker what Android reads from method.xml (InputMethodInfo.getConfigChanges).
         val tracker = android.inputmethodservice.InputMethodService::class.java.getDeclaredField("mConfigTracker")
             .apply { isAccessible = true }.get(service)
         tracker.javaClass.getMethod("setHandledConfigChanges", Int::class.java).invoke(tracker, declaredConfigChanges())
@@ -243,14 +202,12 @@ class TakeBench(
         return service.window.findViewById(R.id.panel)
     }
 
-    /** The configuration changes method.xml declares the method handles itself. */
     fun declaredConfigChanges(): Int {
         val parser = app.resources.getXml(R.xml.method)
         while (parser.next() != org.xmlpull.v1.XmlPullParser.START_TAG || parser.name != "input-method") Unit
         return parser.getAttributeIntValue("http://schemas.android.com/apk/res/android", "configChanges", 0)
     }
 
-    /** Pixel order (#56 trace): inside the turn Android restarts input on the kept editor and shows the recreated panel. */
     fun rotate(rotation: Int, info: EditorInfo = editor()) {
         turn(rotation)
         service.onStartInput(info, true)
@@ -260,7 +217,6 @@ class TakeBench(
         panel = service.window.findViewById(R.id.panel)
     }
 
-    /** The display turns, the editor restarts input and hides our panel; the panel does not come back. */
     fun rotateAndLoseThePanel(rotation: Int, info: EditorInfo = editor()) {
         turn(rotation)
         service.onStartInput(info, true)
@@ -268,7 +224,6 @@ class TakeBench(
         pump()
     }
 
-    /** The user taps another field: its input starts and our panel is shown on it. */
     fun leaveTheField(info: EditorInfo = editor()) {
         service.onFinishInputView(false)
         service.onCreateInputMethodInterface().startInput(Field(service), info)
@@ -292,13 +247,11 @@ class TakeBench(
 
     fun pump() { shadowOf(Looper.getMainLooper()).idle() }
 
-    /** Waits until [condition] holds, running the main thread meanwhile, and runs it once more. */
     fun await(condition: () -> Boolean) {
         if (!condition()) awaitTake(seconds = 3, step = ::pump, condition = condition)
         pump()
     }
 
-    /** Ends the take and puts the process back as it was; the recorded [lines] stay. */
     override fun close() {
         if (closed) return
         closed = true
@@ -308,7 +261,7 @@ class TakeBench(
             services.asReversed().forEach { runCatching { it.destroy() } }
             owner.free(microphones, ::await)
             decode.drain()
-            settleHistory() // The take ends when the capture's callback runs.
+            settleHistory()
             runtime.close()
             decode.drain()
         } finally {

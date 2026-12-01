@@ -21,13 +21,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * The add sheet above the real keyboard. App-owned views only; the synthetic preview state is never saved.
- * The portrait cases (default look; light theme at large text) run on the laptop: host DictionarySettingsTest.
- */
 @RunWith(AndroidJUnit4::class)
 class DictionarySettingsTest {
-    /** #36 critique: the add sheet held sideways at font 2×, its commit above the keyboard. */
     @Test fun addSheetKeepsItsCommitAboveTheKeyboardInLandscapeAtLargeText() =
         preview(DictionaryLargeTextPreviewActivity.Landscape::class.java, "phone-land-font2")
 
@@ -64,7 +59,6 @@ class DictionarySettingsTest {
                 activity.findViewById<TextInputEditText>(R.id.dictionary_search).setText("Zür")
                 assertEquals(1, list.adapter!!.itemCount)
                 activity.findViewById<TextInputEditText>(R.id.dictionary_search).setText("")
-                // Landscape: Add term is in the top bar and nothing floats over the rows (#36 critique round 3).
                 val toolbar = activity.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.dictionary_toolbar)
                 assertFalse(activity.findViewById<View>(R.id.dictionary_add).isShown)
                 assertTrue(toolbar.menu.findItem(R.id.dictionary_add_item).isVisible)
@@ -82,7 +76,6 @@ class DictionarySettingsTest {
             settle()
             instrumentation.runOnMainSync {
                 assertNotNull(dialogRoot.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.dictionary_entry_layout).error)
-                // The error itself shows above the keyboard, not only the red mark (#36 critique round 3).
                 val keyboard = dialogRoot.rootWindowInsets.getInsets(android.view.WindowInsets.Type.ime()).bottom
                 val error = dialogRoot.findViewById<View>(com.google.android.material.R.id.textinput_error)
                 val at = IntArray(2).also { error.getLocationInWindow(it) }
@@ -120,7 +113,6 @@ class DictionarySettingsTest {
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
 
-    /** Draw only this app's own windows. The keyboard and other apps are never captured. */
     private fun capture(view: View, file: File, underlay: View? = null, keyboard: Int = 0) {
         check(view.width > 0 && view.height > 0)
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -132,8 +124,6 @@ class DictionarySettingsTest {
                 canvas.drawColor(Color.argb((255 * amount).toInt(), 0, 0, 0))
             }
             view.draw(canvas)
-            // The keyboard is another app's window and is never drawn; a labelled block stands
-            // where it sits, so the capture shows what stays above it.
             if (keyboard > 0) {
                 val top = (view.height - keyboard).toFloat()
                 canvas.drawRect(0f, top, view.width.toFloat(), view.height.toFloat(), android.graphics.Paint().apply { color = Color.rgb(0x5A, 0x55, 0x48) })

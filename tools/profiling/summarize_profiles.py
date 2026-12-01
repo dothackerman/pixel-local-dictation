@@ -12,7 +12,6 @@ from pathlib import Path
 
 
 def interval_union(intervals):
-    """Length of a half-open interval union, in the caller's units."""
     total = 0
     end = None
     for start, stop in sorted(intervals):
@@ -22,7 +21,6 @@ def interval_union(intervals):
 
 
 def valid_interval(start, duration):
-    """ORT complete events need finite, nonnegative timestamps and durations."""
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (start, duration)):
         return False
     try:

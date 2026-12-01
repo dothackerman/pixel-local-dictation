@@ -1,7 +1,3 @@
-"""Exercise the shared PreToolUse guard without executing any phone command.
-
-Imports the live hook copy when applied, else the staged copy in tools/gate.
-"""
 import contextlib
 import importlib.machinery
 import importlib.util

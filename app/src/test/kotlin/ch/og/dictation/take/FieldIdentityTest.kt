@@ -4,7 +4,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The same-field rule (ADR-010): after a rotation hold only the take's own field regains insert authority. */
 class FieldIdentityTest {
     private val text = 0x00000001
     private val uri = 0x00000011

@@ -9,7 +9,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
-/** Golden files hold frames as text (#77): a line names everything the frame holds and reads back as the same frame. */
 @RunWith(RobolectricTestRunner::class)
 class FrameTextTest {
     private val resources = RuntimeEnvironment.getApplication().resources

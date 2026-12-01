@@ -9,22 +9,13 @@ import ch.og.dictation.take.TakeTraceFacts
 import ch.og.dictation.take.TimelineObserver
 import org.json.JSONObject
 
-/** A take's live receipt as the Engine pinned it when the take opened. */
 class LiveReceipt(val read: () -> JSONObject?) : TakeReceipt
 
-/**
- * Take diagnostics on the rotation trace (attached by the service while a probe runs) and the lab
- * build's [Lab] side. A benchmark recording is saved only for a take that decided so at its start,
- * with no probe active then or at its end, and only when it was not interrupted.
- */
 class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
-    /** The lab build's side of a take; release has no startup trace and never saves a recording. */
     interface Lab {
         val startup: StartupTrace?
-        /** Begins a take in the startup trace and returns its id; null without one. */
         fun beginStartupTake(): String?
         fun observeGeometry(take: String?)
-        /** Recordings are saved: the build saves them, the owner's switch is on and no live receipt is collected. */
         fun recordingEnabled(): Boolean
         fun saveRecording(pcm: ByteArray, result: TakeResult)
     }
@@ -33,7 +24,6 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
 
     override val tracing: Boolean get() = rotation != null
 
-    /** No trace is attached, or the attached one was closed: a new probe's trace may replace it. */
     val attachable: Boolean get() = rotation?.closed != false
 
     fun attach(trace: RotationTrace) { rotation = trace }
@@ -59,7 +49,6 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
 
     override fun startFailed(startupTake: String?) { lab.startup?.event("recordingFailed", startupTake) }
 
-    /** One take's capture and timeline events: it keeps the rotation trace attached at its start and the startup trace. */
     private class Trace(
         private val rotation: RotationTrace?, private val lab: Lab,
         private val take: Long, private val startupTake: String?, override val savesRecording: Boolean,

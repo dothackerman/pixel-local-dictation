@@ -1,4 +1,3 @@
-"""Build marker: layout, commit and a hash over the build's inputs (ADR-029)."""
 import os
 import shutil
 import subprocess
@@ -16,7 +15,6 @@ ANDROID = 'xmlns:android="http://schemas.android.com/apk/res/android"'
 
 class IdentityTests(unittest.TestCase):
     def setUp(self):
-        # Commit hooks export repository variables; Git here must see only the temporary repository.
         environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
         isolation = patch.dict(os.environ, environment, clear=True)

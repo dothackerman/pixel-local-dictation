@@ -9,14 +9,8 @@ import com.k2fsa.sherpa.onnx.SpokenLanguageIdentificationConfig
 
 private const val TAG = "Recognizer"
 
-/**
- * Canary and Cohere need the language as input: a Whisper-based spoken-language identifier looks at
- * the first chunk of each take (or its first probe seconds) and picks one of two recognizers.
- * Twin of class LanguageSwitched in tools/experiments/pipeline.py.
- */
 class LanguageSwitchedRecognizer(
     private val v: Variant, lid: ModelFiles, build: (String) -> SherpaRecognizer,
-    /** Cohere reads the language from each stream, so one instance serves both languages (2026-10-12). */
     private val perStream: Boolean = false,
     private val timeline: TimelineObserver? = null,
 ) : Recognizer {

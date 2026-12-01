@@ -12,11 +12,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Seconds-long gate that starts every device session (`phone help`). Reads
- * state only: never unlocks, wakes, selects a keyboard or changes a setting. Prints one line per
- * unmet precondition so the owner knows exactly what to do before the batched run.
- */
 @RunWith(AndroidJUnit4::class)
 class PhoneReadyTest {
     @Test fun phoneIsReadyForDeviceSuites() {

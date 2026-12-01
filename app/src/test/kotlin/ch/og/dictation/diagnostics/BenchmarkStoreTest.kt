@@ -28,7 +28,6 @@ class BenchmarkStoreTest {
         assertArrayEquals(pcm, wav.copyOfRange(44, wav.size))
     }
 
-    /** A saved recording's receipt (#91: built here, no longer in the service): the take's timing, outcome and acknowledgements. */
     @Test fun aRecordingsReceiptNamesTheTakesTimingOutcomeAndAcknowledgements() {
         val result = TakeResult(TakeOutcome.COMPLETED, "hello", linkedMapOf("captureStart" to 1_000_000_000L,
             "stopRequested" to 3_500_000_000L, "finalReady" to 3_740_000_000L), commitAccepted = true)
@@ -83,7 +82,6 @@ class BenchmarkStoreTest {
         dir.parentFile?.deleteRecursively()
     }
 
-    /** Release is the product only (ADR-029): a store of a build that saves no recordings writes nothing, whatever it is asked. */
     @Test fun aBuildThatSavesNoRecordingsWritesNone() {
         val dir = File(Files.createTempDirectory("bench-release").toFile(), "benchmark")
         val store = BenchmarkStore(dir, savesRecordings = false)

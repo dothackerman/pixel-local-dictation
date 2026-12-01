@@ -5,7 +5,6 @@ import ch.og.dictation.take.EditorPort
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 
-/** Android's [InputConnection] behind the editor port; equal exactly when it is the same connection object. */
 private class InputConnectionEditor(private val connection: InputConnection) : EditorConnection {
     override fun write(text: String): Boolean = connection.commitText(text, 1)
     override fun textBeforeCursor(chars: Int): CharSequence? = connection.getTextBeforeCursor(chars, 0)
@@ -15,5 +14,4 @@ private class InputConnectionEditor(private val connection: InputConnection) : E
     override fun hashCode() = System.identityHashCode(connection)
 }
 
-/** The editor port over whatever connection [current] answers at each call. */
 fun editorPort(current: () -> InputConnection?) = EditorPort { current()?.let(::InputConnectionEditor) }

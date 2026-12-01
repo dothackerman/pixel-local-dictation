@@ -1,4 +1,3 @@
-"""Gate checks: no broken relative Markdown links; agent skills laid out as their installers own them."""
 import json
 from pathlib import Path
 import tempfile

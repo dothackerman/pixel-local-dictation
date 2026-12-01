@@ -1,4 +1,3 @@
-"""The one host rule for rotated lab receipts; synthetic files only."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

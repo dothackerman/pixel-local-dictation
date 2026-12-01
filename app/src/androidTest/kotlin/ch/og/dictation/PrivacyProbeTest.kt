@@ -19,7 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Owner runs one harmless take to completion; inspect file metadata only, never content. */
 @RunWith(AndroidJUnit4::class)
 class PrivacyProbeTest {
     @Test fun excludedFieldDoesNotRetainTake() {

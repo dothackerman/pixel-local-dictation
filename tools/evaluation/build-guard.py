@@ -31,7 +31,6 @@ def write_wav(path, samples):
 def resample_to_16k(samples, rate):
     if rate == 16000:
         return samples.astype(np.float32)
-    # Linear interpolation is enough for a regression guard; the sets are 16 kHz anyway.
     n = int(round(len(samples) * 16000 / rate))
     return np.interp(np.linspace(0, len(samples) - 1, n), np.arange(len(samples)), samples).astype(np.float32)
 
@@ -42,7 +41,6 @@ def german(per_lang, rng):
                       columns=["id", "speaker_id", "audio_duration", "transcript", "audio"])
     rows = [r for r in t.to_pylist() if MIN_S <= r["audio_duration"] <= MAX_S]
     rows.sort(key=lambda r: r["id"])
-    # At most three clips per speaker, so one voice cannot dominate.
     rng.shuffle(rows)
     picked, per_speaker = [], {}
     for r in rows:
@@ -54,7 +52,6 @@ def german(per_lang, rng):
             break
     out = []
     for r in picked:
-        # Opus bytes; ffmpeg decodes to 16 kHz mono PCM on stdout.
         pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"],
                              input=r["audio"]["bytes"], stdout=subprocess.PIPE, check=True).stdout
         x = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768

@@ -13,21 +13,10 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
-/**
- * #56: an app-owned editor rotates itself (requested orientation, no phone setting) while our
- * panel records or finishes. The keyboard is opened by FUTO's own voice key, exactly as the owner
- * does; the probe clicks only that key and our own panel's controls. The lab build writes sanitized
- * trace rows (event names, booleans, rotation integers, monotonic ns) to files/lab/rotation-probe.jsonl.
- * Room audio is captured in memory only; the field is excluded from History.
- *
- * Run by the Lab run labrun.SelfRotationTrace (the summary of what the trace showed). What a rotation
- * does to a take is tested on the host (TakeControllerTest, #90).
- */
 class SelfRotationProbe(private val instrumentation: Instrumentation) {
     private val context = instrumentation.targetContext
     private val traceFile = File(context.wiring.storage.labFolder, "rotation-probe.jsonl")
 
-    /** What one case showed: the sanitized summary, whether the trace is whole, whether FUTO is the keyboard again. */
     class Observation(val case: String, val run: String, val summary: JSONObject, val traceComplete: Boolean,
                       val futoRestored: Boolean, val selection: String)
 
@@ -61,7 +50,6 @@ class SelfRotationProbe(private val instrumentation: Instrumentation) {
         val kind = if (keep) SelfRotationProbeActivity.Keep::class.java else SelfRotationProbeActivity::class.java
         instrumentation.startActivitySync(Intent(context, kind).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         Thread.sleep(600)
-        // An earlier case may have left our IME selected: hand back through our own panel's Back.
         if (!keys.futoSelected()) {
             status("$case: our keyboard still selected, handing back with our Back")
             handBackToFuto()
@@ -73,7 +61,6 @@ class SelfRotationProbe(private val instrumentation: Instrumentation) {
         val marks = RotationTrace(traceFile)
         val polling = AtomicBoolean(true)
         val audio = context.getSystemService(AudioManager::class.java)
-        // Our own recordings only (the platform returns only this app's configurations).
         val poller = Thread {
             var last: String? = null
             while (polling.get()) {
@@ -111,7 +98,6 @@ class SelfRotationProbe(private val instrumentation: Instrumentation) {
             marks.event(RotationEvent.PROBE_ROTATE_REQUESTED, flag = false)
             instrumentation.runOnMainSync { activity().rotate(landscape = false) }
             Thread.sleep(2_000)
-            // Leave FUTO as the keyboard: our idle panel's Back hands back to it.
             if (currentIme() != futo) handBackToFuto()
             instrumentation.runOnMainSync { activity().hideKeyboard() }
             Thread.sleep(800)
@@ -132,7 +118,6 @@ class SelfRotationProbe(private val instrumentation: Instrumentation) {
         }
     }
 
-    /** Sanitized: event names, booleans, rotation integers and millisecond differences only. */
     private fun summarize(rows: List<JSONObject>, panelBack: Boolean, editorVisible: Boolean): JSONObject {
         val ordered = rows.sortedBy { it.getLong("ns") }
         val rotateAt = ordered.first { it.getString("event") == "PROBE_ROTATE_REQUESTED" && it.optBoolean("flag") }

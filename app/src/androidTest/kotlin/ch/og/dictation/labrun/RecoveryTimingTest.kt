@@ -25,12 +25,6 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Synthetic audio only; receipt rows contain timing, sample offsets and opaque identities. Times a safe
- * Stop with History attached; its History lives in a scratch folder inside the lab folder and is
- * deleted afterwards. That a safe Stop saves the text it delivers is a host test:
- * HistoryTakeTest.safeStopCompletesWithTheTextPrivateHistoryHolds.
- */
 @RunWith(AndroidJUnit4::class)
 class RecoveryTimingTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext

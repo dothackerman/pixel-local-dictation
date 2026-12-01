@@ -1,4 +1,3 @@
-"""Exercise the real gate installer in a disposable checkout; no phone access."""
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def checkout(directory, name='checkout "quoted"'):
-    """A disposable main checkout with the gate sources; never the user's installed gate or Git index."""
     root = Path(directory) / name
     shutil.copytree(ROOT / 'tools/gate', root / 'tools/gate', ignore=shutil.ignore_patterns('__pycache__'))
     for source in ('phone', 'test_phone.py', 'test_agent_guard.py'):
@@ -30,8 +28,6 @@ def apply(root, environment):
 
 
 class InstallGuardTests(unittest.TestCase):
-    """ADR-029: the wrapper is installed only from the main checkout and never without the marker guard."""
-
     def assert_nothing_installed(self, directory, root):
         self.assertFalse((Path(directory) / 'installed').exists())
         self.assertFalse((root / '.claude').exists())
@@ -51,7 +47,6 @@ class InstallGuardTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn('main checkout', result.stderr)
             self.assert_nothing_installed(directory, worktree)
-            # The main checkout installs, also on a branch other than main.
             git('checkout', '-q', '-b', 'wrapper-change')
             self.assertEqual(apply(root, environment).returncode, 0)
 
@@ -78,8 +73,6 @@ class InstallGuardTests(unittest.TestCase):
             self.assert_nothing_installed(directory, root)
 
     def test_the_shim_names_its_own_main_checkout_whatever_the_caller_stands_in(self):
-        """A real `git worktree add`: from the worktree, another repository or with GIT_DIR set, the shim
-        passes its own repository's main checkout as --home, then the arguments, in the caller's directory."""
         with tempfile.TemporaryDirectory() as directory:
             root, environment = checkout(directory, 'main-checkout')
             git = lambda cwd, *arguments: subprocess.run(
@@ -113,7 +106,6 @@ class InstallGuardTests(unittest.TestCase):
 
     def test_the_claude_allow_list_leaves_out_every_verb_that_asks(self):
         settings = json.loads((ROOT / 'tools/gate/settings.json').read_text())
-        # The rules name the main checkout's shim, also when this runs in a worktree.
         main = Path(subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                                             cwd=ROOT, text=True).strip()).parent
         shim = str(main / '.claude/hooks/phone') + ' '
@@ -154,16 +146,13 @@ class GateInstallationTests(unittest.TestCase):
                     self.assertEqual(paths[name], 'read', name)
                 claude = json.loads((root / '.claude/settings.json').read_text())
                 self.assertEqual(claude['sandbox']['filesystem']['allowWrite'], ['~/.gradle'])
-                # Agent worktrees start from the session's branch, not origin/main (#107).
                 self.assertEqual(claude['worktree']['baseRef'], 'head')
                 for name in ('./AGENTS.md', './CLAUDE.md'):
                     self.assertIn(name, claude['sandbox']['filesystem']['denyWrite'])
-                # Claude Code creates agent worktrees under .claude/worktrees; they must stay writable.
                 worktrees = Path('.claude/worktrees')
                 for entry in claude['sandbox']['filesystem']['denyWrite']:
                     denied = Path(entry)
                     self.assertFalse(denied == worktrees or denied in worktrees.parents, entry)
-            # Copied absolute configuration must fail readiness in another checkout.
             other = Path(directory) / 'other-checkout'
             shutil.copytree(root, other, ignore=shutil.ignore_patterns('.git', '__pycache__'))
             check = subprocess.run([sys.executable, 'tools/gate/check_installation.py'],
@@ -176,7 +165,6 @@ class GateInstallationTests(unittest.TestCase):
             self.assertEqual(set(other_config), {str(other.resolve()), "~/.gradle"})
             self.assertEqual(other_config["~/.gradle"], "write")
             self.assertEqual(other_config[str(other.resolve())], paths)
-            # A source/installation mismatch and the old symlink both fail the check.
             for broken in ('different instructions', None):
                 (root / 'CLAUDE.md').unlink()
                 if broken is None:

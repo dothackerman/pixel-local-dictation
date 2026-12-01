@@ -107,7 +107,6 @@ class HistoryProcessTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = context.wiring.storage.testHistoryRoot("checkpoint-process-test")
         val normalRoot = context.wiring.storage.historyRoot
-        // Represents an in-progress write belonging to the already-running main process.
         val pending = File(normalRoot, "${UUID.randomUUID()}.tmp")
         root.deleteRecursively()
         try {
