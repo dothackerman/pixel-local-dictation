@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.startHistory
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.recognition.Chunk
@@ -42,11 +43,28 @@ class WiringTest {
 
     @Test fun derivedValuesShareTheEngineUnlessReplaced() {
         val base = app.wiring
-        val derived = base.with(storage = Storage.under(File(app.cacheDir, "elsewhere")))
-        assertSame(base.engine, derived.engine)
+        assertSame(base.engine, base.with(recorderFactory = { error("no microphone in this test") }).engine)
         val prepared = Engine.prepared(runtime())
         assertSame(prepared, base.with(engine = prepared).engine)
         assertNotSame(prepared, base.engine)
+        // An engine a test gave stays when the storage changes: it has no Dictionary of its own.
+        assertSame(prepared, base.with(engine = prepared).with(storage = Storage.under(File(app.cacheDir, "kept"))).engine)
+    }
+
+    /** Host tests through Wiring with temporary roots: the engine's Dictionary is the temporary root's. */
+    @Test fun aNewStorageGetsItsOwnEngine() {
+        val base = app.wiring
+        val root = File(app.cacheDir, "wiring-engine-storage").apply { deleteRecursively() }
+        val storage = Storage.under(root)
+        val derived = base.with(storage = storage)
+        assertNotSame(base.engine, derived.engine)
+        assertSame("still created once", derived.engine, derived.engine)
+        assertSame("an unchanged storage keeps it", derived.engine, derived.with(storage = storage).engine)
+        val store = DictionaryStore(storage.dictionaryRoot, File(root, "none"))
+        store.commit(store.prepare(listOf("Temporary term")), store.read())
+        assertEquals(listOf("Temporary term"), derived.engine.dictionaryStore().read().entries)
+        assertFalse(base.engine.dictionaryStore().read().entries.contains("Temporary term"))
+        root.deleteRecursively()
     }
 
     @Test fun scopedReplacementAlwaysRestoresTheValueItStartedFrom() {

@@ -1,13 +1,11 @@
 package ch.og.dictation.take
 
-import ch.og.dictation.audio.MicrophoneCapture
 import ch.og.dictation.audio.RecordingFeedback
-import ch.og.dictation.diagnostics.StartupTrace
 import ch.og.dictation.history.HistoryNotice
+import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
 import ch.og.dictation.panel.PanelFrame
 import java.util.concurrent.Executor
-import org.json.JSONObject
 
 /**
  * The take host: what the take controller asks of the input method, synchronously on the main
@@ -51,26 +49,73 @@ interface TakeScheduler {
     fun checkThread(what: String)
 }
 
-/** The take opener: opens a take's session from the Engine with History attached. */
+/**
+ * The take opener: opens one take from what it is built from, read once at its start (a take keeps
+ * what it started with): its microphone capture on a fresh recorder, traced by [TakeStart.trace],
+ * and its session from the Engine with History between it and [TakeStart.output] ([attachHistory]).
+ */
 fun interface TakeOpener {
-    /** What one take is built from, read once at its start: a take keeps what it started with. */
-    fun begin(): Opening
-
-    interface Opening {
-        /** Lab build: the running Candidate A has a live receipt. */
-        fun liveCheck(): Boolean
-        /** The take's microphone capture on a fresh recorder. The callbacks arrive on the capture's threads. */
-        fun capture(onStarted: () -> Unit, feedback: RecordingFeedback, onInterrupted: () -> Unit): MicrophoneCapture
-        /**
-         * Opens and starts the session with History between it and [output]. [attached] gets the
-         * History side and the take's receipt source before the session starts.
-         */
-        fun open(
-            output: TakeOutput, capture: TakeCapture, executor: Executor, observer: TimelineObserver?, retentionEligible: Boolean,
-            notice: (HistoryNotice) -> Unit, attached: (history: HistoryTakeOutput, receipt: () -> JSONObject?) -> Unit,
-        ): TakeSession
-    }
+    fun open(start: TakeStart): OpenedTake
 }
+
+/** What the controller gives a take to open. */
+class TakeStart(
+    /** The take's record: every callback of the take arrives on it. */
+    val output: TakeOutput,
+    /** The take's trace: wraps its capture and observes its timeline. */
+    val trace: TakeTrace,
+    /** The take's live loudness. */
+    val feedback: RecordingFeedback,
+    /** The platform recording started; on the capture's thread. */
+    val onStarted: () -> Unit,
+    /** The capture ended by itself; on the capture's thread. */
+    val onInterrupted: () -> Unit,
+    /** The take scheduler's FIFO executor: the session and History deliver on it. */
+    val executor: Executor,
+    val retentionEligible: Boolean,
+    /** A History warning of this take. */
+    val notice: (HistoryNotice) -> Unit,
+)
+
+/** One opened and started take. */
+class OpenedTake(
+    val session: TakeSession,
+    /** The History side of the take: a late pass of the read-back corrects its delivery receipt. */
+    val history: HistoryTakeOutput,
+    /** Lab build: the take's live receipt, handed to its trace when its outcome is in. */
+    val receipt: TakeReceipt,
+)
+
+/** The lab build's live receipt of one take, pinned when it opened; take code passes it on unread. */
+interface TakeReceipt {
+    /** No receipt (release, or the historical control). */
+    object None : TakeReceipt
+}
+
+/** The History side of a take, with its warnings as History notices; the one place they are mapped. */
+fun attachHistory(
+    output: TakeOutput, store: () -> HistoryStore, io: Executor, delivery: Executor, observer: TimelineObserver?,
+    notice: (HistoryNotice) -> Unit,
+) = HistoryTakeOutput(output, store, io,
+    { notice(HistoryNotice.SAVE) }, delivery = delivery,
+    onDeleteFailure = { notice(HistoryNotice.DELETE) },
+    onReceiptFailure = { notice(HistoryNotice.RECEIPT) },
+    onTakeFailure = { hasPrefix -> if (hasPrefix) notice(HistoryNotice.INCOMPLETE) },
+    timeline = observer)
+
+/** Ownership of the one microphone, shared by every service of the process; the explicit-start rule. */
+interface TakeMicrophone {
+    /** Ownership now, read at once. */
+    fun state(): MicrophoneState
+    /** Retries a failed release of the capture that owns it. */
+    fun retryRelease()
+    /** A panel shown again starts no take by itself until [acceptExplicitStart]. */
+    fun requireExplicitStart()
+    fun acceptExplicitStart()
+}
+
+/** [occupied]: a capture owns the microphone; [releaseFailed]: its release failed. */
+data class MicrophoneState(val occupied: Boolean, val releaseFailed: Boolean, val explicitStartRequired: Boolean)
 
 /** Rotation counting, which stays with the service: it sees the display and its own configuration. */
 interface RotationCounter {
@@ -80,17 +125,6 @@ interface RotationCounter {
     val changes: Long
     /** The number of the panel view created last; null before the first. */
     val view: Long?
-}
-
-/** The lab build's side of a take: the startup trace, the panel's geometry and the recording save stay with the service. */
-interface TakeLab {
-    val startup: StartupTrace?
-    /** Begins a take in the startup trace and returns its id ([TakeController.startupTake]); null without one. */
-    fun beginStartupTake(): String?
-    fun observeGeometry(take: String?)
-    /** Recordings are saved: the owner's switch is on and no live receipt is collected ([liveCheck]). */
-    fun recordingEnabled(liveCheck: Boolean): Boolean
-    fun saveRecording(enabled: Boolean, pcm: ByteArray, result: TakeResult)
 }
 
 /** The take's log lines; never text of a take. */

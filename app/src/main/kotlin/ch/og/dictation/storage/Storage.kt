@@ -17,14 +17,14 @@ interface Preferences {
 
 /** Where Copy puts a take's text. */
 fun interface Clipboard {
-    val staysInApp: Boolean get() = false
     fun copy(text: String)
 }
 
 /**
  * Storage: where the app keeps each kind of data, one accessor per kind. Both builds use the same
  * paths; the lab build is its own app (#98), so Android keeps its data apart from release's. What
- * differs by build type is in `BuildType.kt` of `src/release` and `src/benchmark`.
+ * Storage holds that differs by build type is in `BuildType.kt` of `src/release` and `src/benchmark`;
+ * views whose Copy differs are per build type too (`DictionaryInput`, `HistoryTranscriptTextView`).
  */
 class Storage private constructor(
     private val files: File,

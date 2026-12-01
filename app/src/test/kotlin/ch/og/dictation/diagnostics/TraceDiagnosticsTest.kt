@@ -1,7 +1,13 @@
-package ch.og.dictation.take
+package ch.og.dictation.diagnostics
 
-import ch.og.dictation.diagnostics.RotationEvent
-import ch.og.dictation.diagnostics.RotationTrace
+import ch.og.dictation.take.CaptureReleaseUnconfirmed
+import ch.og.dictation.take.EditorRetention
+import ch.og.dictation.take.TakeCapture
+import ch.og.dictation.take.TakeOutcome
+import ch.og.dictation.take.TakeReceipt
+import ch.og.dictation.take.TakeResult
+import ch.og.dictation.take.TakeTraceFacts
+import ch.og.dictation.take.TimelineEvent
 import java.io.File
 import java.nio.file.Files
 import org.json.JSONObject
@@ -12,11 +18,24 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Take diagnostics (#84): the trace gets the take's facts as arguments and writes the same rows as before. */
-class TakeDiagnosticsTest {
+/**
+ * Take diagnostics (#84): the trace gets the take's facts as arguments and writes the same rows as before. The lab
+ * build's side (the recording save, the live result) is the [TraceDiagnostics.Lab] given here.
+ */
+class TraceDiagnosticsTest {
     private val file: File = Files.createTempDirectory("take-diagnostics").resolve("trace.jsonl").toFile()
     private val trace = RotationTrace(file)
-    private val diagnostics = TakeDiagnostics().also { it.attach(trace) }
+    /** The owner's recording switch (lab build). */
+    private var recordings = false
+    private val saved = mutableListOf<TakeResult>()
+    private val lab = object : TraceDiagnostics.Lab {
+        override val startup: StartupTrace? = null
+        override fun beginStartupTake(): String? = null
+        override fun observeGeometry(take: String?) {}
+        override fun recordingEnabled() = recordings
+        override fun saveRecording(pcm: ByteArray, result: TakeResult) { saved += result }
+    }
+    private val diagnostics = TraceDiagnostics(lab).also { it.attach(trace) }
 
     private fun rows(): List<JSONObject> { assertTrue(trace.flush()); return if (file.isFile) file.readLines().map(::JSONObject) else emptyList() }
     private fun events() = rows().map { it.getString("event") }
@@ -60,7 +79,7 @@ class TakeDiagnosticsTest {
         var cancelResult: Result<Unit> = Result.success(Unit)
         var startFails = false
         val calls = mutableListOf<String>()
-        val capture = diagnostics.forTake(5, null, null).traced(object : TakeCapture {
+        val capture = diagnostics.takeStarting(5, null, true).traced(object : TakeCapture {
             override fun start(accept: (FloatArray) -> Unit) { if (startFails) error("no microphone") }
             override fun stop(done: (Result<ByteArray>) -> Unit) = done(stopResult)
             override fun cancel(done: () -> Unit) = done()
@@ -88,7 +107,7 @@ class TakeDiagnosticsTest {
     }
 
     @Test fun onlyFourTimelinePhasesReachTheRotationTrace() {
-        val take = diagnostics.forTake(2, null, null)
+        val take = diagnostics.takeStarting(2, null, true)
         take.captureStarted()
         take.event(RotationEvent.CAPTURE_INTERRUPTED)
         val observer = take.observer!!
@@ -98,7 +117,7 @@ class TakeDiagnosticsTest {
     }
 
     @Test fun aTakeKeepsTheTraceItStartedWith() {
-        val take = diagnostics.forTake(1, null, null)
+        val take = diagnostics.takeStarting(1, null, true)
         val later = Files.createTempDirectory("take-diagnostics").resolve("later.jsonl").toFile()
         val second = RotationTrace(later)
         diagnostics.attach(second)
@@ -110,13 +129,13 @@ class TakeDiagnosticsTest {
     }
 
     @Test fun withoutATraceNothingIsWrittenAndATakeHasNoObserver() {
-        val silent = TakeDiagnostics()
+        val silent = TraceDiagnostics(lab)
         assertFalse(silent.tracing)
         assertTrue(silent.attachable)
         silent.event(RotationEvent.INPUT_START, TakeTraceFacts(false, false, null, null, null, 0))
         silent.takeEvent(RotationEvent.CAPTURE_PAUSED, 1)
         silent.terminal(TakeOutcome.COMPLETED, 1)
-        val take = silent.forTake(1, null, null)
+        val take = silent.takeStarting(1, null, true)
         take.captureStarted()
         assertNull(take.observer)
         assertTrue(diagnostics.tracing)
@@ -124,5 +143,24 @@ class TakeDiagnosticsTest {
         trace.close()
         assertTrue("a closed trace is", diagnostics.attachable)
         assertTrue(diagnostics.tracing)
+    }
+
+    /** A recording is saved only for a take that decided so at its start (switch on, eligible editor) and was not interrupted. */
+    @Test fun aRecordingIsSavedOnlyAsDecidedAtTheTakesStart() {
+        val completed = TakeResult(TakeOutcome.COMPLETED, "words", emptyMap(), retentionEligible = true)
+        val off = diagnostics.takeStarting(1, null, true)
+        recordings = true
+        val ineligible = diagnostics.takeStarting(2, null, false)
+        val on = diagnostics.takeStarting(3, null, true)
+        recordings = false
+        assertFalse(off.savesRecording)
+        assertFalse(ineligible.savesRecording)
+        assertTrue("the switch is read at the take's start", on.savesRecording)
+        off.finished(completed, ByteArray(4), TakeReceipt.None)
+        ineligible.finished(completed, ByteArray(4), TakeReceipt.None)
+        on.finished(completed.copy(interrupted = true), ByteArray(4), TakeReceipt.None)
+        assertEquals("nothing is built or saved for a take that saves nothing, nor for an interrupted one", emptyList<TakeResult>(), saved)
+        on.finished(completed, ByteArray(4), TakeReceipt.None)
+        assertEquals(listOf(completed), saved)
     }
 }

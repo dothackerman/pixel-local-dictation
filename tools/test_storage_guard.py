@@ -9,7 +9,9 @@ PLANTED = {
     'clipboard service': ['getSystemService(Context.CLIPBOARD_SERVICE)', 'getSystemService(ClipboardManager::class.java)'],
     'process execution': ['Runtime.getRuntime().exec("ls")', 'ProcessBuilder("ls").start()', 'runtime.exec(arrayOf("ls"))'],
     'test-automation shell': ['instrumentation.uiAutomation.executeShellCommand("pm clear ch.og.dictation")',
-                              'UiDevice.getInstance(i)'],
+                              'UiDevice.getInstance(i)', 'uiAutomation.adoptShellPermissionIdentity()',
+                              'uiAutomation.grantRuntimePermission(p, RECORD_AUDIO)',
+                              'uiAutomation.revokeRuntimePermission(p, RECORD_AUDIO)'],
 }
 
 
@@ -68,14 +70,6 @@ class GuardTests(unittest.TestCase):
     def test_this_tree_passes_without_any_exception(self):
         self.assertEqual({}, storage_guard.EXCEPTIONS)
         self.assertEqual([], storage_guard.problems())
-
-    def test_a_manifest_without_the_build_marker_fails(self):
-        entry = '<meta-data android:name="ch.og.dictation.build" android:value="${buildMarker}" />'
-        manifests = {'app/src/main/AndroidManifest.xml': f'<manifest><application>{entry}</application></manifest>',
-                     'app/src/androidTest/AndroidManifest.xml': '<manifest><application/></manifest>'}
-        self.assertEqual(['app/src/androidTest/AndroidManifest.xml: no build marker entry'],
-                         storage_guard.marker_problems(self.tree(manifests)))
-        self.assertEqual([], storage_guard.marker_problems())
 
 
 if __name__ == '__main__':

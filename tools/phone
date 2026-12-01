@@ -47,7 +47,8 @@ LAYOUT_PACKAGE = {'owner': PKG, 'test': LAB_APP}  # a build's marker names the p
 NETWORK = {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE',
            'android.permission.QUERY_ALL_PACKAGES'}
 NAME = re.compile(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*')
-HOST_VERBS = ('help', '-h', '--help', 'check')  # no device, no lock, no state
+HELP_VERBS = ('help', '-h', '--help')
+HOST_VERBS = HELP_VERBS + ('check',)  # no device, no lock, no state
 MARKER_GUARD = 1  # tools/gate/apply.sh refuses to install a wrapper without this line
 MARKER_NAME = PKG + '.build'
 MARKER = re.compile(r'layout=(owner|test);commit=[0-9a-f]{40};hash=[0-9a-f]{64}')
@@ -863,6 +864,8 @@ For keyboard-handoff tests, keep FUTO selected. In Android's on-screen keyboard 
 "Local dictation lab".
 Visit: install APP.apk TEST.apk, push DIR, run, pull. Use the same install command for a later lab build.
 The lab app stays installed until uninstall.
+Guided check: run ch.og.dictation.GuidedVisitTest (one take and a History copy); steps=A7 Back
+before Stop, steps=A8 Back during Preparing text…, extended=true the historical 12-step suite.
 Owner present (phone time is scarce): build, check, install and push before asking. The owner unlocks
 the phone, keeps FUTO selected and the screen awake, and prepares the keyboard route as above if
 the batch includes handoffs. Run ch.og.dictation.PhoneReadyTest (one NOT READY line per unmet
@@ -880,7 +883,7 @@ def flag(args, word):
 
 def dispatch(argv, phone):
     verb, args = (argv[0] if argv else 'help'), argv[1:]
-    if verb in ('help', '-h', '--help'):
+    if verb in HELP_VERBS:
         return {'usage': USAGE}
     simple = {'status': phone.status, 'device': phone.device_info, 'app': phone.app_info,
               'crash': phone.crash, 'stop': phone.stop, 'uninstall': phone.uninstall}

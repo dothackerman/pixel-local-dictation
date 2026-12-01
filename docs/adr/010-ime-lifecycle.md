@@ -234,3 +234,19 @@ The rules of this ADR are decided in `TakeController` (package `take`), which ho
 - #87 (2026-11-25): an unexpected capture end is delivered through the take scheduler; `Wiring` no longer carries the capture-end hook, only the panel request. An interruption is a fact of the take's record; a busy microphone seen by the controller and the latch on the automatic start are kept apart from it.
 - #90 (2026-11-25): everything a rotation decided for the take (hold, gap, settle, field judgement and mismatch, retarget settle, authority move, and their three timers) has one owner, `RotationHold`, which the controller holds; what happens to the take stays the controller's decision. `EditorEventPolicy` gets the other-app fact and decides that interruption itself. Rotation is read at the same points as before. `Wiring` no longer carries the panel request: the service's host asks Android directly, and `Wiring` holds the recorder factory, Storage and the Engine. Evidence moved to the host: the rotation rules above are controller tests on a fake clock (gap at 2999/3000 ms, settle at 999/1000 ms); the phone keeps one continuity and one finishing case through FUTO's key (a recreated editor with the keyboard hidden, which needs Android to honour the panel request), and the self-rotation trace stays a Lab run.
 - #91 (2026-11-25): the service is a pure adapter. It holds no take state: the startup trace's take id is the controller's (`TakeController.startupTake`); what the service still keeps is its own (the panel view and its last frame, rotation counting, the lab build's geometry observation and startup trace). The recording's receipt is built by `BenchmarkStore`. `RotationHold` no longer keeps a retarget settle: the take's field returning inside a hold is identified by the rotation count alone (a judgement happens only inside a hold, a hold only on an identified rotation), so nothing changed. The take rules are tested at the controller (`TakeControllerTest`); the service's Robolectric suite (`DictationProductionLifecycleTest`) keeps only what the service itself does, and `TakeControllerLiftTest` pins the callbacks it overrides.
+
+## Amendment — the controller's ports (#73 review, 2026-11-30)
+
+Behaviour unchanged; the golden frame sequences are unchanged. Amends the #85 ports list.
+
+- **Take diagnostics** are one port: the rotation trace, the startup trace, the panel's geometry and the
+  benchmark recording. A take's trace is made at its start and says whether its recording is saved (the
+  banner); its outcome goes to it once. Whether a probe runs is read there, not by the controller. The lab
+  build's side (`TraceDiagnostics.Lab`) stays with the service; the take lab port is gone.
+- **Take opener** opens one take and returns it (session, History side, live receipt); it also makes the
+  take's microphone capture. History's notices are mapped in one place (`attachHistory`), shared by the
+  service and the controller tests.
+- **Take microphone**: the controller reaches the process's microphone owner only through this port.
+- Nothing the take package uses reaches Android or `org.json`, also through the files it uses
+  (`PlainLogicImportTest`).
+- Release builds no benchmark receipt and its recordings store refuses to write (ADR-029).

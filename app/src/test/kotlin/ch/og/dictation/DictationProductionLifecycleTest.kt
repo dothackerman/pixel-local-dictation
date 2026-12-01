@@ -1,7 +1,6 @@
 package ch.og.dictation
 
 import ch.og.dictation.audio.MicrophoneOwner
-import ch.og.dictation.audio.Recorder
 import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
@@ -13,47 +12,29 @@ import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.historyNotices
 import ch.og.dictation.panel.PreparingArcView
 import ch.og.dictation.panel.RecordingRingView
-import ch.og.dictation.recognition.Chunk
-import ch.og.dictation.recognition.DictationRuntime
-import ch.og.dictation.recognition.Engine
 import ch.og.dictation.storage.Storage
-import ch.og.dictation.recognition.Recognizer
-import ch.og.dictation.recognition.Segmenter
-import ch.og.dictation.recognition.Variant
 import ch.og.dictation.take.EditorRetention
+import ch.og.dictation.take.FakeMicrophone
 import ch.og.dictation.take.ROTATION_SETTLE_MS
-import android.Manifest
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.os.Binder
-import android.os.Looper
-import android.text.InputType
 import android.view.View
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputBinding
 import android.widget.ImageButton
 import android.widget.TextView
 import java.io.File
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executor
-import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.LooperMode
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.GraphicsMode
 
 /**
@@ -66,209 +47,40 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)
 class DictationProductionLifecycleTest {
-    private class DecodeQueue : Executor {
-        private val pending = LinkedBlockingQueue<Runnable>()
-        val submitted = AtomicInteger()
-        override fun execute(command: Runnable) { pending.add(command); submitted.incrementAndGet() }
-        fun drain() { while (true) (pending.poll() ?: return).run() }
-        fun runOne() { pending.poll()?.run() }
-    }
-    private class Input(
-        private val startFails: Boolean = false,
-        private val failedReleases: Int = 0,
-        private val releaseGate: CountDownLatch? = null,
-        private val readFails: Boolean = false,
-    ) : Recorder.AudioInput {
-        override val bufferSize = 8
-        val starts = AtomicInteger()
-        val releases = AtomicInteger()
-        @Volatile var readerThread: Thread? = null
-        private val frames = LinkedBlockingQueue<ShortArray>()
-        val stops = AtomicInteger()
-        /** Like the platform recorder: frames are captured only while started; a restart starts empty. */
-        @Volatile var running = false
-        override fun start() { starts.incrementAndGet(); if (startFails) error("synthetic start failure"); frames.clear(); running = true }
-        override fun read(buffer: ShortArray): Int {
-            readerThread = Thread.currentThread()
-            val frame = frames.take()
-            if (frame.isEmpty() && readFails) throw SecurityException("synthetic permission loss")
-            frame.copyInto(buffer)
-            return if (frame.isEmpty()) -1 else frame.size
-        }
-        override fun stop() { stops.incrementAndGet(); running = false; frames.offer(shortArrayOf()) }
-        override fun release() {
-            releaseGate?.await(2, TimeUnit.SECONDS)
-            if (releases.incrementAndGet() <= failedReleases) error("synthetic release failure")
-        }
-        fun feed(sample: Short) { if (running) frames.add(shortArrayOf(sample)) }
-        fun endUnexpectedly() { frames.add(shortArrayOf()) }
-    }
-    private val decode = DecodeQueue()
-    private val accepted = AtomicInteger()
-    private val flushes = AtomicInteger()
     @Volatile private var failLoudDecode = false
-    private val devices = LinkedBlockingQueue<Input>()
-    private val opened = mutableListOf<ServiceController<DictationImeService>>()
-    /** This test's Wiring: an engine around [runtime], a fake recorder; restored after each test. */
-    private lateinit var wiring: WiringOverride
-    private lateinit var runtime: DictationRuntime
-    private lateinit var root: File
-    private var commits = 0
-    private var onCommit: (() -> Unit)? = null
+    /** The real service on this test's Wiring: an engine around a scripted recognizer and one fake microphone per take. */
+    private val bench = TakeBench(recognize = { samples ->
+        if (failLoudDecode && samples[0] > 0.4f) error("synthetic decoder failure")
+        if (samples[0] > 0.4f) "private speech" else "old speech"
+    }, perTakeMicrophones = true)
+    private val decode get() = bench.decode
+    private val flushes get() = bench.flushes
+    private val commits get() = bench.commits
+    private val root get() = bench.historyRoot
 
-    @Before fun setUp() {
-        assertFalse(MicrophoneOwner.state().occupied)
-        MicrophoneOwner.acceptExplicitStart()
-        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        runtime = DictationRuntime(Variant.HISTORICAL_INT8, decode,
-            { Recognizer { samples ->
-                if (failLoudDecode && samples[0] > 0.4f) error("synthetic decoder failure")
-                if (samples[0] > 0.4f) "private speech" else "old speech"
-            } }, {
-                object : Segmenter {
-                    override fun accept(samples: FloatArray): List<Chunk> {
-                        accepted.incrementAndGet()
-                        return listOf(Chunk(samples, true))
-                    }
-                    override fun flush(): List<Chunk> { flushes.incrementAndGet(); return emptyList() }
-                    override fun reset() {}
-                }
-            })
-        wiring = RuntimeEnvironment.getApplication().overrideWiring {
-            it.with(engine = Engine.prepared(runtime), recorderFactory = { Recorder { devices.remove() } })
-        }
-        root = RuntimeEnvironment.getApplication().wiring.storage.historyRoot
-        HistoryIo.executor.submit { val store = HistoryIo.store(root); store.clear(store.clearableIds()) }.get(2, TimeUnit.SECONDS)
-        HistoryNotice.entries.forEach { historyNotices(RuntimeEnvironment.getApplication()).dismiss(it) }
-    }
+    @After fun tearDown() = bench.close()
 
-    @After fun tearDown() {
-        try {
-            opened.asReversed().forEach { runCatching { it.destroy() } }
-            await {
-                if (MicrophoneOwner.state().releaseFailed) MicrophoneOwner.retryRelease()
-                !MicrophoneOwner.state().occupied
-            }
-            decode.drain()
-            pump()
-            HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
-            runCatching { runtime.close() }
-            decode.drain()
-        } finally {
-            wiring.close()
-            MicrophoneOwner.acceptExplicitStart()
-        }
-    }
-
-    private fun pump() { shadowOf(Looper.getMainLooper()).idle() }
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-        while (!condition() && System.nanoTime() < deadline) { pump(); Thread.sleep(5) }
-        pump()
-        assertTrue("timed out waiting for lifecycle transition", condition())
-    }
-    private fun rows(): List<HistoryEntry> = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(root).list() }.get(2, TimeUnit.SECONDS)
-    private fun panel(service: DictationImeService): View = service.onCreateInputView()
+    private fun pump() = bench.pump()
+    private fun await(condition: () -> Boolean) = bench.await(condition)
+    private fun rows() = bench.historyRows()
+    private fun settleHistory() = bench.settleHistory()
+    private fun service(info: EditorInfo) = bench.service(info)
+    private fun feed(input: FakeMicrophone, sample: Short, count: Int) = bench.feed(input, sample, count)
+    private fun editor(privateField: Boolean = false) = bench.editor(privateField)
     private fun preview(view: View) = view.findViewById<TextView>(R.id.preview).text.toString()
     private fun status(view: View) = view.findViewById<TextView>(R.id.status).text.toString()
     private fun button(view: View) = view.findViewById<ImageButton>(R.id.microphone)
-    private fun editor(privateField: Boolean = false, pkg: String? = null) = EditorInfo().apply {
-        packageName = pkg
-        initialSelStart = 0; initialSelEnd = 0 // A real editor reports its selection; the default is -1.
-        inputType = InputType.TYPE_CLASS_TEXT or if (privateField) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_NORMAL
-    }
-    /** One editor field; counts what reaches it. */
-    private inner class Field(service: DictationImeService) : BaseInputConnection(View(service), false) {
-        var inserted = mutableListOf<String>()
-        /** A placeholder connection: the write answers true and changes nothing (Signal, 2026-11-13). */
-        var swallow = false
-        private val content = StringBuilder()
-        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-            commits++
-            inserted.add(text.toString())
-            onCommit?.also { onCommit = null; it() }
-            if (!swallow) content.append(text)
-            return true
-        }
-        override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence = content.takeLast(length).toString()
-        override fun getExtractedText(request: android.view.inputmethod.ExtractedTextRequest?, flags: Int) = null
-    }
-    private val firstField = mutableMapOf<DictationImeService, Field>()
-    private fun service(info: EditorInfo): Pair<DictationImeService, View> {
-        val controller = Robolectric.buildService(DictationImeService::class.java).create()
-        opened.add(controller)
-        val service = controller.get()
-        val connection = Field(service)
-        firstField[service] = connection
-        val inputMethod = service.onCreateInputMethodInterface()
-        inputMethod.bindInput(InputBinding(connection, Binder(), 1000, 1000))
-        inputMethod.startInput(connection, info)
-        val view = panel(service)
-        val activity = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
-        activity.setContentView(view)
-        service.onStartInputView(info, false)
-        if (accepted.get() == 0) decode.drain() // Initial warm-up only.
-        pump()
-        return service to view
-    }
-    private fun feed(input: Input, sample: Short, count: Int) {
-        val before = decode.submitted.get()
-        input.feed(sample)
-        await { accepted.get() >= count && decode.submitted.get() > before }
-    }
-    private fun settleHistory() {
-        pump()
-        HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
-        pump()
-    }
-    private fun screenOff() {
-        val app = RuntimeEnvironment.getApplication()
-        val intent = Intent(Intent.ACTION_SCREEN_OFF)
-        shadowOf(app).getReceiversForIntent(intent).single().onReceive(app, intent)
-    }
-
-    /** Rotates the service's own configuration the way Android does when the method handles it. */
-    private fun rotate(service: DictationImeService, qualifiers: String): View {
-        // Robolectric does not load the android.view.im meta-data, so hand the framework's own
-        // configuration tracker what Android reads from method.xml (InputMethodInfo.getConfigChanges).
-        val tracker = android.inputmethodservice.InputMethodService::class.java.getDeclaredField("mConfigTracker")
-            .apply { isAccessible = true }.get(service)
-        tracker.javaClass.getMethod("setHandledConfigChanges", Int::class.java).invoke(tracker, declaredConfigChanges())
-        RuntimeEnvironment.setQualifiers(qualifiers)
-        service.onConfigurationChanged(android.content.res.Configuration(service.resources.configuration))
-        pump()
-        return service.window.findViewById(R.id.panel)
-    }
-
-    private fun declaredConfigChanges(): Int {
-        val parser = RuntimeEnvironment.getApplication().resources.getXml(R.xml.method)
-        while (parser.next() != org.xmlpull.v1.XmlPullParser.START_TAG || parser.name != "input-method") Unit
-        return parser.getAttributeIntValue("http://schemas.android.com/apk/res/android", "configChanges", 0)
-    }
-
-    private fun setDisplayRotation(rotation: Int) {
-        val display = RuntimeEnvironment.getApplication().getSystemService(android.hardware.display.DisplayManager::class.java)
-            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
-        shadowOf(display).setRotation(rotation)
-    }
-
-    /** The display turns and the input method's own configuration follows (Android's order). */
-    private fun turn(service: DictationImeService, rotation: Int): View {
-        setDisplayRotation(rotation)
-        val odd = rotation == android.view.Surface.ROTATION_90 || rotation == android.view.Surface.ROTATION_270
-        return rotate(service, if (odd) "+land" else "+port")
-    }
 
     /**
      * Signal-like editor: its activity is recreated in the new orientation and does not show the
      * keyboard again. The new field starts input; the panel stays hidden unless someone shows it.
      */
-    private fun rotateHidden(service: DictationImeService, rotation: Int, info: EditorInfo = editor()): Field {
-        turn(service, rotation)
+    private fun rotateHidden(service: DictationImeService, rotation: Int, info: EditorInfo = editor()): TakeBench.Field {
+        bench.turn(service, rotation)
         service.onFinishInputView(true)
         service.onWindowHidden()
         service.onFinishInput()
-        val next = Field(service)
+        val next = bench.Field(service)
         service.onCreateInputMethodInterface().startInput(next, info)
         pump()
         return next
@@ -287,7 +99,7 @@ class DictationProductionLifecycleTest {
      * restarts input and shows a recreated panel; the old editor hides it ~95 ms later.
      */
     private fun platformResetOnRotation(service: DictationImeService, rotation: Int, info: EditorInfo = editor()): View? {
-        turn(service, rotation) // Recreates the panel for the new orientation.
+        bench.turn(service, rotation) // Recreates the panel for the new orientation.
         service.onStartInput(info, true)
         return showPanel(service, info)
     }
@@ -298,15 +110,13 @@ class DictationProductionLifecycleTest {
         if (view.findViewById<View>(R.id.choice).visibility == View.VISIBLE) discardAction(view).performClick()
     }
 
-    private fun advance(ms: Long) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)) }
-
     /** Device demos keep synthetic takes out of the owner's History (same isolation as the History UI tests). */
     @Test fun testHistoryRootKeepsTheTakeOutOfTheRealHistory() {
         val storage = Storage.under(File(RuntimeEnvironment.getApplication().cacheDir, "history-ui-test-hook"))
         val isolated = storage.historyRoot
-        wiring.set { it.with(storage = storage) }
-        val input = Input()
-        devices.add(input)
+        bench.wiring.set { it.with(storage = storage) }
+        val input = FakeMicrophone()
+        bench.plug(input)
         val (service, view) = service(editor())
         feed(input, 1000, 1)
         button(view).performClick()
@@ -316,7 +126,7 @@ class DictationProductionLifecycleTest {
         assertTrue(rows().isEmpty())
         val kept = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(isolated).list() }.get(2, TimeUnit.SECONDS)
         assertEquals(HistoryDelivery.ACCEPTED, kept.single().delivery)
-        assertEquals(listOf("old speech"), firstField.getValue(service).inserted)
+        assertEquals(listOf("old speech"), bench.firstField.getValue(service).inserted)
     }
 
     // What a rotation does to a take is the take controller's (TakeControllerTest, #90). Here: what only the service
@@ -325,21 +135,21 @@ class DictationProductionLifecycleTest {
 
     /** The service counts every display change: turning there and back is still a rotation, though the display ends where it started. */
     @Test fun repeatedRotationsAndRotatingBackKeepOneTakeWithAllSpeech() {
-        val input = Input()
-        devices.add(input)
+        val input = FakeMicrophone()
+        bench.plug(input)
         val (service, _) = service(editor())
         feed(input, 1000, 1)
         rotateHidden(service, android.view.Surface.ROTATION_90)
         showPanel(service)
         feed(input, 20000, 2)
         // There and back before the editor reacts: the display ends where it started.
-        turn(service, android.view.Surface.ROTATION_0)
-        turn(service, android.view.Surface.ROTATION_90)
-        turn(service, android.view.Surface.ROTATION_0)
+        bench.turn(service, android.view.Surface.ROTATION_0)
+        bench.turn(service, android.view.Surface.ROTATION_90)
+        bench.turn(service, android.view.Surface.ROTATION_0)
         service.onFinishInputView(true)
         service.onWindowHidden()
         service.onFinishInput()
-        val last = Field(service)
+        val last = bench.Field(service)
         service.onCreateInputMethodInterface().startInput(last, editor())
         pump()
         assertEquals(0, input.releases.get())
@@ -357,7 +167,7 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun inputMethodDeclaresRotationAndResizeAsHandled() {
-        val handled = declaredConfigChanges()
+        val handled = bench.declaredConfigChanges()
         for (change in listOf(android.content.pm.ActivityInfo.CONFIG_ORIENTATION, android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE,
                 android.content.pm.ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE, android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT)) {
             assertEquals(change, handled and change)
@@ -372,14 +182,14 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun rotationDuringRecordingRecreatesPanelFromTakeAndKeepsCapture() {
-        val input = Input()
-        devices.add(input)
+        val input = FakeMicrophone()
+        bench.plug(input)
         val (service, view) = service(editor(privateField = true))
         feed(input, 20000, 1)
         decode.drain(); pump()
         assertEquals("private speech", preview(view))
 
-        val landscape = rotate(service, "+land")
+        val landscape = bench.configure(service, "+land")
         assertNotSame(view, landscape)
         assertEquals(service.getString(R.string.status_recording), status(landscape))
         assertEquals("private speech", preview(landscape))
@@ -394,7 +204,7 @@ class DictationProductionLifecycleTest {
         feed(input, 20000, 2)
         decode.drain(); pump()
         assertEquals("private speech private speech", preview(landscape))
-        val portrait = rotate(service, "+port")
+        val portrait = bench.configure(service, "+port")
         assertEquals(service.getString(R.string.status_recording), status(portrait))
         assertEquals("private speech private speech", preview(portrait))
         assertEquals(0, input.releases.get())
@@ -408,14 +218,14 @@ class DictationProductionLifecycleTest {
 
     @Test fun rotationDuringStopWaitKeepsFinishingAndInsertsOnce() {
         val gate = CountDownLatch(1)
-        val input = Input(releaseGate = gate)
-        devices.add(input)
+        val input = FakeMicrophone(releaseGate = gate)
+        bench.plug(input)
         val (service, view) = service(editor())
         feed(input, 1000, 1)
         button(view).performClick()
         assertEquals(service.getString(R.string.status_finishing), status(view))
 
-        val landscape = rotate(service, "+land")
+        val landscape = bench.configure(service, "+land")
         assertEquals(service.getString(R.string.status_finishing), status(landscape))
         assertFalse(button(landscape).isEnabled)
         gate.countDown()
@@ -427,12 +237,12 @@ class DictationProductionLifecycleTest {
     }
 
     /** The rest of the Pixel order: the old editor hides the panel and a recreated one starts input. */
-    private fun recreatedEditorTakesInput(service: DictationImeService, info: EditorInfo = editor()): Field {
-        advance(95)
+    private fun recreatedEditorTakesInput(service: DictationImeService, info: EditorInfo = editor()): TakeBench.Field {
+        bench.advance(95)
         service.onFinishInputView(false)
         service.onWindowHidden()
         service.onFinishInput()
-        val next = Field(service)
+        val next = bench.Field(service)
         service.onCreateInputMethodInterface().startInput(next, info)
         pump()
         return next
@@ -467,8 +277,8 @@ class DictationProductionLifecycleTest {
         val durationScale = android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
         durationScale.invoke(null, 0f)
         try {
-                val input = Input()
-            devices.add(input)
+                val input = FakeMicrophone()
+            bench.plug(input)
             val (service, view) = service(editor())
             feed(input, 1000, 1)
             layOut(view, 891)
@@ -504,7 +314,7 @@ class DictationProductionLifecycleTest {
                 assertTrue("action outside the panel", whole.contains(bounds))
             }
             decode.drain(); settleHistory()
-            advance(ROTATION_SETTLE_MS)
+            bench.advance(ROTATION_SETTLE_MS)
             await { decode.drain(); settleHistory(); commits == 1 }
         } finally { durationScale.invoke(null, 1f) }
     }
@@ -521,13 +331,13 @@ class DictationProductionLifecycleTest {
         file.delete()
         RotationTrace.beginProbe("app-capture-rotation")
         try {
-            val input = Input()
-            devices.add(input)
+            val input = FakeMicrophone()
+            bench.plug(input)
             val (service, view) = service(editor())
             feed(input, 1000, 1)
             val display = app.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
             shadowOf(display).setRotation(android.view.Surface.ROTATION_90)
-            val landscape = rotate(service, "+land")
+            val landscape = bench.configure(service, "+land")
             service.onWindowShown()
             button(landscape).performClick()
             await { input.releases.get() == 1 }
@@ -535,9 +345,7 @@ class DictationProductionLifecycleTest {
             settleHistory()
             service.onFinishInputView(true)
             service.onFinishInput()
-            val controller = opened.single { it.get() === service }
-            opened.remove(controller)
-            controller.destroy()
+            bench.destroy(service)
             RotationTrace.abortProbe()
             val rows = file.readLines().map { org.json.JSONObject(it) }
             fun row(event: RotationEvent) = rows.first { it.getString("event") == event.name }
@@ -566,9 +374,9 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun oldHistoryFinishesAfterReplacementStartsWithoutChangingNewPanel() {
-        val original = Input()
-        val next = Input()
-        devices.add(original); devices.add(next)
+        val original = FakeMicrophone()
+        val next = FakeMicrophone()
+        bench.plug(original, next)
         val (old, oldView) = service(editor())
         feed(original, 1000, 1)
         decode.drain(); settleHistory()
@@ -578,7 +386,7 @@ class DictationProductionLifecycleTest {
         assertEquals("", preview(oldView))
         await { !MicrophoneOwner.state().occupied }
         await { status(oldView).startsWith(old.getString(R.string.status_unable_insert)) }
-        opened.removeAt(0).destroy()
+        bench.destroy(old)
         val (replacement, view) = service(editor(privateField = true))
         assertEquals(0, next.starts.get())
         button(view).performClick()
@@ -600,16 +408,16 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun failedStartWithAndWithoutRetainedInputHasTruthfulRelease() {
-        val released = Input(startFails = true)
-        val retained = Input(startFails = true, failedReleases = 2)
-        devices.add(released); devices.add(retained)
+        val released = FakeMicrophone(startFails = true)
+        val retained = FakeMicrophone(startFails = true, failedReleases = 2)
+        bench.plug(released, retained)
         val (service, view) = service(editor())
         await { !MicrophoneOwner.state().occupied && button(view).isEnabled }
         assertEquals(1, released.releases.get())
         button(view).performClick()
         await { MicrophoneOwner.state().releaseFailed }
         assertEquals(1, retained.starts.get())
-        assertThrows(IllegalStateException::class.java) { runtime.close() }
+        assertThrows(IllegalStateException::class.java) { bench.runtime.close() }
         button(view).performClick()
         await { !MicrophoneOwner.state().occupied }
         assertEquals(3, retained.releases.get())
@@ -617,8 +425,8 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun regressionPermissionReadFailureInPrivateFieldDoesNotRetainOrInsert() {
-        val input = Input(readFails = true)
-        devices.add(input)
+        val input = FakeMicrophone(readFails = true)
+        bench.plug(input)
         val app = RuntimeEnvironment.getApplication()
         BenchmarkStore.setEnabled(app, true)
         val benchmarkDir = app.wiring.storage.recordingsRoot
@@ -641,9 +449,9 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun lateInterruptedTimingKeepsOriginalTakeAfterExplicitRestart() {
-        val original = Input()
-        val next = Input()
-        devices.add(original); devices.add(next)
+        val original = FakeMicrophone()
+        val next = FakeMicrophone()
+        bench.plug(original, next)
         val app = RuntimeEnvironment.getApplication()
         val timing = File(app.filesDir, "lab/recovery-timing.jsonl")
         fun receipts(): List<org.json.JSONObject> = if (timing.exists())
@@ -668,7 +476,8 @@ class DictationProductionLifecycleTest {
             assertNotEquals(oldId, newId)
             // Decode the late chunk alone and let its checkpoint run (and fail) first: queued
             // together with the interruption's final save, History keeps only the newer one.
-            decode.runOne(); settleHistory()
+            if (decode.waiting > 0) decode.one()
+            settleHistory()
             decode.drain(); settleHistory()
             // Late decode work may be queued after the first drain; keep draining while waiting.
             await { decode.drain(); receipts().any { it.optString("phase") == "checkpointFailed" } &&
@@ -680,8 +489,8 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun regressionLockDecodeFailureKeepsPrefixAndWarnsWithoutBenchmarkFallback() {
-        val input = Input()
-        devices.add(input)
+        val input = FakeMicrophone()
+        bench.plug(input)
         val app = RuntimeEnvironment.getApplication()
         BenchmarkStore.setEnabled(app, true)
         val benchmarkDir = app.wiring.storage.recordingsRoot
@@ -693,7 +502,7 @@ class DictationProductionLifecycleTest {
             val prefix = rows().single()
             failLoudDecode = true
             feed(input, 20000, 2)
-            screenOff()
+            bench.lock()
             await { !MicrophoneOwner.state().occupied }
             await { flushes.get() == 1 }
             decode.drain(); settleHistory()
@@ -708,8 +517,8 @@ class DictationProductionLifecycleTest {
     }
 
     @Test fun regressionUnexpectedEndSaveFailureKeepsPrefixAndWarnsWithoutBenchmarkFallback() {
-        val input = Input()
-        devices.add(input)
+        val input = FakeMicrophone()
+        bench.plug(input)
         val app = RuntimeEnvironment.getApplication()
         BenchmarkStore.setEnabled(app, true)
         val benchmarkDir = app.wiring.storage.recordingsRoot
@@ -746,8 +555,8 @@ class DictationProductionLifecycleTest {
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun regressionUnexpectedEndPanelShowsInactiveRingAndStopSemantics() {
         val gate = CountDownLatch(1)
-        val input = Input(releaseGate = gate)
-        devices.add(input)
+        val input = FakeMicrophone(releaseGate = gate)
+        bench.plug(input)
         val (service, view) = service(editor())
         val ring = view.findViewById<RecordingRingView>(R.id.recording_ring)
         val size = (200 * service.resources.displayMetrics.density).toInt()

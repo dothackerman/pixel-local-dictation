@@ -132,3 +132,13 @@ Supersedes the #81 workflow for Lab run inputs. The wrapper's data verbs now add
 lab app. Inputs go under `DIR/labrun-inputs/` and `phone push DIR` puts them in
 `files/lab/labrun-inputs/`. `phone measure` runs on those files and reports the changed outputs.
 It rejects `inputs=` and neither stages owner data nor removes the pushed inputs.
+
+## Amendment (2026-11-30): Lab run configuration at the lab-folder root
+
+Inputs (recordings, receipts) stay under `labrun-inputs/`; `historical-full` measurement requires them in
+`labrun-inputs/benchmark/`. Configuration naming those inputs is read from the root of `files/lab`:
+`measurement.json` and `variant.json` (`MeasurementRun`), `historical-manifest.json`
+(`MeasurementRun`, historical mode) and `baseline-parity.json` (`PanelPerformanceTest`). Results
+(`result.json`, `profile.json`, `panel-performance-LABEL.json`) land there too. Configuration is
+written for the run, not owner data, so it sits beside its outputs rather than among the inputs; every
+path it names must resolve inside the lab folder.

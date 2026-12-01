@@ -6,8 +6,6 @@ the lab app's instrumentation can act on release (`pm clear ch.og.dictation`). C
 and device-test sources. Only the clipboard rule exempts `ch/og/dictation/storage/` in the app's
 source sets. A banned call needs a named exception. EXCEPTIONS is empty; unused exceptions fail.
 
-Also checked: app and test manifest carry the build marker entry the wrapper reads.
-
 python3 tools/storage_guard.py   prints each problem; exit 1 when any exists.
 """
 import re
@@ -19,13 +17,12 @@ from kotlin_source import code
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('app/src/main', 'app/src/release', 'app/src/benchmark', 'app/src/androidTest')
 STORAGE = tuple(f'{source}/kotlin/ch/og/dictation/storage/' for source in SOURCES[:3])
-MANIFESTS = ('app/src/main/AndroidManifest.xml', 'app/src/androidTest/AndroidManifest.xml')
-MARKER = re.compile(r'android:name="ch\.og\.dictation\.build"\s+android:value="\$\{buildMarker\}"')
 
 RULES = {name: re.compile(pattern) for name, pattern in {
     'clipboard service': r'\bCLIPBOARD_SERVICE\b|\bClipboardManager\b',
     'process execution': r'\bProcessBuilder\b|\.\s*exec\s*\(',
-    'test-automation shell': r'\bexecuteShellCommand(Rw|Rwe)?\b|\bUiDevice\b',
+    'test-automation shell': (r'\bexecuteShellCommand(Rw|Rwe)?\b|\bUiDevice\b|\badoptShellPermissionIdentity\b|'
+                              r'\bgrantRuntimePermission\b|\brevokeRuntimePermission\b'),
 }.items()}
 
 # path -> {banned kind: why it is still needed}. A new entry needs a reason that survives review.
@@ -60,14 +57,8 @@ def problems(root=ROOT, exceptions=None):
     return found
 
 
-def marker_problems(root=ROOT):
-    """App and test manifest both carry the build marker entry Gradle fills in."""
-    return [f'{name}: no build marker entry' for name in MANIFESTS
-            if not MARKER.search((Path(root) / name).read_text(encoding='utf-8'))]
-
-
 def main():
-    found = problems() + marker_problems()
+    found = problems()
     if found:
         print('\n'.join(found), file=sys.stderr)
     return 1 if found else 0

@@ -1,5 +1,6 @@
 package ch.og.dictation.panel
 
+import ch.og.dictation.Golden
 import java.io.File
 import org.robolectric.RuntimeEnvironment
 
@@ -12,17 +13,12 @@ import org.robolectric.RuntimeEnvironment
 object GoldenFrames {
     const val RULE = "A differing frame or image stops the work: the owner decides from the BEFORE/AFTER pairs; " +
         "text alone is not accepted."
-    private val folder = File("src/test/golden/panel-frames")
     private fun images(side: String, scenario: String) = File(PanelImages.GALLERY, "$side/sequences/$scenario")
 
     fun check(scenario: String, lines: List<String>) {
-        val golden = File(folder, "$scenario.txt")
-        if (System.getProperty("golden.update") == "true") {
-            folder.mkdirs()
-            golden.writeText(lines.joinToString("\n", postfix = "\n"))
-        }
-        val expected = if (golden.isFile) golden.readLines() else emptyList()
-        if (expected == lines) {
+        val golden = Golden("panel-frames", scenario, lines)
+        val expected = golden.expected
+        if (golden.matches) {
             images("before", scenario).deleteRecursively()
             images("after", scenario).deleteRecursively()
             return
@@ -32,7 +28,7 @@ object GoldenFrames {
             PanelImages.write(images("after", scenario), numbered(lines))
         }.exceptionOrNull()
         throw AssertionError(buildString {
-            appendLine("panel-frame sequence of scenario $scenario differs from ${golden.path}")
+            appendLine("panel-frame sequence of scenario $scenario differs from ${golden.file.path}")
             appendLine("--- golden")
             expected.forEach { appendLine(it) }
             appendLine("+++ this run")

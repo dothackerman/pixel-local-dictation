@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import build_marker
+import device_classes
 
 ANDROID = 'xmlns:android="http://schemas.android.com/apk/res/android"'
 
@@ -139,14 +140,21 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(['test APK: no build marker'], self.problems(owner, test, None))
         self.assertEqual(['release: malformed build marker layout=owner'], self.problems('layout=owner', test, test))
 
+    def test_a_source_manifest_without_the_build_marker_entry_fails(self):
+        entry = '<meta-data android:name="ch.og.dictation.build" android:value="${buildMarker}" />'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, body in (('app/src/main/AndroidManifest.xml', entry), ('app/src/androidTest/AndroidManifest.xml', '')):
+                (root / name).parent.mkdir(parents=True)
+                (root / name).write_text(f'<manifest><application>{body}</application></manifest>')
+            self.assertEqual(['app/src/androidTest/AndroidManifest.xml: no build marker entry'],
+                             build_marker.source_problems(root))
+        self.assertEqual([], build_marker.source_problems())
+
 
 class WrapperTests(unittest.TestCase):
     def test_the_phone_wrapper_reads_the_same_entry_and_accepts_the_same_values(self):
-        import importlib.machinery
-        import importlib.util
-        loader = importlib.machinery.SourceFileLoader('phone_for_marker', str(Path(__file__).with_name('phone')))
-        wrapper = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-        loader.exec_module(wrapper)
+        wrapper = device_classes.wrapper(Path(__file__).resolve().parents[1])
         self.assertEqual(build_marker.NAME, wrapper.MARKER_NAME)
         build = 'commit=' + 'a' * 40 + ';hash=' + 'b' * 64
         for value, valid in (('layout=test;' + build, True), ('layout=owner;' + build, True),

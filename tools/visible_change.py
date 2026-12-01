@@ -32,13 +32,10 @@ RENDERERS = ('ch.og.dictation.panel.PanelGalleryTest', 'ch.og.dictation.Settings
 
 def gradle_render(gallery):
     """Runs the rendering host tests again. A differing golden sequence fails the run; its images are the result."""
-    from quality import jvm_environment
+    from quality import gradle_environment
     shutil.rmtree(gallery / 'after', ignore_errors=True)
     shutil.rmtree(gallery / 'before' / 'sequences', ignore_errors=True)
-    environment = jvm_environment(ROOT, os.environ.copy())
-    conventional_sdk = Path.home() / 'Android/Sdk'
-    if 'ANDROID_HOME' not in environment and conventional_sdk.is_dir():
-        environment['ANDROID_HOME'] = str(conventional_sdk)
+    environment = gradle_environment(ROOT, os.environ.copy())
     command = [str(ROOT / 'gradlew'), '--offline', '-q', 'testBenchmarkUnitTest', '--rerun']
     for renderer in RENDERERS:
         command += ['--tests', renderer]

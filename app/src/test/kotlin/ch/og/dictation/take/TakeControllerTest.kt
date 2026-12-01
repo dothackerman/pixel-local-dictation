@@ -1,25 +1,21 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.R
-import ch.og.dictation.audio.MicrophoneCapture
+import ch.og.dictation.openTake
 import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.diagnostics.StartupTrace
+import ch.og.dictation.diagnostics.TraceDiagnostics
 import ch.og.dictation.history.HistoryCompletion
 import ch.og.dictation.history.HistoryDelivery
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.HistoryStore
-import ch.og.dictation.history.HistoryTakeOutput
 import ch.og.dictation.panel.PanelChoice
 import ch.og.dictation.panel.PanelFrame
-import ch.og.dictation.recognition.Chunk
-import ch.og.dictation.recognition.DictationRuntime
-import ch.og.dictation.recognition.Recognizer
-import ch.og.dictation.recognition.Segmenter
-import ch.og.dictation.recognition.Variant
+import ch.og.dictation.recognition.Engine
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -33,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -108,51 +105,6 @@ class TakeControllerTest {
         }
     }
 
-    /** The microphone: it reads what [say] feeds; its end is the recorder's own stop, or [endUnexpectedly]. */
-    private class Input : Recorder.AudioInput {
-        override val bufferSize = 8
-        private val frames = LinkedBlockingQueue<ShortArray>()
-        /** The platform recording was started (by the take's start and by each resume) and stopped (by each pause and by Stop). */
-        val starts = AtomicInteger()
-        val stops = AtomicInteger()
-        val releases = AtomicInteger()
-        /** The platform cannot stop the recording: a pause fails. */
-        @Volatile var stopFails = false
-        /** The platform cannot start the recording again: a resume fails. */
-        @Volatile var restartFails = false
-        /** The release waits for it: the microphone stays owned meanwhile. */
-        @Volatile var releaseGate: CountDownLatch? = null
-        /** So many releases fail first: the platform does not confirm them. */
-        @Volatile var failedReleases = 0
-        @Volatile var reader: Thread? = null
-        override fun start() {
-            if (starts.incrementAndGet() > 1 && restartFails) error("synthetic restart failure")
-            frames.clear()
-        }
-        override fun read(buffer: ShortArray): Int {
-            reader = Thread.currentThread()
-            val frame = frames.take()
-            frame.copyInto(buffer)
-            return if (frame.isEmpty()) -1 else frame.size
-        }
-        override fun stop() {
-            stops.incrementAndGet()
-            frames.offer(shortArrayOf())
-            if (stopFails) error("synthetic stop failure")
-        }
-        override fun release() {
-            releaseGate?.await()
-            if (releases.incrementAndGet() <= failedReleases) error("synthetic release failure")
-        }
-        fun say() { frames.add(shortArrayOf(1000)) }
-        /** The platform ends the recording by itself; the recorder's read thread has ended when this returns. */
-        fun endUnexpectedly() {
-            frames.add(shortArrayOf())
-            reader!!.join(2000)
-            assertFalse(reader!!.isAlive)
-        }
-    }
-
     /** The editor's field. [shows]: what was written can be read back; false is an editor that answers the write and shows nothing (yet). */
     private inner class Field : EditorConnection {
         val written = mutableListOf<String>()
@@ -193,19 +145,19 @@ class TakeControllerTest {
 
     /** The owner's recording switch (lab build). */
     private var recordings = false
-    /** How often a take's audio was offered for saving. */
+    /** How often a take's audio was saved. */
     private var recordingSaves = 0
     /** The lab build traces startup: each take begun in the startup trace gets the next id. */
     private var startupTrace = false
     private var startupTakes = 0
     /** The take ids the panel's geometry was observed for. */
     private val geometryTakes = mutableListOf<String?>()
-    private val lab = object : TakeLab {
+    private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
         override fun beginStartupTake(): String? = if (startupTrace) "startup-${++startupTakes}" else null
         override fun observeGeometry(take: String?) { geometryTakes += take }
-        override fun recordingEnabled(liveCheck: Boolean) = recordings
-        override fun saveRecording(enabled: Boolean, pcm: ByteArray, result: TakeResult) { recordingSaves++ }
+        override fun recordingEnabled() = recordings
+        override fun saveRecording(pcm: ByteArray, result: TakeResult) { recordingSaves++ }
     }
 
     private val log = object : TakeLog {
@@ -217,12 +169,12 @@ class TakeControllerTest {
     private val folder: File = Files.createTempDirectory("take-controller").toFile()
     private val host = Host()
     private val scheduler = Scheduler()
-    private val input = Input()
+    private val input = FakeMicrophone()
     private val field = Field()
     /** The connection Android hands out now: the starting field's, until another editor starts input. */
     private var live: EditorConnection? = field
     private val rotations = Rotations()
-    private val diagnostics = TakeDiagnostics()
+    private val diagnostics = TraceDiagnostics(lab)
     private val flushes = AtomicInteger()
     /** While set, decoding waits in [heldDecodes]: its output is late, whatever happened to the take meanwhile. */
     @Volatile private var holdDecode = false
@@ -234,51 +186,31 @@ class TakeControllerTest {
     private fun runHeldHistory() { holdHistory = false; while (true) (heldHistory.poll() ?: return).run() }
     /** Recognition fails: no text comes out of the take. */
     @Volatile private var decodeFails = false
-    private val runtime = DictationRuntime(Variant.HISTORICAL_INT8, Executor { if (holdDecode) heldDecodes.add(it) else it.run() },
-        { Recognizer { if (decodeFails) error("synthetic decode failure") else "word" } }, {
-        object : Segmenter {
-            override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-            override fun flush(): List<Chunk> { flushes.incrementAndGet(); return emptyList() }
-            override fun reset() {}
-        }
-    })
+    private val runtime = syntheticRuntime(Executor { if (holdDecode) heldDecodes.add(it) else it.run() },
+        passThroughSegments(onFlush = { flushes.incrementAndGet() })) { if (decodeFails) error("synthetic decode failure") else "word" }
     private var opened = 0
     /** The next take's recorder cannot be created. */
     private var recorderFails = false
     /** Each take's output as the controller handed it over: what a take's callbacks arrive on. */
     private val outputs = mutableListOf<TakeOutput>()
-    private val opener = TakeOpener {
-        object : TakeOpener.Opening {
-            override fun liveCheck() = false
-            override fun capture(onStarted: () -> Unit, feedback: RecordingFeedback, onInterrupted: () -> Unit): MicrophoneCapture {
-                if (recorderFails) error("synthetic recorder failure")
-                return MicrophoneCapture(onStarted, feedback, onInterrupted, Recorder { input })
-            }
-            override fun open(
-                output: TakeOutput, capture: TakeCapture, executor: Executor, observer: TimelineObserver?, retentionEligible: Boolean,
-                notice: (HistoryNotice) -> Unit, attached: (history: HistoryTakeOutput, receipt: () -> JSONObject?) -> Unit,
-            ): TakeSession {
-                opened++
-                outputs += output
-                val history = HistoryTakeOutput(output, { HistoryStore(File(folder, "history")) },
-                    Executor { if (holdHistory) heldHistory.add(it) else it.run() },
-                    { notice(HistoryNotice.SAVE) }, delivery = executor)
-                attached(history) { null }
-                return runtime.open(capture, history, executor, observer, retentionEligible = retentionEligible).also { it.start() }
-            }
-        }
+    private val engine = Engine.prepared(runtime)
+    /** The service's opening (History's notices included) on the test's recorder, History folder and History executor. */
+    private val opener = TakeOpener { start ->
+        if (recorderFails) error("synthetic recorder failure")
+        opened++
+        outputs += start.output
+        openTake(start, Recorder { input }, engine, { HistoryStore(File(folder, "history")) },
+            Executor { if (holdHistory) heldHistory.add(it) else it.run() })
     }
     /** Every controller of this test and whether it was destroyed already; each is destroyed when the test ends. */
     private val controllers = mutableMapOf<TakeController, Boolean>()
     private fun controllerOn(host: Host) =
-        TakeController(host, scheduler, opener, EditorPort { live }, diagnostics, rotations, lab, log).also { controllers[it] = false }
+        TakeController(host, scheduler, opener, EditorPort { live }, diagnostics, rotations, MicrophoneOwner, log).also { controllers[it] = false }
     private val controller = controllerOn(host)
 
-    @Before fun freeMicrophone() {
-        assertFalse(MicrophoneOwner.state().occupied)
-        MicrophoneOwner.acceptExplicitStart()
-        MicrophoneOwner.observe(controller.microphoneOwnerListener)
-    }
+    @get:Rule val owner = FreeMicrophoneOwner()
+
+    @Before fun observeMicrophone() { MicrophoneOwner.observe(controller.microphoneOwnerListener) }
 
     /** The service's onDestroy, in its order. */
     private fun destroy(controller: TakeController) {
@@ -294,21 +226,13 @@ class TakeControllerTest {
         runHeldDecodes()
         runHeldHistory()
         controllers.keys.toList().forEach { destroy(it) }
-        await {
-            if (MicrophoneOwner.state().releaseFailed) MicrophoneOwner.retryRelease()
-            !MicrophoneOwner.state().occupied
-        }
+        owner.free(listOf(input), ::await)
+        scheduler.drain() // The take ends when the capture's callback runs.
         runtime.close().join()
-        MicrophoneOwner.acceptExplicitStart()
         folder.deleteRecursively()
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (System.nanoTime() < deadline) { scheduler.drain(); if (condition()) return; Thread.sleep(2) }
-        scheduler.drain()
-        assertTrue("timed out waiting for the take", condition())
-    }
+    private fun await(condition: () -> Boolean) = awaitTake(step = scheduler::drain, condition = condition)
 
     private fun openPanel() {
         controller.inputStart(EditorRetention.ELIGIBLE, FIELD_PACKAGE, FIELD)
@@ -1447,6 +1371,34 @@ class TakeControllerTest {
         controller.cancelAndReturn()
         assertEquals(1, host.returns)
         assertEquals(1, opened)
+    }
+
+    /**
+     * Screen off while a discarded take's microphone is still being released (PA4): the take is still
+     * active, so the lock interrupts it. Pinned as it is: the panel drops the running take's Stop glyph and
+     * discard label at once, says Stopping until the release, then rests idle; nothing is written or kept.
+     * Skipping a discarded take there would keep the glyph and the label until the release, and Back would
+     * then neither open a choice nor end the session ([backWhileADiscardedTakesMicrophoneIsStillReleasedOpensNoChoice]).
+     */
+    @Test fun screenOffWhileADiscardedTakesMicrophoneIsStillReleasedLeavesThePanelStoppingThenIdle() {
+        val gate = CountDownLatch(1)
+        input.releaseGate = gate
+        recordingWithSpeech()
+        controller.cancelAndReturn()
+        controller.onDiscardAction()
+        assertTrue(controller.takeActive)
+        assertEquals("stopping", status())
+        assertTrue("the discarded take still shows as running until its release", frame().stopGlyph)
+        assertEquals(R.string.discard_recording, frame().backLabel)
+        controller.screenOff()
+        assertEquals("stopping", status())
+        assertFalse("the lock ends the running take on the panel", frame().stopGlyph)
+        assertEquals(R.string.back_to_keyboard, frame().backLabel)
+        assertEquals(null, frame().choice)
+        gate.countDown()
+        awaitDiscardFinal()
+        assertIdlePanel()
+        assertEquals(0, host.returns)
     }
 
     /** Guard: the callback order of the Cancel choices, as a table: what each input makes the controller do at its ports, in order. */

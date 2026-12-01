@@ -16,23 +16,38 @@ class Wiring private constructor(
     val recorderFactory: () -> Recorder,
     /** Where this build keeps each kind of data. */
     val storage: Storage,
-    private val engineSource: Lazy<Engine>,
+    private val engineSource: EngineSource,
 ) {
-    /** Created once, on first use: editing Settings or the Dictionary never loads speech recognition. */
-    val engine: Engine get() = engineSource.value
+    /** The engine, created on first use, and how the app builds one on a storage (null: a test gave it). */
+    private class EngineSource(val engine: Lazy<Engine>, val forStorage: ((Storage) -> Engine)?)
 
-    /** A derived value; unchanged parts, the engine included, are shared. */
+    /** Created once, on first use: editing Settings or the Dictionary never loads speech recognition. */
+    val engine: Engine get() = engineSource.engine.value
+
+    /**
+     * A derived value; unchanged parts are shared. A new [storage] gets a new app engine, created on
+     * first use, so its Dictionary and lab folder are that storage's; an engine a test gave is kept.
+     */
     fun with(
         recorderFactory: () -> Recorder = this.recorderFactory,
         storage: Storage = this.storage,
         engine: Engine? = null,
-    ) = Wiring(recorderFactory, storage, engine?.let { lazyOf(it) } ?: engineSource)
+    ): Wiring {
+        val factory = engineSource.forStorage
+        val source = when {
+            engine != null -> EngineSource(lazyOf(engine), null)
+            factory != null && storage !== this.storage -> EngineSource(lazy { factory(storage) }, factory)
+            else -> engineSource
+        }
+        return Wiring(recorderFactory, storage, source)
+    }
 
     companion object {
         fun forApp(context: Context): Wiring {
             val app = context.applicationContext
             val storage = Storage.forApp(app)
-            return Wiring(::Recorder, storage, lazy { Engine.forApp(app, storage) })
+            val engineFor = { on: Storage -> Engine.forApp(app, on) }
+            return Wiring(::Recorder, storage, EngineSource(lazy { engineFor(storage) }, engineFor))
         }
     }
 }

@@ -62,8 +62,9 @@ def device_classes(root):
     return found
 
 
-def wrapper(root):
-    loader = importlib.machinery.SourceFileLoader('phone_wrapper_for_device_classes', str(Path(root) / WRAPPER))
+def wrapper(root=ROOT):
+    """tools/phone of this checkout, loaded as a module; the one loader the host checks share."""
+    loader = importlib.machinery.SourceFileLoader('phone_wrapper', str(Path(root) / WRAPPER))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
     return module
@@ -137,10 +138,9 @@ def wrapper_problems(root, package, classes):
     if harness is None:
         return found + [f'{SOURCES}: the Lab run harness {package}.LabRun is missing']
     text = harness[1]
-    lab = LAB_FOLDER
     inputs = re.search(r'const\s+val\s+INPUTS\s*=\s*"([^"]*)"', text)
-    if not inputs or lab + '/' + inputs.group(1) != phone.LAB_RUN_INPUTS:
-        found.append(f'{harness[2]}: INPUTS must name the folder the wrapper names, {phone.LAB_RUN_INPUTS}, inside {lab}')
+    if not inputs or LAB_FOLDER + '/' + inputs.group(1) != phone.LAB_RUN_INPUTS:
+        found.append(f'{harness[2]}: INPUTS must name the folder the wrapper names, {phone.LAB_RUN_INPUTS}, inside {LAB_FOLDER}')
     for line in (phone.LAB_RUN_COMPLETED, phone.LAB_RUN_INCOMPLETE):
         if f'"{line}"' not in text:
             found.append(f'{harness[2]}: the harness must report "{line}", which the wrapper reads')

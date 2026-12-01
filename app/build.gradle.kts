@@ -93,7 +93,7 @@ androidComponents.onVariants { variant ->
     }
 }
 
-// No other build type exists, so no debuggable build resolves owner folders.
+// No third build type: release and the lab build (benchmark) are the only ones.
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("debug")) { it.enable = false }
 // Release has host tests too: the gate asserts the owner paths and marker on the release variant.
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { variant ->

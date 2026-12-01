@@ -4,8 +4,6 @@ import ch.og.dictation.R
 import ch.og.dictation.wiring
 import android.content.Context
 
-enum class HistoryNotice { SAVE, INCOMPLETE, RECEIPT, DELETE }
-
 /** Stores only warning kinds, never transcript content or take identifiers. */
 class HistoryNotices(private val read: () -> Set<String>, private val write: (Set<String>) -> Unit) {
     companion object { private val lock = Any() }

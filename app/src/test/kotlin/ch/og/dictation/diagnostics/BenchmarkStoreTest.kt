@@ -54,7 +54,7 @@ class BenchmarkStoreTest {
 
     @Test fun saveCountDelete() {
         val dir = File(Files.createTempDirectory("bench").toFile(), "benchmark")
-        val store = BenchmarkStore(dir)
+        val store = BenchmarkStore(dir, savesRecordings = true)
         assertEquals(0, store.takeCount()); assertTrue(store.deleteAll())
         store.save(ByteArray(4), 16_000, "{}", "a")
         store.save(ByteArray(4), 16_000, "{}", "b")
@@ -66,7 +66,7 @@ class BenchmarkStoreTest {
 
     @Test fun regressionInterruptedResultsNeverCreateBenchmarkArtifacts() {
         val dir = File(Files.createTempDirectory("bench-interrupted").toFile(), "benchmark")
-        val store = BenchmarkStore(dir)
+        val store = BenchmarkStore(dir, savesRecordings = true)
         val completed = TakeResult(TakeOutcome.COMPLETED, "ordinary result", emptyMap(), retentionEligible = true)
 
         for (outcome in listOf(TakeOutcome.COMPLETED, TakeOutcome.FAILED)) {
@@ -80,6 +80,17 @@ class BenchmarkStoreTest {
         assertNotNull(store.saveIfEligible(true, completed, ByteArray(4), 16_000, "ordinary text"))
         assertEquals(setOf("json", "wav"), dir.listFiles()!!.map { it.extension }.toSet())
         assertFalse(BenchmarkStore.recordingEnabled(true, liveReceipt = true))
+        dir.parentFile?.deleteRecursively()
+    }
+
+    /** Release is the product only (ADR-029): a store of a build that saves no recordings writes nothing, whatever it is asked. */
+    @Test fun aBuildThatSavesNoRecordingsWritesNone() {
+        val dir = File(Files.createTempDirectory("bench-release").toFile(), "benchmark")
+        val store = BenchmarkStore(dir, savesRecordings = false)
+        val completed = TakeResult(TakeOutcome.COMPLETED, "ordinary result", emptyMap(), retentionEligible = true)
+        assertNull(store.saveIfEligible(true, completed, ByteArray(4), 16_000, "ordinary text"))
+        assertTrue(runCatching { store.save(ByteArray(4), 16_000, "{}") }.isFailure)
+        assertFalse(dir.exists())
         dir.parentFile?.deleteRecursively()
     }
 }

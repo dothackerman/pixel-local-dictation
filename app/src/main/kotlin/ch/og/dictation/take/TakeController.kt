@@ -1,13 +1,13 @@
 package ch.og.dictation.take
 
-import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.diagnostics.RotationEvent
-import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.history.HistoryDelivery
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.HistoryTakeOutput
+import ch.og.dictation.ime.EditorAccess
 import ch.og.dictation.ime.InputSession
+import ch.og.dictation.ime.Insertion
 import ch.og.dictation.ime.commitToInput
 import ch.og.dictation.panel.HeldPanel
 import ch.og.dictation.panel.PanelChoice
@@ -35,42 +35,66 @@ class TakeController(
     /** Take diagnostics: every traced event gets the take's facts as arguments (see [traceFacts]). */
     private val diagnostics: TakeDiagnostics,
     private val rotations: RotationCounter,
-    private val lab: TakeLab,
+    /** The one microphone's ownership, shared by every service of the process. */
+    private val microphone: TakeMicrophone,
     private val log: TakeLog,
 ) {
     companion object {
         /** The second read-back after a write that was not seen in the field at once (ADR-010). */
         const val CONFIRM_DELAY_MS = 100L
     }
-    private var feedback: RecordingFeedback? = null
-    /** The ring follows [feedback]'s live loudness; otherwise it rests. */
+    /** The ring follows the newest take's live loudness ([Take.feedback]); otherwise it rests. */
     private var ringLive = false
-    private var captureEnded: () -> Boolean = { false }
     /** What the panel says and what its microphone does; stored at each change and read only for the frame ([panelState]). */
     private var phase = PanelPhase.OPENING
     private var previewText = ""
     private var editorRetentionEligible = false
-    /** Kept for panel recreation throughout this take; never recomputed from later focus. */
+    /**
+     * Kept for panel recreation throughout this take; never recomputed from later focus. A panel fact: the
+     * private-field line stays after the take until the next automatic start clears it ([inputViewStart]).
+     */
     private var takeRetentionEligible: Boolean? = null
-    /** Only saving audio needs a banner; experiment receipts remain out of the normal panel. */
+    /**
+     * Only saving audio needs a banner; experiment receipts remain out of the normal panel. A panel fact:
+     * decided (and shown) before the take's record exists, and shown after the take until the next start.
+     */
     private var saveTake = false
     private val session = InputSession()
     /** Set while a hand-back to the keyboard is pending, so the panel does not start a new take. */
     private var returning = false
-    /** Input session the current take's panel is attached to. */
-    private var recordingToken: Long? = null
-    /** Authority to insert: granted by Stop to the panel's session; text goes there or nowhere. */
-    private var authority: Long? = null
-    private var take: TakeSession? = null
     /**
-     * The per-take record: made when a take starts and kept, as [latest], until the next one starts.
-     * Its identity is the take's: every callback of a take holds its record, and one whose record is
-     * no longer [latest] is stale and changes nothing.
+     * The per-take record: made when a take starts and kept, as [latest], until the next one starts. It
+     * holds all of its take's state and is the take's output: every callback of the take arrives on its
+     * own record, and one whose record is no longer [latest] is stale and changes nothing ([live]). What
+     * the take owns while its capture runs ends with it ([end]); the next take drops the record.
      */
-    private class Take(
+    private inner class Take(
         /** The take's number in the trace, counted from 1. */
         val number: Long,
-    ) {
+        /** The take's diagnostics, from its start: whether its audio is saved ([saveTake]), its startup-trace id. */
+        private val trace: TakeTrace,
+    ) : TakeOutput {
+        /** The take's session; null until it is open and after [end]. */
+        var takeSession: TakeSession? = null
+        /** Input session the take's panel is attached to. */
+        var recordingToken: Long? = null
+        /** Authority to insert: granted by Stop to the panel's session; text goes there or nowhere. */
+        var authority: Long? = null
+        /** The take's live loudness; the panel's ring follows it while [ringLive]. Gone once the panel rests ([endLiveParts]). */
+        var feedback: RecordingFeedback? = null
+        /** The capture ended by itself, unexpectedly (set on the capture's thread). */
+        val captureEnded = AtomicBoolean(false)
+        /** The take's capture release failed; the microphone press retries it. */
+        var releaseRetry = false
+        /** Newest preview of the take, shown again when the panel returns from a hold. */
+        var latestPreview = ""
+        /** The History side of the take: a late pass of the read-back corrects its delivery receipt. */
+        var history: HistoryTakeOutput? = null
+        /** The read-back of a write that could not be confirmed at once; the second look is pending. */
+        var pendingConfirm: PendingConfirm? = null
+        /** Lab build: the take's live receipt, once it is open. */
+        var receipt: TakeReceipt = TakeReceipt.None
+        private var attempted = false
         /** The field the take started in; after a rotation hold only this field may regain insert authority (ADR-010). */
         var field: FieldIdentity? = null
         var connection: EditorConnection? = null
@@ -92,6 +116,54 @@ class TakeController(
         var stopWait = false
         /** The read-back wait: this take ended with a write that was not seen in the field at once; the second look is pending ([confirmLater]). */
         var readBackWait = false
+
+        /** This is the newest take: its callbacks still count. A stale record's callbacks change nothing. */
+        val live: Boolean get() = this === latest
+
+        /**
+         * The take's capture ownership ended (its outcome is in, or an interrupted take's microphone is
+         * released): what it held on the panel's session goes. Its flags stay for the panel until the next take.
+         */
+        fun end() {
+            takeSession = null
+            recordingToken = null
+            authority = null
+            releaseRetry = false
+            latestPreview = ""
+            history = null
+            pendingConfirm = null
+            startupTake = null
+        }
+
+        /** The one place a stale take's callbacks are dropped: [action] runs only while this record is [live]. */
+        private inline fun <T> ifLive(stale: T, action: () -> T): T = if (live) action() else stale
+
+        override fun preview(text: String) = ifLive(Unit) { publishPreview(this, text) }
+        override fun captureReleaseFailed() = ifLive(Unit) {
+            releaseRetry = true
+            showPhase(PanelPhase.RELEASE_FAILED)
+        }
+        override fun commit(text: String) = commitForSession(this, ifLive(null) { authority }, text) { attempted = true }
+        override fun commit(text: String, allowed: () -> Boolean) =
+            commitForSession(this, ifLive(null) { authority }, text, allowed) { attempted = true }
+        override fun commitAttempted() = attempted
+        override fun returnToKeyboard(): Boolean {
+            if (!session.matches(ifLive(null) { authority })) return false
+            // Switching the IME can synchronously invalidate input. The result has
+            // already been submitted; do not turn that hand-back into cancellation.
+            returning = true
+            return try { host.returnToKeyboard() }
+            finally { scheduler.post { returning = false } }
+        }
+        override fun finished(result: TakeResult, pcm: ByteArray) {
+            // Synchronous on the main thread; the outcome is in once the panel's part is decided ([takeFinished]).
+            // A write that is still being read back reports its terminal event at the second look.
+            val lateLook = pendingConfirm != null && !result.interrupted && result.outcome == TakeOutcome.COMMIT_REJECTED
+            if (!lateLook) diagnostics.terminal(result.outcome, number)
+            trace.finished(result, pcm, receipt)
+            ifLive(Unit) { takeFinished(this, result); return }
+            outcomeIn(this) // A stale take only brings its outcome in.
+        }
     }
     /** The newest take's record, also after it ended; null before the first take. */
     private var latest: Take? = null
@@ -105,11 +177,10 @@ class TakeController(
      * panel shown again starts no take by itself; only the microphone press does ([startRecording]).
      */
     private var autoStartLatched = false
-    private var releaseRetry = false
     private var previewAllowed = false
     private var destroyed = false
-    /** The service registers and removes it with [MicrophoneOwner]. */
-    val microphoneOwnerListener: (MicrophoneOwner.State) -> Unit = {
+    /** The service registers and removes it with the microphone's owner. */
+    val microphoneOwnerListener: (MicrophoneState) -> Unit = {
         scheduler.post { if (!destroyed) updateSharedMicrophone() }
     }
     private var inputViewVisible = false
@@ -122,10 +193,6 @@ class TakeController(
      * keeps of it ([outcomeIn]), or until the second look of its read-back wait. No new take starts meanwhile.
      */
     private var outcomePending: Take? = null
-    /** The read-back of a write that could not be confirmed at once; the second look is pending. */
-    private var pendingConfirm: PendingConfirm? = null
-    /** The History side of the current take: a late pass of the read-back corrects its delivery receipt. */
-    private var takeHistory: HistoryTakeOutput? = null
     /**
      * The finished text of a take that could not be inserted (plan B): held in memory only while
      * the Unable to insert text state shows; never written or logged. Cleared by Discard text, Back
@@ -152,15 +219,16 @@ class TakeController(
                 else rotationSettled()
             }
         },
-        panelSettled = { if (!rotationHold.holding && inputViewVisible && session.matches(recordingToken)) rotationSettled() },
+        panelSettled = { if (!rotationHold.holding && inputViewVisible && session.matches(latest?.recordingToken)) rotationSettled() },
         panelRequest = { if (rotationHold.holding && inputStarted && !inputViewVisible && !destroyed) host.requestPanel() })
-    /** Newest preview of the current take, shown again when the panel returns from a hold. */
-    private var latestPreview = ""
 
     /** A take exists from the start of recording until its text is committed or dropped. */
-    val takeActive: Boolean get() = take?.active == true
+    val takeActive: Boolean get() = latest?.takeSession?.active == true
 
-    /** Lab build: the current take's id in the startup trace; the service reads it for the panel's draw and geometry. */
+    /**
+     * Lab build: the current take's id in the startup trace; the service reads it for the panel's draw and geometry.
+     * Begun before the take's record exists (the panel's geometry is observed for it); its take's [Take.end] clears it.
+     */
     var startupTake: String? = null
         private set
 
@@ -199,10 +267,10 @@ class TakeController(
 
     /** The panel's microphone disk. */
     fun microphonePressed() {
-        if (MicrophoneOwner.state().releaseFailed) {
-            releaseRetry = false
+        if (microphone.state().releaseFailed) {
+            latest?.releaseRetry = false
             showPhase(PanelPhase.STOPPING)
-            MicrophoneOwner.retryRelease()
+            microphone.retryRelease()
         } else if (takeActive) stopAndInsert() else startRecording()
     }
 
@@ -228,7 +296,7 @@ class TakeController(
         session.resume()
         editorEvent(EditorEvent.INPUT_VIEW_START)
         if (returning || takeActive) return
-        if (MicrophoneOwner.state().occupied) {
+        if (microphone.state().occupied) {
             noteMicrophoneBusy()
             updateSharedMicrophone()
             return
@@ -237,15 +305,15 @@ class TakeController(
             showIdle()
             return
         }
-        if (MicrophoneOwner.state().explicitStartRequired) {
+        if (microphone.state().explicitStartRequired) {
             autoStartLatched = true
             showIdle()
             return
         }
         if (autoStartLatched) return
         takeRetentionEligible = null
-        startupTake = lab.beginStartupTake()
-        lab.observeGeometry(startupTake)
+        startupTake = diagnostics.takeOpening()
+        diagnostics.observeGeometry(startupTake)
         showIdle()
         if (host.hasMicPermission()) startRecording() else requestMicPermission()
     }
@@ -282,7 +350,7 @@ class TakeController(
         // Identification uses only what this app observed, at or before this event.
         rotations.observe()
         val decision = EditorEventPolicy.decide(event, TakeFacts(
-            active = takeActive, returning = returning, sameSession = session.matches(recordingToken),
+            active = takeActive, returning = returning, sameSession = session.matches(latest?.recordingToken),
             capturing = takeActive && !stopWait && !interrupted,
             finishing = takeActive && stopWait && !interrupted,
             rotation = rotationHold.identified(event), otherApp = anotherApp()))
@@ -290,7 +358,7 @@ class TakeController(
         when (decision) {
             EditorDecision.NOTHING -> if (event == EditorEvent.INPUT_VIEW_START && takeActive && !returning) panelVisible()
             EditorDecision.REVOKE_AUTHORITY -> {
-                rotationHold.authorityRevoked(granted = authority != null)
+                rotationHold.authorityRevoked(granted = latest?.authority != null)
                 revokeAuthority()
                 // A positively private rebound editor applies now, not only if the panel returns.
                 if (event == EditorEvent.INPUT_START && editorRetention.positivelyPrivate) excludeTakeFromHistory()
@@ -336,7 +404,7 @@ class TakeController(
         }
         // An open choice is take state: the returned panel renders it again; nothing to move.
         // Stop wait: hold the result before dispatch; an accepted commit is never undone.
-        if (stopWait) take?.holdDelivery(DeliveryHold.ROTATION)
+        if (stopWait) latest?.takeSession?.holdDelivery(DeliveryHold.ROTATION)
         rotationHold.startGapOnce()
         if (stopWait) { requestOwnPanelForNewEditor(event); return } // The microphone is already off.
         val silenced = host.captureSilenced()
@@ -359,7 +427,7 @@ class TakeController(
     /** The panel settled after a rotation: the rotation no longer holds the result (the finishing choice still may). */
     private fun restoreAfterRotation() {
         if (!takeActive || interrupted) return
-        take?.releaseDelivery(DeliveryHold.ROTATION)
+        latest?.takeSession?.releaseDelivery(DeliveryHold.ROTATION)
     }
 
     private fun silencedDuringHold() {
@@ -392,14 +460,15 @@ class TakeController(
      * a recreated editor can still hide it right after Android showed it (#56 trace).
      */
     private fun panelVisible() {
-        recordingToken = session.token()
+        val record = latest ?: return // A take is active.
+        record.recordingToken = session.token()
         // Stop's authority moves with the identified rotation to the session the panel returned to.
-        if (rotationHold.authorityReturnsWithPanel && stopWait && !interrupted) authority = recordingToken
+        if (rotationHold.authorityReturnsWithPanel && stopWait && !interrupted) record.authority = record.recordingToken
         if (editorRetention.positivelyPrivate) excludeTakeFromHistory()
         if (rotationHold.panelReturned()) {
             if (!interrupted) {
                 previewAllowed = true
-                showPreview(latestPreview)
+                showPreview(record.latestPreview)
                 if (!stopWait && choice == null) setRingLive(true)
             }
         }
@@ -416,7 +485,7 @@ class TakeController(
     private fun excludeTakeFromHistory() {
         if (takeRetentionEligible != true) return
         takeRetentionEligible = false
-        take?.excludeFromHistory()
+        latest?.takeSession?.excludeFromHistory()
         render()
     }
 
@@ -428,7 +497,7 @@ class TakeController(
 
     /** No text may be written for this take until Stop grants authority again; capture is untouched. */
     private fun revokeAuthority() {
-        authority = null
+        latest?.authority = null
         previewAllowed = false
         showPreview("")
     }
@@ -443,7 +512,8 @@ class TakeController(
     /** The take's facts for a traced event, read now. Reads the display rotation, as every traced event did. */
     private fun traceFacts(): TakeTraceFacts {
         val rotation = rotations.observe()
-        return TakeTraceFacts(active = takeActive, liveSession = recordingToken != null && session.matches(recordingToken),
+        val token = latest?.recordingToken
+        return TakeTraceFacts(active = takeActive, liveSession = token != null && session.matches(token),
             view = rotations.view, take = latest?.number, rotation = rotation, rotations = rotations.changes)
     }
 
@@ -458,18 +528,18 @@ class TakeController(
     fun finishDestroy() {
         session.invalidate()
         if (takeActive) interruptTake()
-        if (releaseRetry) MicrophoneOwner.retryRelease()
-        feedback?.stop()
+        if (latest?.releaseRetry == true) microphone.retryRelease()
+        latest?.feedback?.stop()
     }
 
     private fun startRecording() {
         if (takeActive || held != null || outcomePending != null) return // Held text is never dropped by starting a take.
-        if (MicrophoneOwner.state().occupied) {
+        if (microphone.state().occupied) {
             noteMicrophoneBusy()
             updateSharedMicrophone()
             return
         }
-        MicrophoneOwner.acceptExplicitStart()
+        microphone.acceptExplicitStart()
         microphoneBusy = false
         autoStartLatched = false
         choice = null
@@ -479,125 +549,47 @@ class TakeController(
             showPhase(PanelPhase.NO_PERMISSION)
             return
         }
+        val previous = latest
+        val number = (previous?.number ?: 0L) + 1
+        if (startupTake == null) startupTake = diagnostics.takeOpening()
         // Latch current policy for each new take, including explicit restarts.
-        // Read once per take: a take keeps the Wiring it started with (its History root above all).
-        val opening = opener.begin()
-        val liveCheck = opening.liveCheck()
-        saveTake = !RotationTrace.probeActive() && lab.recordingEnabled(liveCheck) && editorRetentionEligible
+        val trace = diagnostics.takeStarting(number, startupTake, editorRetentionEligible)
+        saveTake = trace.savesRecording
         render()
-        if (startupTake == null) startupTake = lab.beginStartupTake()
-        val record = Take((latest?.number ?: 0L) + 1)
+        val record = Take(number, trace)
         latest = record
         rotationEvent(RotationEvent.CAPTURE_START)
         var started = false // This start produced a take that will deliver finished().
         try {
-            val liveTakeId = startupTake
             outcomePending = record
-            recordingToken = session.token()
+            record.recordingToken = session.token()
             record.field = host.currentField()
             record.connection = editor.live()
             record.appPackage = editorPackage
-            authority = null
-            fun authorityForThisTake() = authority.takeIf { record === latest }
-            val save = saveTake
             val retentionEligible = editorRetentionEligible
             takeRetentionEligible = retentionEligible
             render()
-            var identity: () -> org.json.JSONObject? = { null }
-            var attempted = false
-            val output = object : TakeOutput {
-                override fun preview(text: String) = publishPreview(record, text)
-                override fun captureReleaseFailed() {
-                    if (record !== latest) return
-                    releaseRetry = true
-                    showPhase(PanelPhase.RELEASE_FAILED)
-                }
-                override fun commit(text: String) = commitForSession(record, authorityForThisTake(), text) { attempted = true }
-                override fun commit(text: String, allowed: () -> Boolean) = commitForSession(record, authorityForThisTake(), text, allowed) { attempted = true }
-                override fun commitAttempted() = attempted
-                override fun returnToKeyboard(): Boolean {
-                    if (!session.matches(authorityForThisTake())) return false
-                    // Switching the IME can synchronously invalidate input. The result has
-                    // already been submitted; do not turn that hand-back into cancellation.
-                    returning = true
-                    return try { host.returnToKeyboard() }
-                    finally { scheduler.post { returning = false } }
-                }
-                override fun finished(result: TakeResult, pcm: ByteArray) {
-                    // Synchronous on the main thread; the outcome is in once the panel's part is decided below ([outcomeIn]).
-                    // A write that is still being read back reports its terminal event at the second look.
-                    val lateLook = pendingConfirm != null && !result.interrupted && result.outcome == TakeOutcome.COMMIT_REJECTED
-                    if (!lateLook) diagnostics.terminal(result.outcome, record.number)
-                    identity()?.let { lab.startup?.liveResult(liveTakeId, it, result) }
-                    if (!result.interrupted) lab.saveRecording(save && !RotationTrace.probeActive(), pcm, result)
-                    if (record !== latest) { outcomeIn(record); return }
-                    // The take's History output is dropped with the take; only a write awaiting its second look keeps it.
-                    if (pendingConfirm == null || result.interrupted || result.outcome != TakeOutcome.COMMIT_REJECTED) takeHistory = null
-                    recordingToken = null
-                    authority = null
-                    startupTake = null
-                    latestPreview = ""
-                    endHoldAndForgetRotation()
-                    if (result.interrupted) {
-                        pendingConfirm = null
-                        take = null
-                        choice = null
-                        showPreview("")
-                        // Whether History kept it shows on the History page; the private-field line says when it cannot.
-                        val keep = textToHold(record, result)
-                        if (keep != null) hold(record, keep, result.historySaved)
-                        outcomeIn(record)
-                        showPhase(PanelPhase.NOT_INSERTED)
-                        return
-                    }
-                    choice = null
-                    showIdle(ended = record)
-                    val pending = pendingConfirm
-                    pendingConfirm = null
-                    if (pending != null && result.outcome == TakeOutcome.COMMIT_REJECTED) {
-                        // The write may still show up: the held text, or the hand-back, waits for the second look.
-                        confirmLater(pending, result, record)
-                        return
-                    }
-                    val keep = textToHold(record, result)
-                    if (keep != null) {
-                        // The text is in History where the field allows it; the panel also holds it for Copy.
-                        hold(record, keep, result.historySaved)
-                        showPhase(PanelPhase.NOT_INSERTED)
-                    } else if (notInsertedText(result) != null) {
-                        // Not this app's panel any more, or the screen went off: status only, History where eligible.
-                        showPhase(PanelPhase.NOT_INSERTED)
-                    } else if (result.outcome == TakeOutcome.FAILED || result.outcome == TakeOutcome.COMMIT_REJECTED) {
-                        log.error("take failed: ${result.outcome}")
-                        showPhase(PanelPhase.FAILED)
-                    }
-                    if (MicrophoneOwner.state().occupied) updateSharedMicrophone()
-                }
-            }
             showPhase(PanelPhase.OPENING)
             showPreview("")
-            latestPreview = ""
             // The panel is visible now; only rotations after this point count for this take.
             rotations.observe()
             rotationHold.takeStarted()
             render()
             val currentFeedback = RecordingFeedback()
-            feedback?.stop()
-            feedback = currentFeedback
+            previous?.feedback?.stop()
+            record.feedback = currentFeedback
             setRingLive(true)
-            val takeTrace = diagnostics.forTake(record.number, lab.startup, startupTake)
-            val unexpectedEnd = AtomicBoolean(false)
-            captureEnded = { unexpectedEnd.get() }
-            val microphoneCapture = opening.capture(onStarted = {
-                takeTrace.captureStarted()
+            // Opened once per take: a take keeps the Wiring it started with (its History root above all).
+            val opened = opener.open(TakeStart(record, trace, currentFeedback, onStarted = {
+                trace.captureStarted()
                 scheduler.post {
                     if (liveOnPanel(record) && takeActive && !record.stopWait && !record.interrupted) {
                         showPhase(PanelPhase.RECORDING)
                     }
                 }
-            }, feedback = currentFeedback, onInterrupted = {
-                unexpectedEnd.set(true)
-                takeTrace.event(RotationEvent.CAPTURE_INTERRUPTED)
+            }, onInterrupted = {
+                record.captureEnded.set(true)
+                trace.event(RotationEvent.CAPTURE_INTERRUPTED)
                 // The capture's own thread: the end is decided on the take's.
                 scheduler.post {
                     if (liveOnPanel(record) && takeActive) {
@@ -606,47 +598,84 @@ class TakeController(
                         interruptTake()
                     }
                 }
-            })
-            val capture = takeTrace.traced(microphoneCapture)
-            val observer = takeTrace.observer
-            val startedTake = opening.open(output, capture, scheduler.executor, observer, retentionEligible,
-                { recordHistoryNotice(it) }) { history, receipt ->
-                identity = receipt
-                takeHistory = history
-            }
-            take = startedTake
+            }, executor = scheduler.executor, retentionEligible = retentionEligible, notice = { recordHistoryNotice(it) }))
+            record.history = opened.history
+            record.receipt = opened.receipt
+            record.takeSession = opened.session
             started = true
             render()
-            microphoneCapture.setReleaseRetry { startedTake.retryCaptureRelease() }
             log.info("recording started")
         } catch (e: Exception) {
             rotationEvent(RotationEvent.CAPTURE_FAILED)
             rotationEvent(RotationEvent.CAPTURE_NOT_ACQUIRED)
             rotationEvent(RotationEvent.TERMINAL_FAILED)
-            lab.startup?.event("recordingFailed", startupTake)
+            diagnostics.startFailed(startupTake)
             if (!started) outcomePending = null
             startupTake = null
-            feedback?.stop()
+            record.feedback?.stop()
             showIdle()
             log.error("start failed")
             showPhase(PanelPhase.FAILED)
-            if (MicrophoneOwner.state().occupied) updateSharedMicrophone()
+            if (microphone.state().occupied) updateSharedMicrophone()
         }
+    }
+
+    /**
+     * The newest take's outcome came in ([Take.finished]): the take ends, and the panel decides what it
+     * keeps of it. Synchronous on the main thread.
+     */
+    private fun takeFinished(record: Take, result: TakeResult) {
+        // Only a write awaiting its second look keeps the take's History output, for that look.
+        val pending = record.pendingConfirm
+        val history = record.history
+        record.end()
+        endHoldAndForgetRotation()
+        if (result.interrupted) {
+            choice = null
+            showPreview("")
+            // Whether History kept it shows on the History page; the private-field line says when it cannot.
+            val keep = textToHold(record, result)
+            if (keep != null) hold(record, keep, result.historySaved)
+            outcomeIn(record)
+            showPhase(PanelPhase.NOT_INSERTED)
+            return
+        }
+        choice = null
+        showIdle(ended = record)
+        if (pending != null && result.outcome == TakeOutcome.COMMIT_REJECTED) {
+            // The write may still show up: the held text, or the hand-back, waits for the second look.
+            confirmLater(pending, result, record, history)
+            return
+        }
+        val keep = textToHold(record, result)
+        if (keep != null) {
+            // The text is in History where the field allows it; the panel also holds it for Copy.
+            hold(record, keep, result.historySaved)
+            showPhase(PanelPhase.NOT_INSERTED)
+        } else if (notInsertedText(result) != null) {
+            // Not this app's panel any more, or the screen went off: status only, History where eligible.
+            showPhase(PanelPhase.NOT_INSERTED)
+        } else if (result.outcome == TakeOutcome.FAILED || result.outcome == TakeOutcome.COMMIT_REJECTED) {
+            log.error("take failed: ${result.outcome}")
+            showPhase(PanelPhase.FAILED)
+        }
+        if (microphone.state().occupied) updateSharedMicrophone()
     }
 
     private fun stopAndInsert() {
         if (!takeActive || stopWait || interrupted) return
+        val record = latest ?: return
         // Stop settles the take on this editor.
         if (editorRetention.excludesSettledTake) excludeTakeFromHistory()
         // Stop grants authority to the input session the visible panel is attached to.
         val granted = rotationHold.stopGrantsAuthority()
-        authority = recordingToken?.takeIf { granted && session.matches(it) }
-        latest?.stopWait = true
+        record.authority = record.recordingToken?.takeIf { granted && session.matches(it) }
+        record.stopWait = true
         render()
-        feedback?.stop()
+        record.feedback?.stop()
         setRingLive(false)
         showPhase(PanelPhase.FINISHING)
-        take?.stop()
+        record.takeSession?.stop()
     }
 
     /**
@@ -656,13 +685,13 @@ class TakeController(
     private fun commitForSession(record: Take, token: Long?, text: String, allowed: () -> Boolean = { true }, onAttempt: () -> Unit): Boolean {
         scheduler.checkThread("commit")
         rotationEvent(RotationEvent.COMMIT_ATTEMPT)
-        val result = commitToInput(session, token, editor.live(), { editor.live() }, allowed,
-            { it.textBeforeCursor(1) }, { connection, content -> onAttempt(); writeAndVerify(record, connection, content, token) }, text,
-            requireLive = record.heldForRotation, refused = {
-                onAttempt()
-                log.warn("commit refused: connection inactive")
-                rotationEvent(RotationEvent.COMMIT_REFUSED_INACTIVE)
-            })
+        val result = commitToInput(Insertion(session, token, text, allowed, requireLive = record.heldForRotation),
+            EditorAccess(editor.live(), { editor.live() }, { it.textBeforeCursor(1) },
+                { connection, content -> onAttempt(); writeAndVerify(record, connection, content, token) }, refused = {
+                    onAttempt()
+                    log.warn("commit refused: connection inactive")
+                    rotationEvent(RotationEvent.COMMIT_REFUSED_INACTIVE)
+                }))
         if (result == null) return false
         return result.also {
             rotationEvent(if (it) RotationEvent.COMMIT_ACCEPTED else RotationEvent.COMMIT_REJECTED)
@@ -684,7 +713,7 @@ class TakeController(
         if (!connection.write(content)) return false
         val check = InsertReadBack.look(connection, content, extractedBefore)
         if (check != InsertCheck.NONE) { traceVerified(true, check); return true }
-        pendingConfirm = PendingConfirm(connection, content, extractedBefore, token)
+        record.pendingConfirm = PendingConfirm(connection, content, extractedBefore, token)
         return false
     }
 
@@ -693,16 +722,15 @@ class TakeController(
 
     /**
      * The take ended with a write that was not confirmed yet. Look once more; seen now, it was inserted (hand
-     * back, nothing held); otherwise hold the text with a status that admits the uncertainty.
+     * back, nothing held); otherwise hold the text with a status that admits the uncertainty. [history] is the
+     * take's History side, kept for this look only.
      */
-    private fun confirmLater(pending: PendingConfirm, result: TakeResult, record: Take) {
+    private fun confirmLater(pending: PendingConfirm, result: TakeResult, record: Take, history: HistoryTakeOutput?) {
         // The panel is at rest; until the second look it offers no new take.
         record.readBackWait = true
         outcomePending = record
         render()
-        val history = takeHistory
         scheduler.postDelayed(CONFIRM_DELAY_MS, Runnable {
-            takeHistory = null
             record.readBackWait = false
             if (outcomePending === record) { outcomeIn(record); render() }
             if (destroyed) { diagnostics.takeEvent(RotationEvent.TERMINAL_COMMIT_REJECTED, record.number); return@Runnable }
@@ -725,41 +753,33 @@ class TakeController(
 
     /** System interruption: revokes authority to insert, then stops capture. */
     private fun interruptTake() {
-        val old = take ?: return
+        val record = latest ?: return
+        val old = record.takeSession ?: return
         // A system interruption overrides any open or moved choice; the take goes to History.
         endHoldAndForgetRotation()
-        MicrophoneOwner.requireExplicitStart()
+        microphone.requireExplicitStart()
         revokeAuthority()
         // A system interruption overrides an open choice (paused audio already captured goes to History).
         choice = null
-        val record = latest
-        if (record == null || record.interrupted) { render(); return }
+        if (record.interrupted) { render(); return }
         record.interrupted = true
         // A panel shown again never resumes or restarts an interrupted take by itself.
         autoStartLatched = true
         session.invalidate()
-        latestPreview = ""
+        record.latestPreview = ""
         showPreview("")
-        feedback?.stop()
+        record.feedback?.stop()
         setRingLive(false)
         // Truthful while the microphone is released; then "Unable to insert text" with its marker.
         showPhase(PanelPhase.STOPPING)
         old.interrupt {
-            if (record === latest) {
-                captureReleasedAfterInterruption()
+            if (record.live) {
+                // The take's capture ownership has ended; decode and History may continue.
+                record.end()
                 // "Unable to insert text"; the microphone stays off until the outcome is in ([awaitingOutcome]).
                 showPhase(PanelPhase.NOT_INSERTED)
             }
         }
-    }
-
-    /** Changes take state only: the interrupted take's capture ownership has ended; decode and History may continue. */
-    private fun captureReleasedAfterInterruption() {
-        releaseRetry = false
-        take = null
-        recordingToken = null
-        authority = null
-        startupTake = null
     }
 
     /** Changes take state only: [record]'s outcome is in, so the panel may offer a new take again. */
@@ -796,7 +816,7 @@ class TakeController(
 
     /** Changes take state only: pauses the capture and opens the recording choice; false when the capture already ended or cannot pause. */
     private fun pauseForChoice(): Boolean {
-        if (captureEnded() || take?.pause() != true) return false
+        if (latest?.captureEnded?.get() == true || latest?.takeSession?.pause() != true) return false
         diagnostics.takeEvent(RotationEvent.CAPTURE_PAUSED, latest?.number ?: 0L)
         choice = PanelChoice.RECORDING
         return true
@@ -811,7 +831,7 @@ class TakeController(
 
     /** Changes take state only: holds the result for the finishing choice and opens it; false when the result can no longer be held. */
     private fun holdForChoice(): Boolean {
-        if (take?.holdDelivery(DeliveryHold.FINISHING_CHOICE) != true) return false
+        if (latest?.takeSession?.holdDelivery(DeliveryHold.FINISHING_CHOICE) != true) return false
         choice = PanelChoice.FINISHING
         return true
     }
@@ -840,7 +860,7 @@ class TakeController(
                 choice = null
                 showPhase(continuedPhase(open))
                 // A rotation that still holds the result releases it once the panel has settled.
-                take?.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
+                latest?.takeSession?.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
             }
             null -> Unit
         }
@@ -849,7 +869,7 @@ class TakeController(
     /** Changes take state only: closes the recording choice and resumes the same capture; false when it cannot resume. */
     private fun resumeFromChoice(): Boolean {
         choice = null
-        if (take?.resume() != true) return false
+        if (latest?.takeSession?.resume() != true) return false
         diagnostics.takeEvent(RotationEvent.CAPTURE_RESUMED, latest?.number ?: 0L)
         return true
     }
@@ -859,7 +879,7 @@ class TakeController(
         if (choice != PanelChoice.RECORDING) return
         choice = null
         render()
-        if (captureEnded()) interruptTake() else stopAndInsert()
+        if (latest?.captureEnded?.get() == true) interruptTake() else stopAndInsert()
     }
 
     /**
@@ -869,15 +889,16 @@ class TakeController(
      */
     private fun chooseDiscard() {
         if (choice == null) return
-        val current = take ?: return
+        val record = latest ?: return
+        val current = record.takeSession ?: return
         rotationEvent(RotationEvent.CANCEL_REQUESTED)
         choice = null
-        authority = null
-        MicrophoneOwner.requireExplicitStart()
+        record.authority = null
+        microphone.requireExplicitStart()
         current.cancel()
         log.info("cancelled: by user")
         // The take stays active until its microphone is released, and is not in the Stop wait meanwhile.
-        latest?.stopWait = false
+        record.stopWait = false
         showIdle()
     }
 
@@ -897,7 +918,7 @@ class TakeController(
 
     /** Shows the take's state on the current panel; the only way the panel's views change. */
     fun render() {
-        host.show(panelFrame(panelState()), feedback)
+        host.show(panelFrame(panelState()), latest?.feedback)
     }
 
     private fun setRingLive(live: Boolean) {
@@ -913,7 +934,7 @@ class TakeController(
             if (state != null && !state.panel.warned) { state.warn(true); render(); return }
             val token = session.token()
             clearHeld()
-            MicrophoneOwner.acceptExplicitStart()
+            microphone.acceptExplicitStart()
             showIdle()
             if (token != null && session.matches(token)) host.returnToKeyboard()
             return
@@ -924,7 +945,7 @@ class TakeController(
         // An interrupted take keeps finishing into History; Back only leaves.
         if (takeActive) { host.returnToKeyboard(); return }
         // Idle (no take, or it already ended): Back belongs to the live editor session.
-        val token = recordingToken ?: session.token()
+        val token = latest?.recordingToken ?: session.token()
         showIdle()
         if (session.matches(token)) host.returnToKeyboard()
     }
@@ -980,7 +1001,7 @@ class TakeController(
         val state = held ?: return
         host.copy(state.text)
         clearHeld()
-        MicrophoneOwner.acceptExplicitStart()
+        microphone.acceptExplicitStart()
         showIdle()
         host.returnToKeyboard()
     }
@@ -992,7 +1013,7 @@ class TakeController(
      */
     private fun discardHeld() {
         clearHeld()
-        MicrophoneOwner.acceptExplicitStart()
+        microphone.acceptExplicitStart()
         log.info("held text discarded")
         showIdle()
     }
@@ -1014,24 +1035,24 @@ class TakeController(
     /** Changes take state only: nothing of the take is live on the panel any more (ring, preview). */
     private fun endLiveParts() {
         latest?.atRest = true
-        feedback?.stop()
-        feedback = null
+        latest?.feedback?.stop()
+        latest?.feedback = null
         ringLive = false
         previewText = PanelPreview.tail(held?.text ?: "")
-        if (!takeActive) releaseRetry = false
+        if (!takeActive) latest?.releaseRetry = false
     }
 
     /** Picks the phase of a panel at rest and changes nothing; null while another capture owns the microphone. */
     private fun restPhase(): PanelPhase? = when {
-        releaseRetry && takeActive -> PanelPhase.RELEASE_FAILED
+        latest?.releaseRetry == true && takeActive -> PanelPhase.RELEASE_FAILED
         takeActive || outcomePending != null -> PanelPhase.STOPPING
-        MicrophoneOwner.state().occupied -> null
+        microphone.state().occupied -> null
         else -> PanelPhase.IDLE
     }
 
     /** Another capture owns the microphone while no take of this controller is active. */
     private fun updateSharedMicrophone() {
-        val owner = MicrophoneOwner.state()
+        val owner = microphone.state()
         if (takeActive) return
         if (owner.occupied) {
             noteMicrophoneBusy()
@@ -1046,11 +1067,11 @@ class TakeController(
     }
 
     /** Picks the phase while another capture owns the microphone, and changes nothing. */
-    private fun busyPhase(owner: MicrophoneOwner.State): PanelPhase =
+    private fun busyPhase(owner: MicrophoneState): PanelPhase =
         if (owner.releaseFailed) PanelPhase.RELEASE_FAILED else PanelPhase.STOPPING
 
     /** [record] is the newest take and the panel has not gone to rest under it: its capture's callbacks still count. */
-    private fun liveOnPanel(record: Take) = record === latest && !record.atRest
+    private fun liveOnPanel(record: Take) = record.live && !record.atRest
 
     /** History warnings are shown on the History page only, never on the recording panel. */
     private fun recordHistoryNotice(notice: HistoryNotice) {
@@ -1062,10 +1083,10 @@ class TakeController(
         render()
     }
 
-    /** The end of the text so far; the view is a few lines high. */
+    /** The end of the text so far, from the newest take ([Take.preview]); the view is a few lines high. */
     private fun publishPreview(record: Take, text: String) {
-        if (record !== latest || record.interrupted) return
-        latestPreview = text
+        if (record.interrupted) return
+        record.latestPreview = text
         if (previewAllowed) showPreview(text)
     }
 

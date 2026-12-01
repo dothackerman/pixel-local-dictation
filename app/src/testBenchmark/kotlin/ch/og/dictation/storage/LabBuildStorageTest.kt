@@ -3,7 +3,6 @@ package ch.og.dictation.storage
 import ch.og.dictation.DictationApplication
 import ch.og.dictation.R
 import ch.og.dictation.Wiring
-import ch.og.dictation.history.copyTranscript
 import ch.og.dictation.wiring
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -48,7 +47,7 @@ class LabBuildStorageTest {
         storage.clipboard.copy("Test transcript")
         assertEquals("Test transcript", storage.copiedText)
         // History's copy and the panel's Copy go the same way.
-        copyTranscript(app, "Second test transcript")
+        app.wiring.storage.clipboard.copy("Second test transcript")
         assertEquals("Second test transcript", storage.copiedText)
         assertEquals("the owner's clipboard", system.primaryClip!!.getItemAt(0).text.toString())
         // A temporary root: its stand-in for the system clipboard is never written either.

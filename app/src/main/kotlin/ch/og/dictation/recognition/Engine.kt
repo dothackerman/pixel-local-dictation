@@ -136,19 +136,18 @@ private class AppRuntimes(private val app: Context, private val labFolder: File)
     private val dictionaryModels = DictionaryModelLeases()
     override val modelLoads: Int get() = dictionaryModels.loads
 
-    private fun lab() = labFolder
     private fun acceptance() =
         org.json.JSONObject(app.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() })
 
     /** The frozen Candidate A list: what the Dictionary holds until a revision is saved. */
     fun provisionedDictionary() =
-        File(lab(), acceptance().getJSONObject("variant").getJSONObject("hotwords").getString("file"))
+        File(labFolder, acceptance().getJSONObject("variant").getJSONObject("hotwords").getString("file"))
 
     override fun requireAvailable(staged: DictionarySnapshot) =
-        requireNotNull(ProvisionalBaseline.load(lab(), acceptance(), staged)).requireAvailable()
+        requireNotNull(ProvisionalBaseline.load(labFolder, acceptance(), staged)).requireAvailable()
 
     override fun build(dictionary: DictionarySnapshot): Pair<DictationRuntime, ProvisionalBaseline?> {
-        val normal = ProvisionalBaseline.load(lab(), acceptance(), dictionary)
+        val normal = ProvisionalBaseline.load(labFolder, acceptance(), dictionary)
             ?: return ModelFiles.asset(app, ASSET_MODEL).let { files ->
                 Pipeline.runtime(Variant.HISTORICAL_INT8, files, null, files, decodeQueue, written = WrittenForm::of) } to null
         return DictationRuntime(normal.variant, decodeQueue, {
@@ -156,6 +155,6 @@ private class AppRuntimes(private val app: Context, private val labFolder: File)
                 SherpaRecognizer.parakeet(normal.variant, ModelFiles.dir(normal.modelDirectory), perStreamDictionary = true)
             }
             if (normal.variant.post.swissSs) SwissSpelling(lease) else lease
-        }, { VadSegmenter(normal.variant, ModelFiles.dir(lab())) }, WrittenForm::of, Pipeline::release) to normal
+        }, { VadSegmenter(normal.variant, ModelFiles.dir(labFolder)) }, WrittenForm::of, Pipeline::release) to normal
     }
 }

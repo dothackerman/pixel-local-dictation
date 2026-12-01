@@ -1,16 +1,14 @@
 package ch.og.dictation
 
-import ch.og.dictation.audio.MicrophoneCapture
 import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.diagnostics.StartupTrace
+import ch.og.dictation.diagnostics.TraceDiagnostics
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.history.HistoryNotice
-import ch.og.dictation.history.HistoryTakeOutput
-import ch.og.dictation.history.copyTranscript
 import ch.og.dictation.history.historyNotices
 import ch.og.dictation.ime.PermissionActivity
 import ch.og.dictation.ime.editorPort
@@ -22,18 +20,12 @@ import ch.og.dictation.recognition.SAMPLE_RATE
 import ch.og.dictation.take.EditorEvent
 import ch.og.dictation.take.EditorRetention
 import ch.og.dictation.take.RotationCounter
-import ch.og.dictation.take.TakeCapture
 import ch.og.dictation.take.TakeController
-import ch.og.dictation.take.TakeDiagnostics
 import ch.og.dictation.take.TakeHost
-import ch.og.dictation.take.TakeLab
 import ch.og.dictation.take.TakeLog
 import ch.og.dictation.take.TakeOpener
-import ch.og.dictation.take.TakeOutput
 import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.TakeScheduler
-import ch.og.dictation.take.TakeSession
-import ch.og.dictation.take.TimelineObserver
 import android.Manifest
 import android.view.KeyEvent
 import android.view.Display
@@ -73,8 +65,6 @@ class DictationImeService : InputMethodService() {
     /** The frame the current panel shows; null for a panel not rendered yet. */
     private var shownFrame: PanelFrame? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    /** Take diagnostics: the controller traces through it; this service attaches the trace. */
-    private val diagnostics = TakeDiagnostics()
     private var rotationView = 0L
     /** Last observed display rotation and the number of rotation changes this service saw. */
     private var displayRotation: Int? = null
@@ -116,7 +106,7 @@ class DictationImeService : InputMethodService() {
             return switched
         }
         override fun requestPanel() { requestShowSelf(0) }
-        override fun copy(text: String) { copyTranscript(this@DictationImeService, text) }
+        override fun copy(text: String) { wiring.storage.clipboard.copy(text) }
         override fun askPermission() {
             startActivity(Intent(this@DictationImeService, PermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -141,31 +131,10 @@ class DictationImeService : InputMethodService() {
     }
 
     /** The take opener: one take's parts from the Wiring read at its start (its History root above all). */
-    private val opener = TakeOpener {
+    private val opener = TakeOpener { start ->
         val wiring = this.wiring
-        object : TakeOpener.Opening {
-            override fun liveCheck() = wiring.engine.liveReceipt() != null
-            override fun capture(onStarted: () -> Unit, feedback: RecordingFeedback, onInterrupted: () -> Unit) =
-                MicrophoneCapture(onStarted = onStarted, feedback = feedback, onInterrupted = onInterrupted, recorder = wiring.recorderFactory())
-            override fun open(
-                output: TakeOutput, capture: TakeCapture, executor: Executor, observer: TimelineObserver?, retentionEligible: Boolean,
-                notice: (HistoryNotice) -> Unit, attached: (history: HistoryTakeOutput, receipt: () -> JSONObject?) -> Unit,
-            ): TakeSession {
-                val historyRoot = wiring.storage.historyRoot
-                return wiring.engine.openTake { runtime, receipt ->
-                    val history = HistoryTakeOutput(output,
-                        { HistoryIo.store(historyRoot) }, HistoryIo.executor,
-                        { notice(HistoryNotice.SAVE) }, delivery = executor,
-                        onDeleteFailure = { notice(HistoryNotice.DELETE) },
-                        onReceiptFailure = { notice(HistoryNotice.RECEIPT) },
-                        onTakeFailure = { hasPrefix -> if (hasPrefix) notice(HistoryNotice.INCOMPLETE) },
-                        timeline = observer)
-                    attached(history, receipt)
-                    runtime.open(capture, history, executor, observer,
-                        retentionEligible = retentionEligible).also { it.start() }
-                }
-            }
-        }
+        val historyRoot = wiring.storage.historyRoot
+        openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor)
     }
 
     /** Rotation counting stays here; the controller reads it at its two points and for each traced event. */
@@ -175,15 +144,18 @@ class DictationImeService : InputMethodService() {
         override val view: Long? get() = rotationView.takeIf { it > 0 }
     }
 
-    /** The lab build's side of a take: the startup trace and the recording save. */
-    private val lab = object : TakeLab {
+    /**
+     * Take diagnostics: the controller traces through them; this service attaches the rotation trace and
+     * keeps the lab build's side of a take (the startup trace, the panel's geometry, the recording save).
+     */
+    private val diagnostics = TraceDiagnostics(object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? get() = this@DictationImeService.startup
         override fun beginStartupTake() = this@DictationImeService.startup?.beginTake(wiring.engine.modelReadyNs != null)
         override fun observeGeometry(take: String?) { this@DictationImeService.observeGeometry(take) }
-        override fun recordingEnabled(liveCheck: Boolean) =
-            BenchmarkStore.recordingEnabled(BenchmarkStore.isEnabled(this@DictationImeService), liveCheck)
-        override fun saveRecording(enabled: Boolean, pcm: ByteArray, result: TakeResult) { saveBenchmarkTake(enabled, pcm, result) }
-    }
+        override fun recordingEnabled() =
+            BenchmarkStore.recordingEnabled(BenchmarkStore.isEnabled(this@DictationImeService), wiring.engine.liveReceipt() != null)
+        override fun saveRecording(pcm: ByteArray, result: TakeResult) { saveBenchmarkTake(pcm, result) }
+    })
 
     private val log = object : TakeLog {
         override fun info(message: String) { Log.i(tag, message) }
@@ -192,7 +164,7 @@ class DictationImeService : InputMethodService() {
     }
 
     /** All take state and decisions; this service forwards its events and carries out the effects. */
-    private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, lab, log)
+    private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, MicrophoneOwner, log)
 
     /** A locked phone must not keep listening. */
     private val screenOff = object : BroadcastReceiver() {
@@ -210,10 +182,8 @@ class DictationImeService : InputMethodService() {
         val superReturnedUptimeMs = SystemClock.uptimeMillis()
         if (resources.getBoolean(R.bool.benchmark_receipts)) {
             if (RotationTrace.probeActive()) {
-                diagnostics.attach(RotationTrace(File(wiring.storage.labFolder, "rotation-probe.jsonl")))
                 lastConfiguration = Configuration(resources.configuration)
-                rotationEvent(RotationEvent.SERVICE_CREATE)
-                listenToDisplay()
+                attachProbeTrace(RotationEvent.SERVICE_CREATE)
             }
             startup = StartupTrace(wiring.storage.labFolder).also {
                 it.event("serviceCreate", ns = createdNs, uptimeMs = createdUptimeMs)
@@ -297,11 +267,14 @@ class DictationImeService : InputMethodService() {
 
     private fun attachRotationTrace() {
         if (diagnostics.attachable && resources.getBoolean(R.bool.benchmark_receipts) &&
-            RotationTrace.probeActive()) {
-            diagnostics.attach(RotationTrace(File(wiring.storage.labFolder, "rotation-probe.jsonl")))
-            rotationEvent(RotationEvent.SERVICE_ATTACH)
-            listenToDisplay()
-        }
+            RotationTrace.probeActive()) attachProbeTrace(RotationEvent.SERVICE_ATTACH)
+    }
+
+    /** A probe runs: its rotation trace is attached, [event] is its first row, and display changes are counted from now. */
+    private fun attachProbeTrace(event: RotationEvent) {
+        diagnostics.attach(RotationTrace(File(wiring.storage.labFolder, "rotation-probe.jsonl")))
+        rotationEvent(event)
+        listenToDisplay()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -486,10 +459,11 @@ class DictationImeService : InputMethodService() {
         super.onDestroy()
     }
 
-    private fun saveBenchmarkTake(enabled: Boolean, pcm: ByteArray, result: TakeResult) {
+    /** Only a take whose diagnostics decided to save its recording comes here (never in release). */
+    private fun saveBenchmarkTake(pcm: ByteArray, result: TakeResult) {
         try {
             val json = BenchmarkStore.receipt(packageManager.getPackageInfo(packageName, 0).versionName, pcm, result)
-            val name = BenchmarkStore.of(this).saveIfEligible(enabled, result, pcm, SAMPLE_RATE, json)
+            val name = BenchmarkStore.of(this).saveIfEligible(true, result, pcm, SAMPLE_RATE, json)
             if (name != null) Log.i(tag, "benchmark take saved: $name")
         } catch (e: Exception) {
             Log.e(tag, "benchmark save failed", e)

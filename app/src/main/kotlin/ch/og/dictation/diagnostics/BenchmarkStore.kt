@@ -19,7 +19,11 @@ import org.json.JSONObject
  * <timestamp>.json in Storage's recordings folder until it is deleted in the settings. Release
  * never saves; it counts and deletes what earlier builds left.
  */
-class BenchmarkStore(private val dir: File) {
+class BenchmarkStore(
+    private val dir: File,
+    /** This build saves recordings ([ch.og.dictation.storage.Storage.savesRecordings]); release never does. */
+    private val savesRecordings: Boolean,
+) {
     companion object {
         private const val KEY_ENABLED = "benchmark"
 
@@ -29,7 +33,7 @@ class BenchmarkStore(private val dir: File) {
 
         fun recordingEnabled(optIn: Boolean, liveReceipt: Boolean): Boolean = optIn && !liveReceipt
 
-        fun of(context: Context) = BenchmarkStore(context.wiring.storage.recordingsRoot)
+        fun of(context: Context) = context.wiring.storage.let { BenchmarkStore(it.recordingsRoot, it.savesRecordings) }
 
         fun isEnabled(context: Context): Boolean =
             context.wiring.storage.let { it.savesRecordings && it.settings.flag(KEY_ENABLED) }
@@ -74,8 +78,9 @@ class BenchmarkStore(private val dir: File) {
         }
     }
 
-    /** Writes one take; returns the base name shared by the .wav and .json files. */
+    /** Writes one take; returns the base name shared by the .wav and .json files. Refused by a build that saves no recordings. */
     fun save(pcm: ByteArray, sampleRate: Int, json: String, name: String = timestamp()): String {
+        check(savesRecordings) { "this build saves no recordings" }
         dir.mkdirs()
         File(dir, "$name.wav").writeBytes(wav(pcm, sampleRate))
         File(dir, "$name.json").writeText(json)
@@ -84,7 +89,7 @@ class BenchmarkStore(private val dir: File) {
 
     /** Applies the take-latched privacy decision at the file-writing boundary. */
     fun saveIfEligible(enabled: Boolean, result: TakeResult, pcm: ByteArray, sampleRate: Int, json: String): String? =
-        if (shouldSave(enabled, result)) save(pcm, sampleRate, json) else null
+        if (savesRecordings && shouldSave(enabled, result)) save(pcm, sampleRate, json) else null
 
     fun takeCount(): Int = dir.listFiles { f -> f.name.endsWith(".wav") }?.size ?: 0
 

@@ -1,5 +1,6 @@
 package ch.og.dictation.dictionary
 
+import ch.og.dictation.copySelectionInApp
 import ch.og.dictation.storage.copiedText
 import ch.og.dictation.wiring
 import android.content.ClipData
@@ -45,14 +46,8 @@ class DictionaryInput(context: Context, attrs: AttributeSet?) : TextInputEditTex
     }
 
     private fun copySelection(cut: Boolean): Boolean {
-        val value = text ?: return false
-        if (!hasSelection() || (cut && !isEnabled)) return false
-        val start = minOf(selectionStart, selectionEnd)
-        val end = maxOf(selectionStart, selectionEnd)
-        storage.clipboard.copy(value.substring(start, end))
-        if (cut) value.delete(start, end)
-        textActionMode?.finish()
-        return true
+        if (text == null || (cut && !isEnabled)) return false
+        return copySelectionInApp(storage.clipboard::copy, textActionMode, cut)
     }
 
     private fun canPasteInApp() = isEnabled && keyListener != null &&

@@ -65,6 +65,15 @@ def test_environment(root, environment):
     return jvm_environment(root, {k: v for k, v in environment.items() if not k.startswith('GIT_')})
 
 
+def gradle_environment(root, environment, sdk=Path.home() / 'Android/Sdk'):
+    """What a gate or render Gradle run gets: the test environment and ANDROID_HOME, defaulting to the
+    conventional SDK folder when it exists."""
+    environment = test_environment(root, environment)
+    if 'ANDROID_HOME' not in environment and Path(sdk).is_dir():
+        environment['ANDROID_HOME'] = str(sdk)
+    return environment
+
+
 def gradle(command, root, environment):
     """Runs an offline Gradle build; a dependency missing from the caches names the fill."""
     missing = False
@@ -84,10 +93,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--staged', action='store_true')
     args = parser.parse_args()
-    environment = test_environment(ROOT, os.environ.copy())
-    conventional_sdk = Path.home() / 'Android/Sdk'
-    if 'ANDROID_HOME' not in environment and conventional_sdk.is_dir():
-        environment['ANDROID_HOME'] = str(conventional_sdk)
+    environment = gradle_environment(ROOT, os.environ.copy())
     if problem := preparation_problem():
         print(problem, file=sys.stderr)
         return 1

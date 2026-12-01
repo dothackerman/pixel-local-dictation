@@ -8,9 +8,10 @@ import ch.og.dictation.dictionary.DictionaryInput
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.copyHistoryText
-import ch.og.dictation.history.copyTranscript
 import ch.og.dictation.history.historyNotices
 import ch.og.dictation.overrideWiring
+import ch.og.dictation.take.TakeOutcome
+import ch.og.dictation.take.TakeResult
 import ch.og.dictation.wiring
 import android.content.ClipData
 import android.content.ClipDescription
@@ -85,7 +86,7 @@ class ReleaseStorageTest {
         assertEquals("Owner transcript", clip.getItemAt(0).text.toString())
         assertEquals("Transcript", clip.description.label.toString())
         assertFalse("no sensitive-content flag, by owner decision", clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) ?: false)
-        copyTranscript(app, "Second owner transcript")
+        app.wiring.storage.clipboard.copy("Second owner transcript")
         assertEquals("Second owner transcript", system.primaryClip!!.getItemAt(0).text.toString())
         // A temporary root stands in for the system clipboard too, so host tests leave the real one alone.
         val base = Files.createTempDirectory("storage").toFile()
@@ -153,6 +154,11 @@ class ReleaseStorageTest {
         assertFalse(BenchmarkStore.isEnabled(app))
         BenchmarkStore.setEnabled(app, true)
         assertFalse(BenchmarkStore.isEnabled(app))
+        // Nor does its store write one when asked directly.
+        val completed = TakeResult(TakeOutcome.COMPLETED, "ordinary result", emptyMap(), retentionEligible = true)
+        val before = BenchmarkStore.of(app).takeCount()
+        assertNull(BenchmarkStore.of(app).saveIfEligible(true, completed, ByteArray(4), 16_000, "{}"))
+        assertEquals(before, BenchmarkStore.of(app).takeCount())
     }
 
     @Test fun theBuildMarkerNamesTheOwnerLayout() {

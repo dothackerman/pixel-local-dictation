@@ -50,6 +50,69 @@ class PlainLogicImportTest {
         assertEquals(emptyList<String>(), files.flatMap { offenders(it.relativeTo(root).path, it.readText()) })
     }
 
+    /**
+     * Nor through what it uses: no main file it imports, or that one uses in turn (its imports and its own
+     * package's declarations), uses Android; resource ids are allowed. Take code itself names no org.json type
+     * (Android's, on the phone); the recognizer's own files may read JSON.
+     */
+    @Test fun takePackageReachesNoAndroidThroughWhatItUses() {
+        val sources = root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .associate { it.relativeTo(root).path to it.readText() }
+        val graph = SourceGraph(sources)
+        assertTrue("take package not found", "take/TakeController.kt" in sources)
+        assertEquals(emptyList<String>(), sources.keys.filter { it.startsWith("take/") }.sorted()
+            .mapNotNull { graph.leak(it)?.joinToString(" -> ") })
+    }
+
+    @Test fun guardSeesAnAndroidUseThroughAUsedFile() {
+        val graph = SourceGraph(mapOf(
+            "take/Planted.kt" to "package ch.og.dictation.take\n\nimport ch.og.dictation.audio.Capture\n\nclass Planted(val c: Capture)\n",
+            "take/Receipt.kt" to "package ch.og.dictation.take\n\nclass Receipt(val json: org.json.JSONObject)\n",
+            "take/Clean.kt" to "package ch.og.dictation.take\n\nimport ch.og.dictation.R\nimport ch.og.dictation.audio.Feedback\n\nclass Clean(val f: Feedback)\n",
+            "audio/Capture.kt" to "package ch.og.dictation.audio\n\nclass Capture(val recorder: Recorder = Recorder())\n",
+            "audio/Recorder.kt" to "package ch.og.dictation.audio\n\nimport android.media.AudioRecord\n\nclass Recorder\n",
+            "audio/Feedback.kt" to "package ch.og.dictation.audio\n\n// Recorder is not used here.\nclass Feedback { fun json() = org.json.JSONObject() }\n",
+        ))
+        assertEquals(listOf("take/Planted.kt", "audio/Capture.kt", "audio/Recorder.kt"), graph.leak("take/Planted.kt"))
+        assertEquals(listOf("take/Receipt.kt"), graph.leak("take/Receipt.kt"))
+        assertEquals(null, graph.leak("take/Clean.kt"))
+    }
+
+    /**
+     * Main sources as a graph: a file uses the files declaring what it imports from the app, and the files of its own
+     * package declaring a name it mentions. [leak] is a path to a file that uses Android directly, or org.json in [leak]'s own file.
+     */
+    private inner class SourceGraph(sources: Map<String, String>) {
+        private val stripped = sources.mapValues { (_, source) -> code(source).replace(Regex(""""(?:\\.|[^"\\\n])*""""), "\"\"") }
+        private val packageOf = stripped.mapValues { (_, c) -> Regex("""^package ([\w.]+)""", RegexOption.MULTILINE).find(c)?.groupValues?.get(1) ?: "" }
+        private val declared: Map<Pair<String, String>, String> = buildMap {
+            val declaration = Regex("""^(?:(?:internal|public|data|enum|sealed|abstract|open|inline|const|annotation|value|fun)\s+)*""" +
+                """(?:class|object|interface|fun|val|var|typealias)\s+(?:<[^>]*>\s*)?(?:[\w.?<>]+\.)?(\w+)""", RegexOption.MULTILINE)
+            for ((file, c) in stripped) for (m in declaration.findAll(c)) putIfAbsent(packageOf.getValue(file) to m.groupValues[1], file)
+        }
+        private val json = Regex("""(?<![\w.])org\.json\.""")
+
+        private fun uses(file: String): Set<String> {
+            val c = stripped.getValue(file)
+            val imported = Regex("""^import ch\.og\.dictation\.([\w.]+)""", RegexOption.MULTILINE).findAll(c).map { it.groupValues[1] }
+                .filter { it != "R" }.mapNotNull { name ->
+                    val owner = listOf("ch.og.dictation", name.substringBeforeLast('.', "")).filter { it.isNotEmpty() }.joinToString(".")
+                    declared[owner to name.substringAfterLast('.')]
+                }
+            val words = Regex("""\b\w+\b""").findAll(c.replace(Regex("""^import .*$""", RegexOption.MULTILINE), "")).map { it.value }.toSet()
+            val own = declared.filter { (key, owner) -> key.first == packageOf[file] && owner != file && key.second in words }.values
+            return (imported + own).toSortedSet()
+        }
+
+        fun leak(file: String, seen: MutableSet<String> = mutableSetOf()): List<String>? {
+            val own = seen.isEmpty()
+            if (!seen.add(file)) return null
+            val c = stripped.getValue(file)
+            if (androidUse.containsMatchIn(c) || (own && json.containsMatchIn(c))) return listOf(file)
+            return uses(file).firstNotNullOfOrNull { used -> leak(used, seen)?.let { listOf(file) + it } }
+        }
+    }
+
     @Test fun guardSeesAnAndroidImport() {
         assertTrue(androidUse.containsMatchIn(code("import android.os.Handler")))
         assertTrue(androidUse.containsMatchIn(code("val c: android.view.inputmethod.InputConnection? = null")))

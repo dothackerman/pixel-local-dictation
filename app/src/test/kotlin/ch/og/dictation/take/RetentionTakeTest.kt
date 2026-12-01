@@ -2,11 +2,6 @@ package ch.og.dictation.take
 
 import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.ime.retentionOf
-import ch.og.dictation.recognition.Chunk
-import ch.og.dictation.recognition.DictationRuntime
-import ch.og.dictation.recognition.Recognizer
-import ch.og.dictation.recognition.Segmenter
-import ch.og.dictation.recognition.Variant
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import java.nio.file.Files
@@ -39,21 +34,10 @@ class RetentionTakeTest {
         for ((name, original) in cases) for (enabled in listOf(false, true)) for (live in listOf(false, true)) {
             val dir = Files.createTempDirectory("retention-take").toFile()
             try {
-                val store = BenchmarkStore(dir)
+                val store = BenchmarkStore(dir, savesRecordings = true)
                 val direct = Executor { it.run() }
-                val segments = { object : Segmenter {
-                    override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-                    override fun flush() = emptyList<Chunk>()
-                    override fun reset() {}
-                } }
-                val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "synthetic words" } }, segments)
-                var feed: ((FloatArray) -> Unit)? = null
-                var drain: ((Result<ByteArray>) -> Unit)? = null
-                val capture = object : TakeCapture {
-                    override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-                    override fun stop(done: (Result<ByteArray>) -> Unit) { drain = done }
-                    override fun cancel(done: () -> Unit) = done()
-                }
+                val runtime = syntheticRuntime { "synthetic words" }
+                val capture = FakeCapture(acknowledgesCancel = true)
                 val inserted = mutableListOf<String>()
                 val output = object : TakeOutput {
                     override fun preview(text: String) {}
@@ -69,9 +53,9 @@ class RetentionTakeTest {
                 take.start()
                 // A newly focused editor must not change the already opened take.
                 assertEquals(!eligible, retentionOf(if (eligible) null else editor(text)).eligible)
-                feed!!(floatArrayOf(0.25f))
+                capture.feed(floatArrayOf(0.25f))
                 take.stop()
-                drain!!(Result.success(byteArrayOf(1, 2)))
+                capture.drained(Result.success(byteArrayOf(1, 2)))
                 assertEquals("$name optIn=$enabled live=$live", listOf("synthetic words"), inserted)
                 val files = dir.listFiles()!!.toList()
                 val expected = name in setOf("ordinary", "short", "long", "web") && enabled && !live

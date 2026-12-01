@@ -208,3 +208,13 @@ owner data inside one shared package goes from the wrapper.
   harm is bounded: `uninstall` removes only the lab app and test packages, so at worst lab data and the
   lab app's model copy (pushed again from the kept copy).
 - `apply.sh` still installs only from the main checkout.
+
+## Amendment (2026-11-30, #83): switch verbs retired
+
+Supersedes the #99 amendment's switch-verb item and ask list. #83's switch is done (ADR-029 status).
+
+- Gone: `snapshot`, `pull --switch`, `restore` and the fingerprint they used. `pull` reads only the lab
+  app's test data.
+- Kept: `install --promote`, for installing a marked release other than the installed one.
+- Asking: `install`, `stop`, `uninstall` are not in the allow list, as `tools/phone` and `CLAUDE.md`
+  say; the rest needs no approval.

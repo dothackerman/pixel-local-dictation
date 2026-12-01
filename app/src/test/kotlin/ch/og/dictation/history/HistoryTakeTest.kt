@@ -1,11 +1,8 @@
 package ch.og.dictation.history
 
-import ch.og.dictation.recognition.Chunk
-import ch.og.dictation.recognition.DictationRuntime
-import ch.og.dictation.recognition.Recognizer
-import ch.og.dictation.recognition.Segmenter
-import ch.og.dictation.recognition.Variant
-import ch.og.dictation.take.TakeCapture
+import ch.og.dictation.take.FakeCapture
+import ch.og.dictation.take.ManualExecutor
+import ch.og.dictation.take.syntheticRuntime
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeOutput
 import ch.og.dictation.take.TakeResult
@@ -72,12 +69,7 @@ class HistoryTakeTest {
     @Test fun successfulStopIsSavedBeforeEditorReceivesText() {
         val dir = Files.createTempDirectory("history-staged").toFile()
         try {
-            var feed: ((FloatArray) -> Unit)? = null
-            val capture = object : TakeCapture {
-                override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-                override fun stop(done: (Result<ByteArray>) -> Unit) = done(Result.success(byteArrayOf()))
-                override fun cancel(done: () -> Unit) = done()
-            }
+            val capture = FakeCapture(acknowledgesStop = true, acknowledgesCancel = true)
             val direct = Executor { it.run() }
             var observed = false
             val editor = object : TakeOutput {
@@ -89,14 +81,9 @@ class HistoryTakeTest {
                 override fun returnToKeyboard() = true
                 override fun finished(result: TakeResult, pcm: ByteArray) {}
             }
-            val segments = { object : Segmenter {
-                override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-                override fun flush() = emptyList<Chunk>()
-                override fun reset() {}
-            } }
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "synthetic words" } }, segments)
+            val runtime = syntheticRuntime { "synthetic words" }
             val take = runtime.open(capture, HistoryTakeOutput(editor, { HistoryStore(dir) }, direct, { fail("save failed") }), direct)
-            take.start(); feed!!(floatArrayOf(1f)); take.stop()
+            take.start(); capture.feed(floatArrayOf(1f)); take.stop()
             assertTrue(observed)
             runtime.close().join()
         } finally { dir.deleteRecursively() }
@@ -105,12 +92,7 @@ class HistoryTakeTest {
     @Test fun safeStopCompletesWithTheTextPrivateHistoryHolds() {
         val dir = Files.createTempDirectory("history-safe-stop").toFile()
         try {
-            var feed: ((FloatArray) -> Unit)? = null
-            val capture = object : TakeCapture {
-                override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-                override fun stop(done: (Result<ByteArray>) -> Unit) = done(Result.success(byteArrayOf()))
-                override fun cancel(done: () -> Unit) = done()
-            }
+            val capture = FakeCapture(acknowledgesStop = true, acknowledgesCancel = true)
             val direct = Executor { it.run() }
             var finished: TakeResult? = null
             val editor = object : TakeOutput {
@@ -119,16 +101,11 @@ class HistoryTakeTest {
                 override fun returnToKeyboard() = true
                 override fun finished(result: TakeResult, pcm: ByteArray) { finished = result }
             }
-            val segments = { object : Segmenter {
-                override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-                override fun flush() = emptyList<Chunk>()
-                override fun reset() {}
-            } }
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "synthetic words" } }, segments)
+            val runtime = syntheticRuntime { "synthetic words" }
             val id = java.util.UUID.randomUUID().toString()
             val take = runtime.open(capture, HistoryTakeOutput(editor, { HistoryStore(dir) }, direct, { fail("save failed") },
                 id = id), direct, retentionEligible = true)
-            take.start(); feed!!(floatArrayOf(1f)); take.stop()
+            take.start(); capture.feed(floatArrayOf(1f)); take.stop()
             val completed = requireNotNull(finished)
             assertEquals(TakeOutcome.COMPLETED, completed.outcome)
             val saved = requireNotNull(HistoryStore(dir).get(id)) { "final transcript was not saved" }
@@ -141,12 +118,7 @@ class HistoryTakeTest {
     @Test fun completedChunkIsRecoverableBeforeStop() {
         val dir = Files.createTempDirectory("history-checkpoint").toFile()
         try {
-            var feed: ((FloatArray) -> Unit)? = null
-            val capture = object : TakeCapture {
-                override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-                override fun stop(done: (Result<ByteArray>) -> Unit) = done(Result.success(byteArrayOf()))
-                override fun cancel(done: () -> Unit) = done()
-            }
+            val capture = FakeCapture(acknowledgesStop = true, acknowledgesCancel = true)
             val direct = Executor { it.run() }
             val editor = object : TakeOutput {
                 override fun preview(text: String) {}
@@ -154,14 +126,9 @@ class HistoryTakeTest {
                 override fun returnToKeyboard() = true
                 override fun finished(result: TakeResult, pcm: ByteArray) {}
             }
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "first words" } },
-                { object : Segmenter {
-                    override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-                    override fun flush() = emptyList<Chunk>()
-                    override fun reset() {}
-                } })
+            val runtime = syntheticRuntime { "first words" }
             val take = runtime.open(capture, HistoryTakeOutput(editor, { HistoryStore(dir) }, direct, { fail("save failed") }), direct)
-            take.start(); feed!!(floatArrayOf(1f))
+            take.start(); capture.feed(floatArrayOf(1f))
             assertEquals("first words", HistoryStore(dir).list().single().text)
             assertEquals(HistoryCompletion.RECORDING, HistoryStore(dir).list().single().completion)
             take.cancel()
@@ -208,12 +175,7 @@ class HistoryTakeTest {
         try {
             val direct = Executor { it.run() }
             for ((eligible, attempted, accepted) in listOf(Triple(true, true, false), Triple(false, true, false), Triple(true, false, false), Triple(true, true, true))) {
-                var feed: ((FloatArray) -> Unit)? = null
-                val capture = object : TakeCapture {
-                    override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-                    override fun stop(done: (Result<ByteArray>) -> Unit) = done(Result.success(byteArrayOf()))
-                    override fun cancel(done: () -> Unit) = done()
-                }
+                val capture = FakeCapture(acknowledgesStop = true, acknowledgesCancel = true)
                 var outcome: TakeOutcome? = null
                 val editor = object : TakeOutput {
                     override fun preview(text: String) {}
@@ -222,15 +184,10 @@ class HistoryTakeTest {
                     override fun returnToKeyboard() = true
                     override fun finished(result: TakeResult, pcm: ByteArray) { outcome = result.outcome }
                 }
-                val segments = { object : Segmenter {
-                    override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-                    override fun flush() = emptyList<Chunk>()
-                    override fun reset() {}
-                } }
-                val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "synthetic words" } }, segments)
+                val runtime = syntheticRuntime { "synthetic words" }
                 val output = HistoryTakeOutput(editor, { HistoryStore(dir) }, direct, { fail("save failed") })
                 val take = runtime.open(capture, output, direct, retentionEligible = eligible)
-                take.start(); feed!!(floatArrayOf(0.25f)); take.stop()
+                take.start(); capture.feed(floatArrayOf(0.25f)); take.stop()
                 assertEquals(if (!attempted) TakeOutcome.INPUT_CHANGED else if (accepted) TakeOutcome.COMPLETED else TakeOutcome.COMMIT_REJECTED, outcome)
                 runtime.close().join()
             }
@@ -241,11 +198,6 @@ class HistoryTakeTest {
         } finally { dir.deleteRecursively() }
     }
 
-    private class Manual : Executor {
-        private val work = ArrayDeque<Runnable>()
-        override fun execute(command: Runnable) { work.add(command) }
-        fun drain() { while (work.isNotEmpty()) work.removeFirst().run() }
-    }
     private val inert = object : TakeOutput {
         override fun preview(text: String) {}
         override fun commit(text: String) = true
@@ -256,7 +208,7 @@ class HistoryTakeTest {
     @Test fun excludedWhileTheFinalStageWaitsAcknowledgesOnceUnsavedAndWritesNothing() {
         val dir = Files.createTempDirectory("history-exclude-stage").toFile()
         try {
-            val io = Manual()
+            val io = ManualExecutor()
             val output = HistoryTakeOutput(inert, { HistoryStore(dir) }, io, { fail("save failed") })
             output.startHistory(true)
             val acks = ArrayList<Boolean>()
@@ -271,7 +223,7 @@ class HistoryTakeTest {
     @Test fun excludedWhileTheInterruptedSaveWaitsBehindTheStageAcknowledgesBothUnsaved() {
         val dir = Files.createTempDirectory("history-exclude-both").toFile()
         try {
-            val io = Manual()
+            val io = ManualExecutor()
             val output = HistoryTakeOutput(inert, { HistoryStore(dir) }, io, { fail("save failed") })
             output.startHistory(true)
             val staged = ArrayList<Boolean>()
@@ -289,7 +241,7 @@ class HistoryTakeTest {
     @Test fun discardingTheStagedTextAcknowledgesItsQueuedStage() {
         val dir = Files.createTempDirectory("history-discard-stage").toFile()
         try {
-            val io = Manual()
+            val io = ManualExecutor()
             val output = HistoryTakeOutput(inert, { HistoryStore(dir) }, io, { fail("save failed") })
             output.startHistory(true)
             val acks = ArrayList<Boolean>()

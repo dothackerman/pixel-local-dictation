@@ -122,7 +122,7 @@ The only way take code reaches the editor: write text, read the text before the 
 _Avoid_: input connection wrapper, editor adapter, commit helper
 
 **Take diagnostics**:
-Everything take code traces. Each event gets the take's facts as arguments (take active, live session, view and take numbers, rotation); diagnostics never read take state back.
+Everything take code traces or keeps for the lab: the rotation trace, the startup trace, the panel's geometry and the benchmark recording of a take. Each event gets the take's facts as arguments (take active, live session, view and take numbers, rotation); diagnostics never read take state back. Whether a take's recording is saved is decided once, at its start.
 _Avoid_: trace helper, rotation logger
 
 **Delivery hold**:
@@ -142,5 +142,5 @@ The take controller's one thread: post, cancellable delayed post, and the one FI
 _Avoid_: handler, main executor, timer
 
 **Take opener**:
-Opens a take's session from the engine with History attached, from the Wiring read at the take's start.
+Opens one take from the Wiring read at its start: its microphone capture, and its session from the engine with History attached. Returns the opened take (session, History side, live receipt).
 _Avoid_: take factory, session builder

@@ -4,4 +4,6 @@
     <string name="app_name">Dictation lab</string>
     <string name="ime_label">Local dictation lab</string>
     <string name="settings_label">Dictation lab</string>
+    <!-- Android announces only copies to its own clipboard; the lab's stays in the app. -->
+    <string name="history_lab_copy_confirmation">Copied to the lab clipboard</string>
 </resources>

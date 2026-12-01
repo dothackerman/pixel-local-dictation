@@ -57,9 +57,6 @@ python3 tools/quality.py
 ```
 
 This runs Python regression tests, Kotlin benchmark unit tests, instrumentation compilation and Android lint offline—not device tests. The pre-commit hook runs the staged version of this gate. Phone validation uses the protected workflow in [AGENTS.md](AGENTS.md); host checks alone do not establish recognition quality or keyboard usability.
-
-Pass `run ch.og.dictation.GuidedVisitTest` to the phone wrapper for the lab Guided check. The default is one take and a History copy. Add `steps=A7` for Back before Stop, `steps=A8` for Back during Preparing text…, or `extended=true` for the historical 12-step suite.
-
 ## License
 
 Copyright 2026 dothackerman. [MIT License](LICENSE). Third-party components and model assets retain their respective licenses.

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from quality import gradle, jvm_environment, preparation_problem, staged_errors, test_environment
+from quality import gradle, gradle_environment, jvm_environment, preparation_problem, staged_errors, test_environment
 
 
 class StagedQualityTests(unittest.TestCase):
@@ -118,3 +118,12 @@ class JvmEnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             env = test_environment(Path(directory), {'GIT_DIR': '/repo/.git', 'GIT_INDEX_FILE': 'i', 'HOME': '/h'})
             self.assertEqual(env, {'HOME': '/h'})
+
+    def test_gradle_runs_get_no_git_variables_and_the_conventional_sdk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, sdk = Path(directory), Path(directory) / 'sdk'
+            self.assertEqual(gradle_environment(root, {'GIT_DIR': '/repo/.git', 'HOME': '/h'}, sdk), {'HOME': '/h'})
+            sdk.mkdir()
+            self.assertEqual(gradle_environment(root, {'GIT_DIR': '/repo/.git', 'HOME': '/h'}, sdk),
+                             {'HOME': '/h', 'ANDROID_HOME': str(sdk)})
+            self.assertEqual(gradle_environment(root, {'ANDROID_HOME': '/own'}, sdk), {'ANDROID_HOME': '/own'})

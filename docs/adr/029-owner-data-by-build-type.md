@@ -217,3 +217,15 @@ Installed release from commit `4b1f23adcc6e565f04ababc79ab3cb605e7199c4` (APK SH
 
 The owner passed all three release Smoke checks. Ordinary dictation via FUTO inserted on Stop,
 History contained the take, and the Dictionary count stayed the same.
+
+## Amendment (2026-11-30, #73 review): per-build-type views; the phone from any checkout
+
+- Supersedes "The phone is reached only from the main checkout" under Decision: since #99 any checkout or
+  worktree reaches it through the main checkout's shim (ADR-024 #99 amendment, `docs/worktrees.md`); the
+  wrapper is still installed only from the main checkout.
+- Adds to the #100 amendment: what differs by build type is in `BuildType.kt` for Storage, and in
+  per-build-type views for Copy: `DictionaryInput` and `HistoryTranscriptTextView` (with History's copy,
+  `HistoryCopy.kt`) in `app/src/{release,benchmark}`. Release ships Android's standard selection and
+  clipboard and no lab code or lab string; the lab build's views share one in-app selection Copy
+  (`app/src/benchmark/.../LabCopy.kt`). No run-time check of the build type remains. Device tests' History
+  roots and scratch folder are in `DeviceTestFolders.kt` of the lab build.

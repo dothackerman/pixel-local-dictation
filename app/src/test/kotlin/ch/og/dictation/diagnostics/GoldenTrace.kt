@@ -1,6 +1,6 @@
 package ch.og.dictation.diagnostics
 
-import java.io.File
+import ch.og.dictation.Golden
 import org.json.JSONObject
 
 /**
@@ -10,7 +10,6 @@ import org.json.JSONObject
  * `-PupdateGolden` on the Gradle command line rewrites the files; only when a ticket intends the change.
  */
 object GoldenTrace {
-    private val folder = File("src/test/golden/rotation-trace")
     private val perRun = setOf("protocol", "process", "service", "sequence", "ns", "case", "run", "event")
     private val order = listOf("active", "authority", "flag", "view", "take", "rotation", "rotations", "configDiff",
         "handledConfig", "retention")
@@ -23,16 +22,12 @@ object GoldenTrace {
     }
 
     fun check(scenario: String, lines: List<String>) {
-        val golden = File(folder, "$scenario.txt")
-        if (System.getProperty("golden.update") == "true") {
-            folder.mkdirs()
-            golden.writeText(lines.joinToString("\n", postfix = "\n"))
-        }
-        val expected = if (golden.isFile) golden.readLines() else emptyList()
-        if (expected == lines) return
-        val first = (0 until maxOf(expected.size, lines.size)).first { expected.getOrNull(it) != lines.getOrNull(it) }
+        val golden = Golden("rotation-trace", scenario, lines)
+        if (golden.matches) return
+        val expected = golden.expected
+        val first = golden.firstDifference()
         throw AssertionError(buildString {
-            appendLine("rotation trace of scenario $scenario differs from ${golden.path} at line ${first + 1}")
+            appendLine("rotation trace of scenario $scenario differs from ${golden.file.path} at line ${first + 1}")
             appendLine("golden:   ${expected.getOrNull(first) ?: "(end)"}")
             appendLine("this run: ${lines.getOrNull(first) ?: "(end)"}")
             appendLine("+++ this run")

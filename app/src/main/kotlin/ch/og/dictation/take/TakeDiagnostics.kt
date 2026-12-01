@@ -1,8 +1,6 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.diagnostics.RotationEvent
-import ch.og.dictation.diagnostics.RotationTrace
-import ch.og.dictation.diagnostics.StartupTrace
 
 /**
  * What the rotation trace records about the take at an event. The caller states them at the event;
@@ -24,31 +22,23 @@ data class TakeTraceFacts(
 )
 
 /**
- * Take diagnostics: everything take code traces. One per take controller (today: per service). Every
- * event is written on the thread that reports it, in the order reported; without a trace nothing is.
+ * Take diagnostics, the one port for everything take code traces or keeps for the lab: the rotation
+ * trace, the startup trace, the panel's geometry and the benchmark recording of a take. One per take
+ * controller (today: per service). Every event is written on the thread that reports it, in the
+ * order reported; without a trace nothing is. Release keeps none of it.
  */
-class TakeDiagnostics {
-    @Volatile private var rotation: RotationTrace? = null
-
-    /** A rotation trace was attached (also one closed since). */
-    val tracing: Boolean get() = rotation != null
-
-    /** No trace is attached, or the attached one was closed: a new probe's trace may replace it. */
-    val attachable: Boolean get() = rotation?.closed != false
-
-    fun attach(trace: RotationTrace) { rotation = trace }
+interface TakeDiagnostics {
+    /** A rotation trace is attached (also one closed since). */
+    val tracing: Boolean
 
     /** An event with the take's [facts] at it. */
     fun event(
         event: RotationEvent, facts: TakeTraceFacts, flag: Boolean? = null, configDiff: Int? = null,
         handledConfig: Int? = null, retention: EditorRetention? = null, detail: Map<String, Any>? = null,
-    ) {
-        rotation?.event(event, facts.active, facts.liveSession, flag, facts.view, facts.take, facts.rotation, facts.rotations,
-            configDiff, handledConfig, retention, detail)
-    }
+    )
 
     /** An event of take number [take] alone, on the trace attached now. */
-    fun takeEvent(event: RotationEvent, take: Long) { rotation?.event(event, take = take) }
+    fun takeEvent(event: RotationEvent, take: Long)
 
     /** The terminal event of take number [take]. */
     fun terminal(outcome: TakeOutcome, take: Long) = takeEvent(when (outcome) {
@@ -59,25 +49,37 @@ class TakeDiagnostics {
         TakeOutcome.COMMIT_REJECTED -> RotationEvent.TERMINAL_COMMIT_REJECTED
     }, take)
 
+    /** Lab build: a take is about to open; begins it in the startup trace and returns its id ([TakeController.startupTake]); null without one. */
+    fun takeOpening(): String?
+
+    /** Lab build: the panel's geometry is observed for take [startupTake] from now on. */
+    fun observeGeometry(startupTake: String?)
+
     /**
-     * The trace of one take's capture and timeline: it keeps the rotation trace attached now and
-     * [startup], whatever is attached later. [startupTake] is the take's id in the startup trace.
+     * Take number [number] starts, with [startupTake] its startup-trace id: its trace keeps the rotation
+     * trace attached now. [retentionEligible]: its editor allows keeping its content.
      */
-    fun forTake(take: Long, startup: StartupTrace?, startupTake: String?) = TakeTrace(rotation, startup, take, startupTake)
+    fun takeStarting(number: Long, startupTake: String?, retentionEligible: Boolean): TakeTrace
+
+    /** A take's start failed before it delivered an outcome. */
+    fun startFailed(startupTake: String?)
 }
 
-/** One take's capture and timeline events; safe from any thread. */
-class TakeTrace internal constructor(
-    private val rotation: RotationTrace?, private val startup: StartupTrace?,
-    private val take: Long, private val startupTake: String?,
-) {
-    fun event(event: RotationEvent) { rotation?.event(event, take = take) }
+/** One take's diagnostics: its capture and timeline events, its receipts and its recording; safe from any thread. */
+interface TakeTrace {
+    /** This take's audio is saved for benchmarks (decided at its start); the panel shows the banner. */
+    val savesRecording: Boolean
+
+    fun event(event: RotationEvent)
 
     /** The platform recording started. */
-    fun captureStarted() {
-        event(RotationEvent.CAPTURE_STARTED)
-        startup?.event("recordingStarted", startupTake)
-    }
+    fun captureStarted()
+
+    /** The take's timeline as the traces record it; null when nothing is traced. */
+    val observer: TimelineObserver?
+
+    /** The take's outcome is in ([TakeOutput.finished]): its live result, and its recording when [savesRecording]. */
+    fun finished(result: TakeResult, pcm: ByteArray, receipt: TakeReceipt)
 
     /** [capture] with its release and failures traced before the take hears of them. */
     fun traced(capture: TakeCapture): TakeCapture = object : TakeCapture {
@@ -108,28 +110,5 @@ class TakeTrace internal constructor(
                 done(result)
             }
         }
-    }
-
-    /** The take's timeline as the traces record it; null when nothing is traced. */
-    val observer: TimelineObserver? = if (startup == null && rotation == null) null else TimelineObserver { timed ->
-        val rotationEvent = when (timed.phase) {
-            "stopRequested" -> RotationEvent.STOP_REQUESTED
-            "captureStopped" -> RotationEvent.CAPTURE_STOPPED
-            "finalReady" -> RotationEvent.FINAL_READY
-            "takeEnded" -> RotationEvent.TAKE_ENDED
-            else -> null
-        }
-        if (rotationEvent != null) event(rotationEvent)
-        if (timed.phase in startupPhases) startup?.event(timed.phase, startupTake, timed.ns)
-        if (timed.phase in timingPhases) startup?.timing(startupTake, timed)
-    }
-
-    private companion object {
-        val startupPhases = setOf("captureStart", "firstAudio", "takeEnded")
-        val timingPhases = setOf("scenario", "captureStart", "captureSampleAnchor", "captureStopAnchor", "chunkReady", "chunkEnqueue",
-            "chunkWorkerStart", "chunkWorkerEnd", "checkpointQueued", "checkpointDurable", "checkpointFailed",
-            "stopRequested", "producerStop", "captureStopped", "finishCall", "finishEnqueue",
-            "finishWorkerStart", "finishWorkerEnd", "finalReady", "commitAccepted", "commitRejected",
-            "returnRequested", "takeEnded")
     }
 }

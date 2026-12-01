@@ -44,7 +44,7 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     onPanelFrame?.invoke(frame, shown == null)
     val preview = panel.findViewById<TextView>(R.id.preview)
     if (shown != null && frame == shown.copy(preview = frame.preview)) {
-        preview?.let { PanelPreview.bind(it, frame.preview) }
+        preview?.let { bindPreview(it, frame.preview) }
         return frame
     }
     val context = panel.context
@@ -57,7 +57,7 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     panel.findViewById<View>(R.id.benchmark_banner)?.visibility = if (frame.banner) View.VISIBLE else View.GONE
     val notice = panel.findViewById<TextView>(R.id.retention_notice)
     notice?.let { bindNotice(it, frame.notice) }
-    preview?.let { PanelPreview.bind(it, frame.preview) }
+    preview?.let { bindPreview(it, frame.preview) }
 
     val choice = panel.findViewById<View>(R.id.choice)
     choice?.visibility = if (open != null || held) View.VISIBLE else View.GONE
@@ -170,4 +170,29 @@ private fun placeChoice(panel: View, choice: LinearLayout, inStage: Boolean) {
     }
     choice.orientation = if (inStage) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
     choice.findViewById<View>(R.id.choice_gap)?.visibility = if (inStage) View.GONE else View.VISIBLE
+}
+
+/**
+ * Shows [text] in the preview view. When the text needs more lines than the preview shows (narrow
+ * panel, large font), the view scrolls so its newest line sits at the bottom; TextView alone would
+ * show the oldest lines.
+ */
+internal fun bindPreview(view: TextView, text: CharSequence) {
+    if (view.getTag(R.id.preview) == null) {
+        view.setTag(R.id.preview, true)
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> showEnd(v as TextView) }
+    }
+    view.text = text
+    showEnd(view)
+}
+
+private fun showEnd(view: TextView) {
+    val layout = view.layout ?: return
+    val box = view.height - view.compoundPaddingTop - view.compoundPaddingBottom
+    if (layout.lineCount == 0 || box <= 0) return
+    // Start at a whole line so no clipped line shows above the newest ones.
+    val bottom = layout.getLineBottom(layout.lineCount - 1)
+    var first = layout.lineCount - 1
+    while (first > 0 && bottom - layout.getLineTop(first - 1) <= box) first--
+    view.scrollTo(0, layout.getLineTop(first))
 }

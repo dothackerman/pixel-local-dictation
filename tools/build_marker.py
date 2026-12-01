@@ -9,7 +9,8 @@ the clean build of its commit.
 python3 tools/build_marker.py            prints commit=…;hash=… for this checkout
 python3 tools/build_marker.py --runtime-aar PATH    includes the selected runtime override
 python3 tools/build_marker.py --native-abis ABIS    includes the effective comma-separated ABI filters
-python3 tools/build_marker.py --check    compares the merged manifests the gate built; exit 1 on a problem
+python3 tools/build_marker.py --check    checks the source manifests' entry and compares the merged manifests
+                                         the gate built; exit 1 on a problem
 """
 import argparse
 import hashlib
@@ -26,6 +27,8 @@ FORMAT = re.compile(r'layout=(owner|test);(commit=[0-9a-f]{40};hash=[0-9a-f]{64}
 INPUTS = ('app', 'gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'assets.lock',
           'tools/build_marker.py')
 BINARIES = ('app/libs', 'app/src/main/assets')
+SOURCE_MANIFESTS = ('app/src/main/AndroidManifest.xml', 'app/src/androidTest/AndroidManifest.xml')
+SOURCE_ENTRY = re.compile(r'android:name="ch\.og\.dictation\.build"\s+android:value="\$\{buildMarker\}"')
 MANIFESTS = 'app/build/intermediates/{kind}/{variant}/process{task}Manifest/AndroidManifest.xml'
 
 
@@ -62,6 +65,12 @@ def identity(root=ROOT, runtime_aar=None, native_abis=None):
     if native_abis is not None:
         digest.update(b'\0nativeAbiFilters\0' + b'\0'.join(abi.encode() for abi in sorted(set(native_abis))))
     return f'commit={commit};hash={digest.hexdigest()}'
+
+
+def source_problems(root=ROOT):
+    """App and test manifest both carry the build marker entry Gradle fills in."""
+    return [f'{name}: no build marker entry' for name in SOURCE_MANIFESTS
+            if not SOURCE_ENTRY.search((Path(root) / name).read_text(encoding='utf-8'))]
 
 
 def manifest_marker(path):
@@ -107,7 +116,7 @@ def main(arguments):
     parser.add_argument('--native-abis', type=lambda value: value.split(',') if value else [])
     args = parser.parse_args(arguments)
     if args.check:
-        problems = manifest_problems(*built_manifests())
+        problems = source_problems() + manifest_problems(*built_manifests())
         if problems:
             print('\n'.join(problems), file=sys.stderr)
         return 1 if problems else 0
