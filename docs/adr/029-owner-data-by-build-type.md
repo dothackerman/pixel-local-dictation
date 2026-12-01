@@ -255,3 +255,14 @@ Recorded from code comments removed in the cleanup.
   print fixed messages, never a source exception's text, which can contain transcripts or private paths.
   History text stays out of saved view state (`android:saveEnabled="false"` on History's text views),
   intents and task previews (`FLAG_SECURE`).
+
+## Amendment (2026-12-01, #73 review): no timing-receipt pull; the build-type resource check
+
+- Supersedes "so the wrapper can pull it read-only without a later change" under the reserved rule: the
+  wrapper's `pull` reads only the lab app (ADR-024, #83), which never holds release's timing receipts, so
+  `files/timing-receipts` is no longer a pull path. The folder stays reserved in the owner layout. How
+  the owner gets receipts off the phone is decided with #63.
+- Corrects "No run-time check of the build type remains" in the amendment above: that holds for Storage
+  and Copy. Lab tracing and benchmark recording are still switched at run time by the resource
+  `benchmark_receipts` (false in `main`, true in `benchmark`), read in `DictationImeService` and
+  `Engine`; the trace classes they gate are in `main` and so in the release APK, inert.

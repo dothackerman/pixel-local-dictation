@@ -141,6 +141,10 @@ _Avoid_: callbacks, service interface, view
 The take controller's one thread: post, cancellable delayed post, and the one FIFO executor that the take session and History deliver on. It has no clock.
 _Avoid_: handler, main executor, timer
 
+**Take microphone**:
+The only way the take controller reaches the process's one microphone: read who owns it now (a capture holds it, its release failed), retry a failed release, and set or accept the explicit-start rule (a panel shown again starts no take by itself). The capture itself comes from the take opener.
+_Avoid_: microphone owner (the implementation), microphone manager, audio port
+
 **Take opener**:
 Opens one take from the Wiring read at its start: its microphone capture, and its session from the engine with History attached. Returns the opened take (session, History side, live receipt).
 _Avoid_: take factory, session builder

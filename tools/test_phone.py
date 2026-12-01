@@ -265,15 +265,15 @@ class PhoneTests(PhoneCase):
         device = self.call('device')
         self.assertEqual(set(device['props']), set(phone.PROPS))
 
-    def test_pull_reads_test_output_recordings_and_timing_receipts_and_refuses_traversal(self):
+    def test_pull_reads_test_output_and_recordings_and_refuses_everything_else(self):
         self.device.data.update({'files/timing-receipts/1.jsonl': b'{}'})
-        result = self.call('pull', 'files/lab', 'files/benchmark', 'files/timing-receipts')
-        self.assertEqual(result['files'], 4)
+        result = self.call('pull', 'files/lab', 'files/benchmark')
+        self.assertEqual(result['files'], 3)
         self.assertTrue((Path(result['path']) / 'files/benchmark/take1.wav').exists())
         single = self.call('pull', 'files/benchmark/take1.wav', '--to', str(self.root / 'one'))
         self.assertEqual(single['files'], 1)
-        for bad in ('shared_prefs', 'no_backup/history', 'files/dictionary', 'files/lab/../../shared_prefs',
-                    'files/../shared_prefs/p.xml', '/files/lab'):
+        for bad in ('shared_prefs', 'no_backup/history', 'files/dictionary', 'files/timing-receipts',
+                    'files/lab/../../shared_prefs', 'files/../shared_prefs/p.xml', '/files/lab'):
             with self.assertRaises(phone.Refused):
                 self.call('pull', bad)
 
@@ -1128,11 +1128,12 @@ class UsageTests(PhoneCase):
     def test_help_holds_the_visit_steps_and_current_verbs(self):
         usage = self.call('help')['usage']
         for text in ('install APP.apk TEST.apk', '--promote', 'push DIR [--model]', 'corpus/lab/model',
-                     'files/timing-receipts', 'measure CLASS', 'Reports completed', 'files/lab/labrun-inputs',
+                     'measure CLASS', 'Reports completed', 'files/lab/labrun-inputs',
                      APP, TEST, 'corpus/lab/model --model once', 'Any checkout or worktree',
                      'run and measure also refuse while the release keyboard is in use'):
             self.assertIn(text, usage)
-        for gone in ('forget', 'allow-uninstall', 'fingerprinted', 'inputs=', 'main checkout only', 'files/NAME'):
+        for gone in ('forget', 'allow-uninstall', 'fingerprinted', 'inputs=', 'main checkout only', 'files/NAME',
+                     'timing-receipts'):
             self.assertNotIn(gone, usage)
 
     def test_help_gives_the_owner_both_keyboard_routes_for_handoffs(self):

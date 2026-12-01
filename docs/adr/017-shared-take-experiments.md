@@ -142,3 +142,10 @@ Inputs (recordings, receipts) stay under `labrun-inputs/`; `historical-full` mea
 (`result.json`, `profile.json`, `panel-performance-LABEL.json`) land there too. Configuration is
 written for the run, not owner data, so it sits beside its outputs rather than among the inputs; every
 path it names must resolve inside the lab folder.
+
+## Amendment (2026-12-01, #73 review): the configuration layout, facts only
+
+Supersedes the last sentence of the amendment above. No reason for the layout is recorded; it predates
+#73. The facts: Lab run configuration is read from the root of `files/lab`, results are written there,
+and every path the configuration names must resolve inside the lab folder. `baseline-parity.json` is
+also read by `NormalBaselineTest`, a device test and not a Lab run.

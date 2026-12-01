@@ -53,8 +53,8 @@ MARKER_GUARD = 1  # tools/gate/apply.sh refuses to install a wrapper without thi
 MARKER_NAME = PKG + '.build'
 MARKER = re.compile(r'layout=(owner|test);commit=[0-9a-f]{40};hash=[0-9a-f]{64}')
 LAB_FOLDER = 'files/lab'
-# Read-only: test output, recordings, the reserved timing-receipt folder.
-PULL_ROOTS = (LAB_FOLDER, 'files/benchmark', 'files/timing-receipts')
+# Read-only: test output and recordings, of the lab app.
+PULL_ROOTS = (LAB_FOLDER, 'files/benchmark')
 MICROPHONE = 'android.permission.RECORD_AUDIO'
 LAB_RUN = PKG + '.labrun'  # Lab run classes live here; `run` refuses them, `measure` runs nothing else
 # Where the Lab run harness reads its inputs: pushed from the laptop as DIR/labrun-inputs/.
@@ -834,8 +834,8 @@ USAGE = """App-scoped phone access for release (ch.og.dictation) and the lab app
   push DIR [--model]              make the lab app's files/lab hold DIR; sends only changed files;
                                   speech-model files are kept, never added, deleted or overwritten,
                                   unless --model
-  pull PATH... [--to DIR]         read-only, from the lab app's files/lab, files/benchmark or
-                                  files/timing-receipts into corpus/lab/pull/<ts>/
+  pull PATH... [--to DIR]         read-only, from the lab app's files/lab or files/benchmark into
+                                  corpus/lab/pull/<ts>/
   run CLASS[#method][,...] [k=v]  am instrument on the lab test package; saves output + lab app logcat
   measure CLASS[#method][,...] [k=v]
                                   a Lab run: only classes under ch.og.dictation.labrun, on what push put
