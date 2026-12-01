@@ -266,3 +266,20 @@ Recorded from code comments removed in the cleanup.
   and Copy. Lab tracing and benchmark recording are still switched at run time by the resource
   `benchmark_receipts` (false in `main`, true in `benchmark`), read in `DictationImeService` and
   `Engine`; the trace classes they gate are in `main` and so in the release APK, inert.
+
+## Status (2026-12-01): release 0.3.0 promoted
+
+First release with its own version: 0.3.0 (13). Both earlier promotions shipped as 0.2.5 (12).
+
+Lab build from commit `c8d7722caf75047d463e752f17a8cb74e58145a9` installed beside release; the wrapper
+reported no changed release fact. Nine of 11 Pixel checks passed, both FUTO rotations among them. As in
+the #98 reference and both #92 candidates, `NormalBaselineTest` found the take 3 hash mismatch (#110)
+and `HistoryProcessTest` could not reach the later synthetic fixture boundary (#111). No Guided check
+was run, by the owner's decision.
+
+Installed release from the same commit (APK SHA-256
+`81d1f54837c20328a7d47c206c10159d3605ee8427a238c70c084bec93cb5f88`). The wrapper reported
+`facts_changed: []`.
+
+The owner passed all three release Smoke checks. Ordinary dictation via FUTO inserted on Stop,
+History contained the take, and the Dictionary count stayed the same.
