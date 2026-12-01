@@ -230,7 +230,7 @@ History contained the take, and the Dictionary count stayed the same.
   (`app/src/benchmark/.../LabCopy.kt`). No run-time check of the build type remains. Device tests' History
   roots and scratch folder are in `DeviceTestFolders.kt` of the lab build.
 
-## Amendment (2026-12-01, #73 comment cleanup): release identity; what device tests may touch
+## Amendment (2026-12-01, comment cleanup): release identity; what tests and diagnostics may hold
 
 Recorded from code comments removed in the cleanup.
 
@@ -239,9 +239,9 @@ Recorded from code comments removed in the cleanup.
   holds the enabled keyboard and the launcher entry by component name, so a rename ships as an update that
   drops the owner's keyboard enablement, which only the owner can restore (ADR-024). Private components
   may move package, never change kind or class.
-- `method.xml` declares exactly one subtype, and it is voice (#98). The reason given in code: FUTO and
-  Android pick subtypes by enabled count, so a later voice subtype can be skipped. Not verified
-  independently.
+- `method.xml` declares exactly one subtype, and it is voice (#98). The reason the removed
+  `ReleaseManifestGuardTest` comment gave: FUTO and Android pick subtypes by enabled count, so a later
+  voice subtype can be skipped. Not verified independently.
 - Device tests act only on the lab app's own views and prompt, plus FUTO's voice key once per take, found
   by its accessibility label and refused if ambiguous (`KeyboardHandoff`). If that key opens release's
   panel, the test presses system Back and fails, so no test drives the owner's app. `PhoneReadyTest` only
@@ -250,3 +250,8 @@ Recorded from code comments removed in the cleanup.
   Audio stays in memory: the rotation demos feed the synthetic #54 fixture, the self-rotation probe
   captures room audio in memory only, and the probe fields disable personalized learning, so takes there
   never reach History.
+- Logs, traces, receipts, diagnostics and error messages carry no take text, dictionary terms, audio or
+  editor identity: only event names, booleans, counts, timings and opaque identities. Analysis tools
+  print fixed messages, never a source exception's text, which can contain transcripts or private paths.
+  History text stays out of saved view state (`android:saveEnabled="false"` on History's text views),
+  intents and task previews (`FLAG_SECURE`).
