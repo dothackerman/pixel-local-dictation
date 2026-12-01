@@ -20,10 +20,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Panel layout per state, rendered from frames (#65 step 5c). These cases moved here from
- * DictationProductionLifecycleTest, which drove a whole take to reach each state.
- */
 @RunWith(RobolectricTestRunner::class)
 class PanelLayoutTest {
     private val words = "old speech"
@@ -54,12 +50,6 @@ class PanelLayoutTest {
         return r
     }
 
-    /**
-     * The choice at fontScale 2 in the recording panel: every action ≥ 48dp, inside the panel and
-     * not truncated; the safe action first and focused; Discard destructive and apart. Portrait
-     * keeps the panel height of the recording state.
-     * Replaces DictationProductionLifecycleTest.choiceFitsAtLargeText*.
-     */
     private fun choiceFitsAtLargeText(widthDp: Int) {
         RuntimeEnvironment.setFontScale(2f)
         open()
@@ -105,7 +95,6 @@ class PanelLayoutTest {
     @Test @Config(qualifiers = "w411dp-h891dp-port-night") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun choiceFitsAtLargeTextInPortraitDark() = choiceFitsAtLargeText(411)
 
-    /** Pixel 10 Pro XL landscape window. */
     @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun choiceFitsAtLargeTextInLandscape() = choiceFitsAtLargeText(960)
 
@@ -115,7 +104,6 @@ class PanelLayoutTest {
     private val longPreview = "zwei Hokkaido, eine Zwiebel, ein Stück Ingwer und Kokosmilch. And please bring fresh coriander on " +
         "Saturday, because the market closes early and we still need lime, garlic and a bunch of spring onions for the soup."
 
-    /** Landscape preview (#36 critique P3): lines stop near 70 characters instead of running across the panel. */
     @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun landscapePreviewKeepsAReadableMeasure() {
         open()
@@ -125,7 +113,6 @@ class PanelLayoutTest {
         assertTrue("longest preview line has $longest characters", longest <= 75)
     }
 
-    /** Landscape at font 2× (#36 critique P3): the last preview line keeps clear room above the panel's bottom edge. */
     @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun landscapePreviewKeepsRoomBelowAtLargeText() {
         RuntimeEnvironment.setFontScale(2f)
@@ -138,11 +125,6 @@ class PanelLayoutTest {
         assertTrue("last line ${(panel.height - lastLine) / density}dp above the bottom edge", panel.height - lastLine >= 16 * density)
     }
 
-    /**
-     * Landscape on the phone (#36 critique P1): the choice sits in the stage under the
-     * right thumb, where the microphone was; the preview stays readable while Stop or Discard is
-     * decided, and the panel keeps its height in every state.
-     */
     @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun landscapeChoiceTakesTheStageAndKeepsThePreview() {
         open()
@@ -159,7 +141,6 @@ class PanelLayoutTest {
         assertEquals("the idle panel keeps the panel height", height, panel.height)
     }
 
-    /** A narrow landscape window (320dp, fontScale 2): finishing still reads and both actions fit. */
     @Test @Config(qualifiers = "w320dp-h320dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowLandscapePanelKeepsFinishingStatusAndActions() {
         RuntimeEnvironment.setFontScale(2f)

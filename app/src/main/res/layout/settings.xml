@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings (#36 Crate B2): the shared toolbar structure (outside the scroll, 64dp, 2dp rule),
-     then navigation rows with their counts and the benchmark section. Text sits on the 24dp inset. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/settings_root"
     android:layout_width="match_parent"
@@ -22,8 +20,6 @@
         android:clipToPadding="false"
         android:paddingBottom="24dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-            <!-- Navigation rows of equal weight: one tap target each, title in the body role, count
-                 trailing in the display face, then a chevron. -->
             <LinearLayout
                 android:id="@+id/open_dictionary" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:minHeight="64dp" android:orientation="horizontal" android:gravity="center_vertical"
@@ -45,7 +41,6 @@
                 android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true">
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                     android:text="@string/history_title" android:textAppearance="?attr/textAppearanceBodyLarge" android:textColor="?attr/colorOnSurface" />
-                <!-- Saved-transcript count only; History warnings live on the History page. -->
                 <TextView android:id="@+id/settings_history_count" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginStart="16dp" android:visibility="gone"
                     android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
@@ -69,8 +64,9 @@
                 android:paddingVertical="12dp"
                 android:textColor="?attr/colorOnSurface"
                 android:text="@string/benchmark_switch" />
-            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/colorOutlineVariant" />
+            <View android:id="@+id/benchmark_switch_rule" android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/colorOutlineVariant" />
             <TextView
+                android:id="@+id/benchmark_explanation"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -84,7 +80,6 @@
                 android:paddingTop="16dp"
                 android:paddingHorizontal="24dp"
                 android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
-            <!-- Destructive and rare: a quiet underlined error-colour text action under the data it deletes. -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/benchmark_delete"
                 style="@style/Widget.Dictation.Button.Text.Destructive"

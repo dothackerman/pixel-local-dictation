@@ -12,11 +12,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.math.pow
 
-/**
- * #36 Crate B2: every text pair the app draws reaches 4.5:1 and every essential indicator
- * (disk, ring, arc, markers, control edges) 3:1, resolved from Theme.Dictation itself, in light
- * and night configuration alike (one fixed scheme).
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ThemeContrastTest {
@@ -48,30 +43,30 @@ class ThemeContrastTest {
     }
 
     @Test fun textPairsReachFourAndAHalf() = check(listOf(
-        Triple("colorOnSurface", "colorSurface", 4.5),            // transcripts, rows, titles
-        Triple("colorOnSurface", "colorSurfaceContainer", 4.5),   // panel status
-        Triple("colorOnSurfaceVariant", "colorSurface", 4.5),     // explanations, times, counts
-        Triple("colorOnSurfaceVariant", "colorSurfaceContainer", 4.5), // panel preview, private-field line
-        Triple("colorOnPrimary", "colorPrimary", 4.5),            // glyphs on the disk and Continue
-        Triple("colorPrimary", "colorSurfaceContainer", 4.5),     // red-orange on the panel
-        Triple("colorPrimaryInverse", "colorSurfaceInverse", 4.5), // Snackbar Undo
-        Triple("colorOnSurfaceInverse", "colorSurfaceInverse", 4.5), // Snackbar text
-        Triple("colorError", "colorSurface", 4.5),                // Clear History, Delete benchmark data
-        Triple("colorOnErrorContainer", "colorErrorContainer", 4.5), // benchmark banner
-        Triple("colorOnSecondaryContainer", "colorSecondaryContainer", 4.5), // History warning row
-        Triple("colorOnSurface", "colorSecondaryContainer", 4.5), // warning row text
-        Triple("colorOnPrimaryContainer", "colorPrimaryContainer", 4.5), // text selection
+        Triple("colorOnSurface", "colorSurface", 4.5),
+        Triple("colorOnSurface", "colorSurfaceContainer", 4.5),
+        Triple("colorOnSurfaceVariant", "colorSurface", 4.5),
+        Triple("colorOnSurfaceVariant", "colorSurfaceContainer", 4.5),
+        Triple("colorOnPrimary", "colorPrimary", 4.5),
+        Triple("colorPrimary", "colorSurfaceContainer", 4.5),
+        Triple("colorPrimaryInverse", "colorSurfaceInverse", 4.5),
+        Triple("colorOnSurfaceInverse", "colorSurfaceInverse", 4.5),
+        Triple("colorError", "colorSurface", 4.5),
+        Triple("colorOnErrorContainer", "colorErrorContainer", 4.5),
+        Triple("colorOnSecondaryContainer", "colorSecondaryContainer", 4.5),
+        Triple("colorOnSurface", "colorSecondaryContainer", 4.5),
+        Triple("colorOnPrimaryContainer", "colorPrimaryContainer", 4.5),
     ))
 
     @Test fun essentialIndicatorsReachThree() = check(listOf(
-        Triple("colorPrimary", "colorSurfaceContainer", 3.0),     // disk, recording ring, arc, Continue fill
-        Triple("colorPrimary", "colorSurface", 3.0),              // recording marker in rows
-        Triple("colorOutline", "colorSurfaceContainer", 3.0),     // idle hairline ring, panel rule
-        Triple("colorOnSurface", "colorSurface", 3.0),            // markers in rows and the sheet
-        Triple("colorError", "colorSurfaceContainer", 3.0),       // Discard glyph and dashed edge
-        Triple("colorSecondary", "colorSurface", 3.0),            // switch on track
-        Triple("colorOutline", "colorSurface", 3.0),              // switch off edge
-        Triple("colorOnSurface", "colorSurfaceContainer", 3.0),   // Stop outline, selected ring, timer rule
+        Triple("colorPrimary", "colorSurfaceContainer", 3.0),
+        Triple("colorPrimary", "colorSurface", 3.0),
+        Triple("colorOutline", "colorSurfaceContainer", 3.0),
+        Triple("colorOnSurface", "colorSurface", 3.0),
+        Triple("colorError", "colorSurfaceContainer", 3.0),
+        Triple("colorSecondary", "colorSurface", 3.0),
+        Triple("colorOutline", "colorSurface", 3.0),
+        Triple("colorOnSurface", "colorSurfaceContainer", 3.0),
     ))
 
     @Test @Config(qualifiers = "night") fun oneFixedSchemeAlsoInNightMode() {

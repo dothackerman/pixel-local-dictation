@@ -1,5 +1,6 @@
 package ch.og.dictation.probe
 
+import ch.og.dictation.wiring
 import ch.og.dictation.diagnostics.LabReceipts
 import ch.og.dictation.history.message
 import android.app.Activity
@@ -23,7 +24,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
-/** Host observation; optional animation callback is a controlled, behavior-affecting variant. */
 class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
     companion object {
         const val EXTRA_ANIMATION_CALLBACK = "ch.og.dictation.editorAnimationCallback"
@@ -172,7 +172,7 @@ class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
             .put("ns", System.nanoTime()).put("mode", mode).put("phase", phase).put("values", values)
             .toString() + "\n"
         writer.execute {
-            if (writeFailure.get() == null && !LabReceipts.append(File(filesDir, "lab/editor-geometry.jsonl"), line))
+            if (writeFailure.get() == null && !LabReceipts.append(File(wiring.storage.labFolder, "editor-geometry.jsonl"), line))
                 writeFailure.compareAndSet(null, "write failed; LabReceipts logged the cause")
         }
     }

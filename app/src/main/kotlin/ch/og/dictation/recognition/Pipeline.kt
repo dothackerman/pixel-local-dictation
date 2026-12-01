@@ -3,7 +3,6 @@ package ch.og.dictation.recognition
 import ch.og.dictation.take.TimelineEvent
 import ch.og.dictation.take.TimelineObserver
 import ch.og.dictation.take.emit
-/** Builds the pipeline a [Variant] describes; shared by the daily app (assets) and LabTest (files). */
 object Pipeline {
     fun runtime(
         v: Variant, model: ModelFiles, lid: ModelFiles?, vad: ModelFiles,

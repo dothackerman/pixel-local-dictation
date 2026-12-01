@@ -23,7 +23,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Settings through its real layout: Dictionary and History as equal navigation rows, a quiet delete. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SettingsScreenTest {
@@ -65,12 +64,10 @@ class SettingsScreenTest {
             assertTrue(row.minimumHeight >= (64 * app.resources.displayMetrics.density).toInt())
         }
         assertEquals(dictionary.height, history.height)
-        // Row titles sit on the page's text inset, like the benchmark controls below them.
         fun left(view: View): Int { val at = IntArray(2); view.getLocationInWindow(at); return at[0] + view.paddingLeft }
         val title = (dictionary as android.view.ViewGroup).getChildAt(0)
         assertEquals(left(page.findViewById(R.id.benchmark_switch)), left(title))
         assertEquals(dictionary.width, history.width)
-        // History keeps only its short count, in the subdued role.
         assertEquals(app.resources.getQuantityString(R.plurals.settings_history_count, 2, 2), page.findViewById<TextView>(R.id.settings_history_count).text.toString())
         assertEquals(app.getString(R.string.history_row_with_count, app.getString(R.string.history_title), 2), history.contentDescription)
     }
@@ -87,7 +84,6 @@ class SettingsScreenTest {
         assertTrue(top(page.findViewById(R.id.benchmark_switch)) > top(page.findViewById(R.id.open_history)))
     }
 
-    /** #36: the shared toolbar sits outside the scroll; a Material switch, no platform Switch. */
     @Test fun settingsUsesTheSharedToolbarAndAMaterialSwitch() {
         val page = open()
         val toolbar = page.findViewById<View>(R.id.settings_toolbar)
@@ -95,7 +91,6 @@ class SettingsScreenTest {
         while (parent is View) { assertFalse("toolbar scrolls away", parent is android.widget.ScrollView); parent = parent.parent }
         assertTrue(toolbar.minimumHeight >= (64 * app.resources.displayMetrics.density).toInt())
         assertTrue(page.findViewById<View>(R.id.benchmark_switch) is com.google.android.material.materialswitch.MaterialSwitch)
-        // The title sits on the rows' 24dp inset.
         val title = (0 until (toolbar as android.view.ViewGroup).childCount).map(toolbar::getChildAt)
             .first { it is TextView && it.text == app.getString(R.string.settings_label) }
         fun left(view: View): Int { val at = IntArray(2); view.getLocationInWindow(at); return at[0] + view.paddingLeft }
@@ -103,7 +98,6 @@ class SettingsScreenTest {
         assertEquals(left(row), left(title))
     }
 
-    /** #36 critique: the square switch draws a 52×32dp track with a 16dp-class thumb inset inside it, in both states. */
     @Test @Config(qualifiers = "xxhdpi") @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun switchDrawsAFullSizeTrackWithAnInsetThumb() {
         val page = open()
@@ -120,7 +114,6 @@ class SettingsScreenTest {
             val track = switch.trackDrawable!!.bounds
             assertEquals("track width, checked=$checked", (52 * dp).toInt(), track.width())
             assertEquals("track height, checked=$checked", (32 * dp).toInt(), track.height())
-            // The thumb sits at its end of the track with the track's fill visible above it.
             val thumbX = if (checked) track.right - (16 * dp).toInt() else track.left + (16 * dp).toInt()
             val (fill, thumb) = if (checked) color(com.google.android.material.R.attr.colorSecondary) to color(com.google.android.material.R.attr.colorOnSecondary)
                 else color(com.google.android.material.R.attr.colorSurfaceContainerHigh) to color(com.google.android.material.R.attr.colorOutline)
@@ -129,7 +122,6 @@ class SettingsScreenTest {
             assertEquals("far end is track, checked=$checked", Integer.toHexString(fill),
                 Integer.toHexString(bitmap.getPixel(if (checked) track.left + (8 * dp).toInt() else track.right - (8 * dp).toInt(), track.centerY())))
         }
-        // The row breathes above and below the label at large font (the text never touches the rule).
         assertTrue(switch.paddingTop >= (12 * dp).toInt() && switch.paddingBottom >= (12 * dp).toInt())
     }
 }

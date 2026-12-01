@@ -12,7 +12,7 @@ class PauseChunkerTest {
         assertNull(c.append(samples(50, 1f)))
         assertNull("too short at the first pause", c.onSpeechEnd(40))
         assertNull(c.append(samples(80, 2f)))
-        val chunk = c.onSpeechEnd(speechEnd = 110)   // cut at 120 = speech end + pad
+        val chunk = c.onSpeechEnd(speechEnd = 110)
         assertEquals(120, chunk!!.samples.size)
         assertEquals(true, chunk.speech)
         val rest = c.rest()!!

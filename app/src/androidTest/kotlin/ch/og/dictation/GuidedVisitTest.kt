@@ -21,18 +21,13 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Owner visit (ticket #61): one screen per step. Each attempt has its own run ID; failures and skips
- * do not discard other observations. `extended=true` runs the whole script; the default runs A2 only;
- * `steps=A2,A3,A7,A8,B9` runs only those steps and `start=A7` starts at one (no welcome screen).
- */
 @RunWith(AndroidJUnit4::class)
 class GuidedVisitTest {
     @Test fun ownerVisit() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val visit = UUID.randomUUID().toString()
-        val output = File(context.filesDir, "lab/guided-visit-$visit.jsonl")
+        val output = File(context.wiring.storage.labFolder, "guided-visit-$visit.jsonl")
         output.parentFile?.mkdirs()
         fun show(intent: Intent, minutes: Long): Boolean {
             RotationProbeActivity.done = CountDownLatch(1)
@@ -42,7 +37,6 @@ class GuidedVisitTest {
         }
         val arguments = InstrumentationRegistry.getArguments()
         val extended = arguments.getString("extended") == "true"
-        // Re-visit: `steps=A2,A3,A7,A8,B9` runs only those; `start=A7` starts there.
         val chosen = arguments.getString("steps")
         val start = arguments.getString("start")
         val steps = GuidedVisit.select(chosen, start, extended)
@@ -57,8 +51,8 @@ class GuidedVisitTest {
             val run = UUID.randomUUID().toString()
             val traceCase = step.traceCase
             HistoryIo.executor.submit {}.get()
-            val history = context.wiring.historyRoot
-            val benchmark = File(context.filesDir, "benchmark")
+            val history = context.wiring.storage.historyRoot
+            val benchmark = context.wiring.storage.recordingsRoot
             val beforeHistory = inventory(history)
             val beforeBenchmark = inventory(benchmark)
             var traceComplete = false

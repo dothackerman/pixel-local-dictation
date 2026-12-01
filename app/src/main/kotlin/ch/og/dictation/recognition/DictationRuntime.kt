@@ -8,22 +8,15 @@ import ch.og.dictation.take.TimelineObserver
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
-/**
- * Process lifetime of one setup. The injected decode executor must be serial.
- * Model loading, takes and release share that executor; cancelling a take does not release
- * a model still used by native work. Production and replay share this take lifecycle;
- * recognizer construction and ownership may differ (for example, dictionary leases).
- */
 class DictationRuntime(
     private val variant: Variant,
     private val decode: Executor,
     private val load: () -> Recognizer,
     private val segments: () -> Segmenter,
-    /** Take text from joined chunk text; identity for measurement replays, so lab texts stay raw. */
     private val written: (String) -> String = { it },
     private val release: (Recognizer) -> Unit = {},
 ) {
-    private var recognizer: Recognizer? = null // decode executor only
+    private var recognizer: Recognizer? = null
     @Volatile private var closed = false
     private var retiring = false
     private val sessions = mutableSetOf<TakeSession>()
@@ -65,13 +58,11 @@ class DictationRuntime(
         return session
     }
 
-    /** Existing takes finish with their original model; release queues behind their native work. */
     fun retire() = synchronized(sessions) {
         retiring = true
         if (sessions.isEmpty() && !closed) close()
     }
 
-    /** Call only after all captures have stopped. Completion acknowledges all queued native work. */
     fun close(): CompletableFuture<Unit> {
         check(!closed) { "runtime closed" }
         check(synchronized(sessions) { sessions.isEmpty() }) { "takes or captures remain active" }

@@ -104,3 +104,48 @@ adoption-deciding phone comparison. It is not a work plan. Laptop screening runs
 append rows to a results file with their identities. Phone visits that only screen keep the wrapper's snapshot
 and `meta.json` receipts. Planned work, gates, thresholds and schedules live only in GitHub specs and tickets,
 never in tracked files. The rules above stay in force for the adoption-deciding comparison.
+
+## Amendment 2026-11-25 (ADR-029): Lab runs leave the test batch
+
+Phone replays and measurements are Lab runs: their classes live in one Lab run package
+(`ch.og.dictation.labrun`), reached only through `phone measure`, never in the named phone batch, reporting
+completed or incomplete. They read copies of owner recordings or receipts that `measure` places in the lab
+folder (`files/lab/labrun-inputs/`) and removes afterwards. The ADR-003 replay spike is retired.
+
+As built (#81): `app/src/androidTest/device-classes.json` classifies every class of the test APK (test,
+Lab run, Guided check, helper; retired classes with their reason) and holds the named phone batch: one
+batched run and the classes that each need a fresh process. `tools/device_classes.py`, part of the host
+gate, fails on an unclassified class, a Lab run outside the package or in the batch, a test inside it, Lab
+run code that reads app storage other than the lab folder, and a Lab run that bypasses the harness
+`LabRun.measure`. A measurement manifest names owner recordings as `labrun-inputs/benchmark/NAME.wav`;
+manifests with `../benchmark/…` inputs no longer resolve. Report files keep their own fields
+(`result.json` `outcome`, the panel report's `passed`); only the Lab run as a whole is completed or
+incomplete. The self-rotation probe is split: its assertions stay a test, its trace summary is a Lab run.
+
+#90 (2026-11-25): the self-rotation probe's assertions are host controller tests now; its device test class is
+retired and its trace summary stays a Lab run. The named phone batch keeps one rotation-continuity and one
+rotation-finishing case.
+
+## Amendment (2026-11-30, #99): Lab run inputs are pushed
+
+Supersedes the #81 workflow for Lab run inputs. The wrapper's data verbs now address the separate
+lab app. Inputs go under `DIR/labrun-inputs/` and `phone push DIR` puts them in
+`files/lab/labrun-inputs/`. `phone measure` runs on those files and reports the changed outputs.
+It rejects `inputs=` and neither stages owner data nor removes the pushed inputs.
+
+## Amendment (2026-11-30): Lab run configuration at the lab-folder root
+
+Inputs (recordings, receipts) stay under `labrun-inputs/`; `historical-full` measurement requires them in
+`labrun-inputs/benchmark/`. Configuration naming those inputs is read from the root of `files/lab`:
+`measurement.json` and `variant.json` (`MeasurementRun`), `historical-manifest.json`
+(`MeasurementRun`, historical mode) and `baseline-parity.json` (`PanelPerformanceTest`). Results
+(`result.json`, `profile.json`, `panel-performance-LABEL.json`) land there too. Configuration is
+written for the run, not owner data, so it sits beside its outputs rather than among the inputs; every
+path it names must resolve inside the lab folder.
+
+## Amendment (2026-12-01, #73 review): the configuration layout, facts only
+
+Supersedes the last sentence of the amendment above. No reason for the layout is recorded; it predates
+#73. The facts: Lab run configuration is read from the root of `files/lab`, results are written there,
+and every path the configuration names must resolve inside the lab folder. `baseline-parity.json` is
+also read by `NormalBaselineTest`, a device test and not a Lab run.

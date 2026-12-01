@@ -23,7 +23,6 @@ class ProvisionalBaselineTest {
             assertEquals(4, selected.variant.threads)
             assertTrue(selected.variant.post.skipSilentChunks)
             assertEquals(Variant.HISTORICAL_INT8.cutting, selected.variant.cutting)
-            // Nonempty altered dictionaries fail closed, never silently run unmeasured A.
             assertThrows(IllegalArgumentException::class.java) { selected.verify(File(lab, "absent.apk")) }
             val unedited = selected.receipt()
             assertEquals("candidate-a-stream-dictionary", unedited.getString("baseline"))

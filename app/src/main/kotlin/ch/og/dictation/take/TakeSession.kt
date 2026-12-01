@@ -4,22 +4,17 @@ import ch.og.dictation.history.HistoryDelivery
 import ch.og.dictation.recognition.SAMPLE_RATE
 import java.util.concurrent.Executor
 
-/** Both acknowledgements mean capture has stopped and no audio callback is still in flight. */
 interface TakeCapture {
     fun start(accept: (FloatArray) -> Unit)
     fun stop(done: (Result<ByteArray>) -> Unit)
     fun cancel(done: () -> Unit)
     fun cancelWithResult(done: (Result<Unit>) -> Unit) = cancel { done(Result.success(Unit)) }
-    /** Stops capturing audio without ending the take; throws if it cannot. */
     fun pause(): Unit = throw UnsupportedOperationException("pause")
-    /** Captures audio again after [pause]; throws if it cannot. */
     fun resume(): Unit = throw UnsupportedOperationException("resume")
 }
 
-/** The platform did not confirm release; the owner must retain the capture. */
 class CaptureReleaseUnconfirmed : Exception()
 
-/** Called on the delivery executor. commit must check the live editor immediately before writing. */
 interface TakeOutput {
     fun preview(text: String)
     fun preview(text: String, sourceEndSample: Long?) = preview(text)
@@ -28,24 +23,25 @@ interface TakeOutput {
     fun finishingHistory() {}
     fun commit(text: String): Boolean
     fun commit(text: String, allowed: () -> Boolean): Boolean = if (allowed()) commit(text) else false
-    /** False if commit was skipped because the originating editor was unavailable. */
     fun commitAttempted(): Boolean = true
     fun stage(text: String, retentionEligible: Boolean, ready: (saved: Boolean) -> Unit) = ready(false)
     fun stage(text: String, retentionEligible: Boolean, sourceEndSample: Long?, ready: (saved: Boolean) -> Unit) =
         stage(text, retentionEligible, ready)
     fun saveInterrupted(text: String, retentionEligible: Boolean, done: (Boolean) -> Unit) = done(false)
     fun receipt(status: HistoryDelivery) {}
-    /** Stop keeping this take and remove what was kept (the take continues). */
     fun excludeHistory() {}
     fun discardStaged(done: (Boolean) -> Unit = {}) { done(true) }
     fun returnToKeyboard(): Boolean
-    /** PCM is borrowed for this callback only and wiped immediately afterwards. */
     fun finished(result: TakeResult, pcm: ByteArray)
+}
+
+enum class DeliveryHold {
+    ROTATION,
+    FINISHING_CHOICE,
 }
 
 enum class TakeOutcome { COMPLETED, CANCELLED, INPUT_CHANGED, FAILED, COMMIT_REJECTED }
 
-/** Monotonic timestamps describe receipts, not observed editor text or keyboard readiness. */
 data class TakeResult(
     val outcome: TakeOutcome,
     val text: String?,
@@ -53,18 +49,11 @@ data class TakeResult(
     val commitAccepted: Boolean? = null,
     val returnAccepted: Boolean? = null,
     val failure: Throwable? = null,
-    /** Latched from the editor that opened this take; false forbids every content writer. */
     val retentionEligible: Boolean = true,
     val interrupted: Boolean = false,
-    /** The kept History entry is complete and the take is still eligible. */
     val historySaved: Boolean = false,
 )
 
-/**
- * One take. start/stop/cancel and delivery run on one serial executor (the IME main thread).
- * Capture may deliver audio on its own thread, through its stop acknowledgement.
- * A cancelled take cannot publish or commit, even when native work completes later.
- */
 class TakeSession internal constructor(
     private val capture: TakeCapture,
     private val output: TakeOutput,
@@ -75,7 +64,6 @@ class TakeSession internal constructor(
     retentionEligible: Boolean,
     private val releaseSegmenter: () -> Unit,
 ) {
-    /** Latched from the starting editor; only [excludeFromHistory] changes it, and only to false. */
     private var retentionEligible = retentionEligible
     private enum class State { NEW, RECORDING, DRAINING, FINISHING, COMPLETING, ENDED }
     @Volatile private var state = State.NEW
@@ -84,7 +72,8 @@ class TakeSession internal constructor(
     private var captureReleased = true
     private var cleaned = false
     private var terminal: TakeResult? = null
-    private var deliveryHeld = false
+    private val deliveryHolds = java.util.EnumSet.noneOf(DeliveryHold::class.java)
+    private val deliveryHeld: Boolean get() = deliveryHolds.isNotEmpty()
     private var pendingDelivery: String? = null
     private var dispatching = false
     private var invalidatedDuringDispatch = false
@@ -100,7 +89,6 @@ class TakeSession internal constructor(
     private val events = linkedMapOf<String, Long>()
     private var capturedSamples = 0L
     private var lastSampleAnchor = -SAMPLE_RATE.toLong()
-    /** Remains active while cancellation drains capture, so a new microphone take must wait. */
     val active: Boolean get() = state != State.NEW && (state != State.ENDED || !captureReleased)
 
     private fun mark(phase: String) {
@@ -196,21 +184,15 @@ class TakeSession internal constructor(
         }
     }
 
-    /**
-     * The take moved to an editor that excludes retention: keep nothing of it from now on and
-     * remove what was saved. Retention never loosens.
-     */
     fun excludeFromHistory() {
         if (!retentionEligible || state == State.ENDED) return
         retentionEligible = false
         output.excludeHistory()
     }
 
-    /** While recording: no audio is captured until [resume]; Stop, cancel and interrupt still apply. */
     var paused = false
         private set
 
-    /** Pauses capture during recording; false if the take is not recording or capture cannot pause. */
     fun pause(): Boolean {
         if (state != State.RECORDING || interrupted || paused) return false
         if (runCatching { capture.pause() }.isFailure) return false
@@ -218,7 +200,6 @@ class TakeSession internal constructor(
         return true
     }
 
-    /** Resumes the same capture; false if the take is no longer paused or capture cannot restart. */
     fun resume(): Boolean {
         if (!paused) return false
         if (state != State.RECORDING || interrupted) { paused = false; return false }
@@ -227,25 +208,28 @@ class TakeSession internal constructor(
         return true
     }
 
-    /** Hold only before dispatch; once a commit starts it cannot be retracted. */
-    fun holdDelivery(): Boolean {
+    fun holdDelivery(reason: DeliveryHold): Boolean {
         if ((dispatching && output.commitAttempted()) || interrupted || state !in setOf(State.DRAINING, State.FINISHING, State.COMPLETING)) return false
-        deliveryHeld = true
+        deliveryHolds += reason
         return true
     }
 
-    fun resumeDelivery() {
-        deliveryHeld = false
+    fun releaseDelivery(reason: DeliveryHold) {
+        if (!deliveryHolds.remove(reason) || deliveryHeld) return
         pendingDelivery?.also { pendingDelivery = null; complete(it) }
     }
 
-    /** Revoke audio acceptance before stopping capture; retain accepted audio for History only. */
+    private fun releaseAllDelivery() {
+        deliveryHolds.clear()
+        pendingDelivery?.also { pendingDelivery = null; complete(it) }
+    }
+
     fun interrupt(onCaptureReleased: () -> Unit = {}) {
         if (state == State.NEW || state == State.ENDED || interrupted) return
         synchronized(audioLock) { interrupted = true }
         if (captureReleased) onCaptureReleased() else releaseNotice = onCaptureReleased
         if (dispatching) { invalidatedDuringDispatch = true; return }
-        resumeDelivery()
+        releaseAllDelivery()
         if (state == State.RECORDING) stop()
     }
 
@@ -256,7 +240,7 @@ class TakeSession internal constructor(
             if (!inputChanged) { deliberatelyCancelledDuringDispatch = true; deferredDiscard = onDiscarded }
             return
         }
-        cancelling = true // Late History acknowledgements (a synchronous delivery runs them now) must not complete the take.
+        cancelling = true
         var cancellationApplied = false
         var immediateDeletion: Boolean? = null
         if (inputChanged) {
@@ -314,10 +298,10 @@ class TakeSession internal constructor(
                 finish(if (accepted == true) TakeOutcome.COMPLETED else TakeOutcome.INPUT_CHANGED, text, accepted)
                 return
             }
-            if (state != State.COMPLETING) return // An editor callback invalidated this take.
+            if (state != State.COMPLETING) return
             if (accepted == false) {
                 if (!output.commitAttempted()) {
-                    finish(TakeOutcome.INPUT_CHANGED, text, null) // Never written: not a rejection.
+                    finish(TakeOutcome.INPUT_CHANGED, text, null)
                     return
                 }
                 mark("commitRejected")

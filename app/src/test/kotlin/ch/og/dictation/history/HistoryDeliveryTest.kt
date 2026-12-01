@@ -1,13 +1,12 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.FakeCapture
+import ch.og.dictation.take.ManualExecutor
+import ch.og.dictation.take.syntheticRuntime
 import ch.og.dictation.ime.InputSession
+import ch.og.dictation.ime.EditorAccess
+import ch.og.dictation.ime.Insertion
 import ch.og.dictation.ime.commitToInput
-import ch.og.dictation.recognition.Chunk
-import ch.og.dictation.recognition.DictationRuntime
-import ch.og.dictation.recognition.Recognizer
-import ch.og.dictation.recognition.Segmenter
-import ch.og.dictation.recognition.Variant
-import ch.og.dictation.take.TakeCapture
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeOutput
 import ch.og.dictation.take.TakeResult
@@ -17,18 +16,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HistoryDeliveryTest {
-    private class Queue : Executor {
-        private val tasks = ArrayDeque<Runnable>()
-        override fun execute(task: Runnable) { tasks.addLast(task) }
-        fun one() { tasks.removeFirst().run() }
-        fun drain() { while (tasks.isNotEmpty()) one() }
-    }
     private class Harness(val eligible: Boolean = true, val broken: Boolean = false) {
         val root = if (broken) Files.createTempFile("history-broken", ".file").toFile() else Files.createTempDirectory("history-delivery").toFile()
-        val io = Queue()
-        val delivery = Queue()
+        val io = ManualExecutor()
+        val delivery = ManualExecutor()
         val direct = Executor { it.run() }
-        var feed: ((FloatArray) -> Unit)? = null
         var inserts = 0
         var returns = 0
         var warnings = 0
@@ -40,11 +32,7 @@ class HistoryDeliveryTest {
         var guardedCommit: ((String, () -> Boolean) -> Boolean)? = null
         var attempted = true
         var keyboard: () -> Boolean = { true }
-        val capture = object : TakeCapture {
-            override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-            override fun stop(done: (Result<ByteArray>) -> Unit) = done(Result.success(byteArrayOf()))
-            override fun cancel(done: () -> Unit) = done()
-        }
+        val capture = FakeCapture(acknowledgesStop = true, acknowledgesCancel = true)
         val editor = object : TakeOutput {
             override fun preview(text: String) {}
             override fun commit(text: String): Boolean { inserts++; return commit() }
@@ -53,15 +41,10 @@ class HistoryDeliveryTest {
             override fun returnToKeyboard(): Boolean { returns++; return keyboard() }
             override fun finished(result: TakeResult, pcm: ByteArray) { this@Harness.result = result }
         }
-        val segments = { object : Segmenter {
-            override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-            override fun flush() = emptyList<Chunk>()
-            override fun reset() {}
-        } }
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { recognition(it) } }, segments)
+        val runtime = syntheticRuntime { recognition(it) }
         val take = runtime.open(capture, HistoryTakeOutput(editor, { HistoryStore(root) }, io, { warnings++ }, delivery = delivery,
             onTakeFailure = { if (it) decodeWarnings++ }), direct, retentionEligible = eligible)
-        fun stop() { take.start(); feed!!(floatArrayOf(1f)); take.stop(); take.stop() }
+        fun stop() { take.start(); capture.feed(floatArrayOf(1f)); take.stop(); take.stop() }
         fun entries() = HistoryStore(root).list()
         fun close() { io.drain(); delivery.drain(); runtime.close().join(); root.deleteRecursively() }
     }
@@ -73,9 +56,9 @@ class HistoryDeliveryTest {
             h.take.start()
             assertEquals(before.size + 1, HistoryProcess.owner.activeIds().size)
             assertTrue(h.entries().isEmpty())
-            h.speech = "one"; h.feed!!(floatArrayOf(1f))
-            h.speech = "two"; h.feed!!(floatArrayOf(1f))
-            h.speech = "three"; h.feed!!(floatArrayOf(1f))
+            h.speech = "one"; h.capture.feed(floatArrayOf(1f))
+            h.speech = "two"; h.capture.feed(floatArrayOf(1f))
+            h.speech = "three"; h.capture.feed(floatArrayOf(1f))
             h.io.one()
             val live = h.entries().single()
             assertEquals("one two three", live.text)
@@ -92,8 +75,8 @@ class HistoryDeliveryTest {
         try {
             h.recognition = { samples -> if (samples[0] == 1f) "saved prefix" else throw IllegalStateException("synthetic decode failure") }
             h.take.start()
-            h.feed!!(floatArrayOf(1f)); h.io.one()
-            h.feed!!(floatArrayOf(2f)); h.take.stop(); h.io.drain(); h.delivery.drain()
+            h.capture.feed(floatArrayOf(1f)); h.io.one()
+            h.capture.feed(floatArrayOf(2f)); h.take.stop(); h.io.drain(); h.delivery.drain()
 
             assertEquals(TakeOutcome.FAILED, h.result!!.outcome)
             assertEquals(0, h.inserts)
@@ -109,7 +92,7 @@ class HistoryDeliveryTest {
         val h = Harness()
         try {
             h.recognition = { throw IllegalStateException("synthetic decode failure") }
-            h.take.start(); h.feed!!(floatArrayOf(1f)); h.take.stop(); h.io.drain(); h.delivery.drain()
+            h.take.start(); h.capture.feed(floatArrayOf(1f)); h.take.stop(); h.io.drain(); h.delivery.drain()
 
             assertEquals(TakeOutcome.FAILED, h.result!!.outcome)
             assertEquals(0, h.decodeWarnings)
@@ -124,10 +107,10 @@ class HistoryDeliveryTest {
         try {
             h.take.start()
             h.speech = "durable prefix"
-            h.feed!!(floatArrayOf(1f)); h.io.one()
+            h.capture.feed(floatArrayOf(1f)); h.io.one()
             val id = h.entries().single().id
             h.speech = "later words"
-            h.feed!!(floatArrayOf(2f))
+            h.capture.feed(floatArrayOf(2f))
             obstruction = h.root.resolve("$id.tmp")
             assertTrue(obstruction!!.mkdir())
             h.io.one()
@@ -152,9 +135,9 @@ class HistoryDeliveryTest {
     @Test fun deleteSuppressesPendingAndLaterCheckpointsWithoutCancellingStop() {
         val h = Harness()
         try {
-            h.take.start(); h.feed!!(floatArrayOf(1f)); h.io.one()
+            h.take.start(); h.capture.feed(floatArrayOf(1f)); h.io.one()
             val id = h.entries().single().id
-            h.speech = "later"; h.feed!!(floatArrayOf(1f))
+            h.speech = "later"; h.capture.feed(floatArrayOf(1f))
             HistoryStore(h.root).delete(id)
             h.io.drain()
             assertTrue(h.entries().isEmpty())
@@ -166,8 +149,8 @@ class HistoryDeliveryTest {
     @Test fun reopenSeesCommittedRevisionBeforeAndAfterSaveAcknowledgement() {
         val h = Harness()
         try {
-            h.take.start(); h.speech = "first"; h.feed!!(floatArrayOf(1f)); h.io.one()
-            h.speech = "second"; h.feed!!(floatArrayOf(1f)); h.take.stop()
+            h.take.start(); h.speech = "first"; h.capture.feed(floatArrayOf(1f)); h.io.one()
+            h.speech = "second"; h.capture.feed(floatArrayOf(1f)); h.take.stop()
             assertEquals("first", HistoryStore(h.root, HistoryOwner()).list().single().text)
             h.io.one()
             val afterCommitBeforeCallback = HistoryStore(h.root, HistoryOwner()).list().single()
@@ -285,9 +268,10 @@ class HistoryDeliveryTest {
             val connection = Any()
             h.attempted = false
             h.guardedCommit = { text, allowed ->
-                commitToInput(session, token, connection, { connection }, allowed,
-                    { session.invalidate(); h.take.cancel(inputChanged = true); "x" },
-                    { _, _ -> h.attempted = true; h.inserts++; true }, text) ?: false
+                commitToInput(Insertion(session, token, text, allowed),
+                    EditorAccess(connection, { connection },
+                        { session.invalidate(); h.take.cancel(inputChanged = true); "x" },
+                        { _, _ -> h.attempted = true; h.inserts++; true })) ?: false
             }
             h.stop(); h.io.one(); h.delivery.one(); h.io.drain()
             assertEquals(0, h.inserts); assertEquals(0, h.returns)
@@ -324,9 +308,9 @@ class HistoryDeliveryTest {
     @Test fun failedFinalSaveCannotAttachAcceptedReceiptToOlderPrefix() {
         val h = Harness()
         try {
-            h.take.start(); h.feed!!(floatArrayOf(1f)); h.io.one()
+            h.take.start(); h.capture.feed(floatArrayOf(1f)); h.io.one()
             h.speech = "more"
-            h.feed!!(floatArrayOf(1f)); h.io.one()
+            h.capture.feed(floatArrayOf(1f)); h.io.one()
             val prefix = h.entries().single()
             val obstruction = h.root.resolve("${prefix.id}.tmp")
             assertTrue(obstruction.mkdir())
@@ -373,7 +357,7 @@ class HistoryDeliveryTest {
     @Test fun discardAcknowledgesOnlyAfterDurableDeletion() {
         val h = Harness()
         try {
-            h.take.start(); h.feed!!(floatArrayOf(1f)); h.io.drain()
+            h.take.start(); h.capture.feed(floatArrayOf(1f)); h.io.drain()
             assertEquals(1, h.entries().size)
             var discarded: Boolean? = null
             h.take.cancel(onDiscarded = { discarded = it })
@@ -409,9 +393,10 @@ class HistoryDeliveryTest {
             val connection = Any()
             h.attempted = false
             h.guardedCommit = { text, allowed ->
-                commitToInput(session, token, connection, { connection }, allowed,
-                    { h.take.cancel(); "x" },
-                    { _, _ -> h.attempted = true; h.inserts++; true }, text) ?: false
+                commitToInput(Insertion(session, token, text, allowed),
+                    EditorAccess(connection, { connection },
+                        { h.take.cancel(); "x" },
+                        { _, _ -> h.attempted = true; h.inserts++; true })) ?: false
             }
             h.stop(); h.io.one(); h.delivery.one(); h.io.drain()
             assertEquals(0, h.inserts)
@@ -427,9 +412,10 @@ class HistoryDeliveryTest {
             val connection = Any()
             h.attempted = false
             h.guardedCommit = { text, allowed ->
-                commitToInput(session, token, connection, { connection }, allowed,
-                    { h.take.cancel(); throw IllegalStateException("cursor failed before commit") },
-                    { _, _ -> h.attempted = true; h.inserts++; true }, text) ?: false
+                commitToInput(Insertion(session, token, text, allowed),
+                    EditorAccess(connection, { connection },
+                        { h.take.cancel(); throw IllegalStateException("cursor failed before commit") },
+                        { _, _ -> h.attempted = true; h.inserts++; true })) ?: false
             }
             h.stop(); h.io.one(); h.delivery.one(); h.io.drain()
             assertEquals(0, h.inserts)

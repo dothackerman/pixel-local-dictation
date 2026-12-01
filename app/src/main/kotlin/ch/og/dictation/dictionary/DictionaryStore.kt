@@ -12,14 +12,12 @@ import org.json.JSONObject
 class DictionaryRevisionConflict : IllegalArgumentException("dictionary changed; refresh before retry")
 class DictionaryModelUnavailable : IllegalStateException("dictionary speech model is not installed")
 
-/** Immutable native input. Saved user revisions never overwrite the accepted experiment's files. */
 data class DictionarySnapshot(val file: File, val sha256: String, val entries: List<String>, val edited: Boolean) {
     fun verify() {
         require(file.isFile && ArtifactFiles.hash(file) == sha256) { "dictionary revision changed" }
     }
 }
 
-/** Private, content-addressed revisions plus one atomic pointer. No terms in receipts or logs. */
 class DictionaryStore(private val root: File, private val provisioned: File) {
     private val current = File(root, "current.json")
 
@@ -38,7 +36,6 @@ class DictionaryStore(private val root: File, private val provisioned: File) {
         return snapshot
     }
 
-    /** Stage and validate before native preparation; does not make this revision current. */
     fun prepare(entries: List<String>): DictionarySnapshot {
         val clean = validate(entries)
         val bytes = (if (clean.isEmpty()) "" else clean.joinToString("\n", postfix = "\n")).toByteArray(Charsets.UTF_8)
@@ -49,7 +46,6 @@ class DictionaryStore(private val root: File, private val provisioned: File) {
         return DictionarySnapshot(file, hash, clean, true).also { it.verify() }
     }
 
-    /** Only after native preparation succeeds. Conflict/failure leaves the former pointer intact. */
     fun commit(snapshot: DictionarySnapshot, expected: DictionarySnapshot) {
         if (read().sha256 != expected.sha256) throw DictionaryRevisionConflict()
         snapshot.verify()

@@ -1,6 +1,8 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.recognition.SAMPLE_RATE
 import ch.og.dictation.take.TakeOutcome
+import ch.og.dictation.wiring
 import ch.og.dictation.take.TakeResult
 import android.content.Context
 import java.io.File
@@ -9,36 +11,51 @@ import java.nio.ByteOrder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONObject
 
-/**
- * Benchmark mode (plan D4): the only code that writes audio to storage. Off by
- * default; when the user switches it on, each take is kept as <timestamp>.wav plus
- * <timestamp>.json under files/benchmark until he deletes it in the settings.
- */
-class BenchmarkStore(private val dir: File) {
+class BenchmarkStore(
+    private val dir: File,
+    private val savesRecordings: Boolean,
+) {
     companion object {
-        private const val PREFS = "settings"
         private const val KEY_ENABLED = "benchmark"
 
-        /** Shared retention gate for benchmark now and future content writers. */
         fun shouldSave(enabled: Boolean, result: TakeResult): Boolean =
             enabled && result.retentionEligible && !result.interrupted && result.outcome !in setOf(TakeOutcome.CANCELLED, TakeOutcome.INPUT_CHANGED)
 
         fun recordingEnabled(optIn: Boolean, liveReceipt: Boolean): Boolean = optIn && !liveReceipt
 
-        fun of(context: Context) = BenchmarkStore(File(context.filesDir, "benchmark"))
+        fun of(context: Context) = context.wiring.storage.let { BenchmarkStore(it.recordingsRoot, it.savesRecordings) }
 
         fun isEnabled(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+            context.wiring.storage.let { it.savesRecordings && it.settings.flag(KEY_ENABLED) }
 
-        fun setEnabled(context: Context, enabled: Boolean) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
-        }
+        fun setEnabled(context: Context, enabled: Boolean) = context.wiring.storage.settings.setFlag(KEY_ENABLED, enabled)
 
         fun timestamp(now: Date = Date()): String =
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
 
-        /** 16-bit mono PCM wrapped in a canonical 44-byte WAV header. */
+        fun receipt(app: String?, pcm: ByteArray, result: TakeResult): String {
+            fun ms(from: String, to: String): Long {
+                val start = result.eventsNs[from]
+                val end = result.eventsNs[to]
+                return if (start != null && end != null) (end - start) / 1_000_000 else 0
+            }
+            return JSONObject()
+                .put("app", app)
+                .put("recognizer", "parakeet-v3-matmul8 sherpa-onnx-1.13.8")
+                .put("text", result.text ?: JSONObject.NULL)
+                .put("audioSeconds", pcm.size / 2.0 / SAMPLE_RATE)
+                .put("recordingMs", ms("captureStart", "stopRequested"))
+                .put("stopToFinalMs", ms("stopRequested", "finalReady"))
+                .put("timingProtocol", "dictation-session-v1")
+                .put("eventsNs", JSONObject(result.eventsNs))
+                .put("outcome", result.outcome.name)
+                .put("commitAccepted", result.commitAccepted ?: JSONObject.NULL)
+                .put("returnAccepted", result.returnAccepted ?: JSONObject.NULL)
+                .toString(2)
+        }
+
         fun wav(pcm: ByteArray, sampleRate: Int): ByteArray {
             val b = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN)
             b.put("RIFF".toByteArray(Charsets.US_ASCII)).putInt(36 + pcm.size)
@@ -51,20 +68,18 @@ class BenchmarkStore(private val dir: File) {
         }
     }
 
-    /** Writes one take; returns the base name shared by the .wav and .json files. */
     fun save(pcm: ByteArray, sampleRate: Int, json: String, name: String = timestamp()): String {
+        check(savesRecordings) { "this build saves no recordings" }
         dir.mkdirs()
         File(dir, "$name.wav").writeBytes(wav(pcm, sampleRate))
         File(dir, "$name.json").writeText(json)
         return name
     }
 
-    /** Applies the take-latched privacy decision at the file-writing boundary. */
     fun saveIfEligible(enabled: Boolean, result: TakeResult, pcm: ByteArray, sampleRate: Int, json: String): String? =
-        if (shouldSave(enabled, result)) save(pcm, sampleRate, json) else null
+        if (savesRecordings && shouldSave(enabled, result)) save(pcm, sampleRate, json) else null
 
     fun takeCount(): Int = dir.listFiles { f -> f.name.endsWith(".wav") }?.size ?: 0
 
-    /** Removes everything under the benchmark directory; returns true when nothing is left. */
     fun deleteAll(): Boolean = !dir.exists() || dir.deleteRecursively()
 }

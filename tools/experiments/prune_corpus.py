@@ -66,7 +66,6 @@ def apply(root, plan):
     current = inventory(root, plan['targets'])
     if current != plan['inventory']:
         raise ValueError('inventory changed; create a fresh plan')
-    # Validate every entry before the first deletion. Writers must remain stopped.
     for relative, item in sorted(current['entries'].items(), key=lambda kv: len(Path(kv[0]).parts), reverse=True):
         path = root / relative
         if item['kind'] == 'file':

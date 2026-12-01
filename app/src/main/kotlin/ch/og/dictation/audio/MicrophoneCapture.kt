@@ -2,7 +2,6 @@ package ch.og.dictation.audio
 
 import ch.og.dictation.take.CaptureReleaseUnconfirmed
 import ch.og.dictation.take.TakeCapture
-/** Each take owns its recorder. Draining never blocks the IME main thread. */
 class MicrophoneCapture(
     private val onStarted: (() -> Unit)? = null,
     private val feedback: RecordingFeedback? = null,
@@ -27,11 +26,6 @@ class MicrophoneCapture(
         }
     }
     fun setReleaseRetry(action: () -> Unit) = MicrophoneOwner.setRetry(this, action)
-    /**
-     * Pause and resume run on the caller's thread (the IME main thread): stopping a platform
-     * recording and joining its read returns within milliseconds. The microphone stays owned by
-     * this capture throughout, so no other capture can start while paused (ADR-010).
-     */
     override fun pause() {
         synchronized(lock) {
             feedback?.pause()
@@ -66,7 +60,6 @@ class MicrophoneCapture(
                 val stopped = runCatching { recorder.cancel() }
                 if (recorder.isRunning) Result.failure(CaptureReleaseUnconfirmed()) else stopped
             }
-            // A stop error with confirmed release still drains ownership.
             if (result.exceptionOrNull() !is CaptureReleaseUnconfirmed) MicrophoneOwner.released(this)
             runCatching { done(if (result.exceptionOrNull() is CaptureReleaseUnconfirmed) result else Result.success(Unit)) }
             if (result.exceptionOrNull() is CaptureReleaseUnconfirmed) MicrophoneOwner.failure(this)

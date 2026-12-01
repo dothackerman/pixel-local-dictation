@@ -1,4 +1,4 @@
-# personal recordings, transcripts, benchmark exports (requirement R3/privacy)
+# personal recordings, transcripts, benchmark exports (privacy)
 corpus/
 *.wav
 *.flac

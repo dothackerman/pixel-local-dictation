@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.MutableLiveData
 import java.util.concurrent.Executors
 
-/** Survives rotation; saving finishes even if the editor closes. No entry text reaches diagnostics. */
 class DictionaryModel(application: Application) : AndroidViewModel(application) {
     data class State(val snapshot: DictionarySnapshot? = null, val busy: Boolean = true,
         val error: Boolean = false, val event: Int = 0, val action: String = "", val problem: Problem? = null)
@@ -19,7 +18,6 @@ class DictionaryModel(application: Application) : AndroidViewModel(application) 
 
     init { reload() }
 
-    /** Completion and acknowledgement share the ViewModel lifetime, including rotation. */
     fun consumeCompletion(): State? {
         val current = state.value ?: return null
         if (current.busy || current.event <= handledEvent) return null
@@ -47,8 +45,6 @@ class DictionaryModel(application: Application) : AndroidViewModel(application) 
         getApplication<Application>().wiring.engine.saveDictionary(snapshot, entries).whenComplete { saved, failure ->
             val cause = generateSequence(failure) { it.cause }.lastOrNull()
             if (cause is DictionaryRevisionConflict) {
-                // Never retry an old whole-list mutation with a new revision token.
-                // Refresh first; the Activity retains its draft and rebuilds the next mutation.
                 reader.execute {
                     val fresh = runCatching { getApplication<Application>().wiring.engine.dictionaryStore().read() }
                     getApplication<Application>().mainExecutor.execute {

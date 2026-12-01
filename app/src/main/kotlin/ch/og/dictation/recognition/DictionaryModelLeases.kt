@@ -3,7 +3,6 @@ package ch.og.dictation.recognition
 import ch.og.dictation.dictionary.DictionarySnapshot
 import java.io.File
 
-/** Decode-executor only. One model, immutable per-revision stream dictionaries, reference-counted leases. */
 class DictionaryModelLeases {
     private var model: SherpaRecognizer? = null
     private var acceptance: ProvisionalBaseline? = null

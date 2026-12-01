@@ -28,7 +28,6 @@ class HistoryRowsTest {
         }
     }
 
-    /** Precedence: in progress, then cut short, then unable to insert, then uncertain; at most one. */
     @Test fun cutShortWinsOverDeliveryTruth() {
         for (d in HistoryDelivery.entries) {
             assertEquals(HistoryMarker.CUT_SHORT, HistoryRows.marker(entry(d, HistoryCompletion.INTERRUPTED)))

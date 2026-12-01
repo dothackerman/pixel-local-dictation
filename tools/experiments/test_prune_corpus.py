@@ -1,4 +1,3 @@
-"""Deletion boundary tests use synthetic temporary files only."""
 import os
 from pathlib import Path
 import tempfile

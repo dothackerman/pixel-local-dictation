@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Custom marker "cut short" (#36 Crate B2): text lines stopped by a solid vertical cut bar.
-     24dp grid, 2dp strokes, square caps; drawn for this app. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24"

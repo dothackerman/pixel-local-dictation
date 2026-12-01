@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Recording panel, portrait (#36 Crate B2). Inflated from Theme.Dictation; colours are theme
-     roles only. A 2dp rule closes the panel against the host app. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/panel"
     android:layout_width="match_parent"
@@ -35,7 +33,6 @@
             android:layout_width="match_parent"
             android:layout_height="200dp">
             <include layout="@layout/panel_stage" />
-            <!-- The paused choice takes the stage's place; the panel height does not change. -->
             <include
                 layout="@layout/panel_choice"
                 android:layout_width="wrap_content"

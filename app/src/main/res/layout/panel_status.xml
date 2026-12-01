@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The panel's status block, shared by both orientations: Back, status and its marker slot, the
-     private-field line and the preview (newest of three lines last). -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools">
     <LinearLayout
@@ -17,9 +15,6 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_arrow_back"
             android:contentDescription="@string/back_to_keyboard" />
-        <!-- Status and its mark as one unit: the mark sits directly after the words. A long
-             status shrinks (weight on a wrap_content width) rather than pushing the mark out of
-             the row. Not a compound drawable: that would sit at the far edge of a wrapped status. -->
         <LinearLayout
             tools:ignore="UseCompoundDrawables"
             android:layout_width="wrap_content"
@@ -42,8 +37,6 @@
                 android:lineBreakWordStyle="phrase"
                 android:accessibilityLiveRegion="polite"
                 android:text="@string/status_opening" />
-            <!-- One mark, only when nothing else on the panel shows the state (Unable to insert
-                 text). Its words are the status text, so the glyph itself is not announced. -->
             <ImageView
                 android:id="@+id/status_marker"
                 android:layout_width="24dp"
@@ -60,15 +53,11 @@
         android:layout_marginStart="56dp"
         android:layout_marginEnd="12dp"
         android:layout_marginBottom="@dimen/panel_notice_gap"
-        android:drawableStart="@drawable/ic_lock"
-        tools:ignore="UseCompatTextViewDrawableXml"
         android:drawablePadding="6dp"
         android:gravity="center_vertical"
         android:textAppearance="?attr/textAppearanceLabelMedium"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
-    <!-- The preview's measure stops at 28em (about 70 characters, PreviewTextView), which only
-         the wide landscape column reaches. -->
     <ch.og.dictation.panel.PreviewTextView
         android:id="@+id/preview"
         android:layout_width="match_parent"

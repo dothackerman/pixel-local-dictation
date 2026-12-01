@@ -2,7 +2,9 @@ package ch.og.dictation.panel
 
 import ch.og.dictation.R
 import ch.og.dictation.audio.RecordingFeedback
+import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -16,26 +18,17 @@ import kotlin.math.roundToInt
 
 private const val PREVIEW_LINES = 3
 
-/**
- * Renders [frame] on [panel] (built from ime.xml, either orientation) and returns it as the frame
- * now [shown] there; null [shown] means a fresh panel. An identical frame writes nothing; a
- * change of the preview alone binds only the preview; any other change renders the whole panel
- * and moves focus to the safe action while a choice or held text is open.
- *
- * Portrait and the phone's landscape: the choice takes the stage's place, the preview stays and
- * the panel keeps its height. A narrow landscape window (under 600dp, `panel_choice_over_stage`
- * false): it takes the preview's place in the status column and the stage stays empty. The safe
- * action takes focus when a choice opens, so a hardware key or TalkBack lands on it; one tap
- * still chooses it.
- */
+@Volatile internal var onPanelFrame: ((frame: PanelFrame, fresh: Boolean) -> Unit)? = null
+
 fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: RecordingFeedback?): PanelFrame {
     val ring = panel.findViewById<RecordingRingView>(R.id.recording_ring)
     val ringTarget = if (frame.ringLive) feedback else null
     if (ring != null && ring.following !== ringTarget) ring.follow(ringTarget)
     if (frame == shown) return frame
+    onPanelFrame?.invoke(frame, shown == null)
     val preview = panel.findViewById<TextView>(R.id.preview)
     if (shown != null && frame == shown.copy(preview = frame.preview)) {
-        preview?.let { PanelPreview.bind(it, frame.preview) }
+        preview?.let { bindPreview(it, frame.preview) }
         return frame
     }
     val context = panel.context
@@ -48,7 +41,7 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     panel.findViewById<View>(R.id.benchmark_banner)?.visibility = if (frame.banner) View.VISIBLE else View.GONE
     val notice = panel.findViewById<TextView>(R.id.retention_notice)
     notice?.let { bindNotice(it, frame.notice) }
-    preview?.let { PanelPreview.bind(it, frame.preview) }
+    preview?.let { bindPreview(it, frame.preview) }
 
     val choice = panel.findViewById<View>(R.id.choice)
     choice?.visibility = if (open != null || held) View.VISIBLE else View.GONE
@@ -59,7 +52,6 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
         else -> R.string.continue_recording
     })
     safe?.contentDescription = safeLabel
-    // Keep preparing text is not "play": it shows the preparing glyph (hourglass), as History does.
     safe?.setImageResource(when {
         held -> R.drawable.ic_content_copy
         open == PanelChoice.FINISHING -> R.drawable.ic_marker_preparing
@@ -70,7 +62,6 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
         it.imageTintList = ColorStateList.valueOf(com.google.android.material.color.MaterialColors.getColor(
             it, com.google.android.material.R.attr.colorOnPrimary))
     }
-    // No tooltip on Copy: no touch-and-hold hint (owner decision).
     safe?.let { TooltipCompat.setTooltipText(it, if (held) null else safeLabel) }
     panel.findViewById<View>(R.id.choice_stop)?.let {
         it.visibility = if (open == PanelChoice.RECORDING) View.VISIBLE else View.GONE
@@ -81,11 +72,7 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
         TooltipCompat.setTooltipText(it, it.contentDescription)
     }
 
-    // A narrow landscape window has no room beside the preview: held text stacks its two buttons in the stage.
     if (!overStage && choice is LinearLayout) placeChoice(panel, choice, inStage = held)
-    // One line-count rule. Landscape (`panel_preview_yields_to_notice`): the preview gives up a line
-    // while the private-field line shows. A narrow window also gives one up for the held status,
-    // which is longer (it says what to do), so the panel keeps its height.
     val yields = resources.getBoolean(R.bool.panel_preview_yields_to_notice)
     val lines = when {
         !overStage -> if (held || (frame.notice != null && yields)) PREVIEW_LINES - 1 else PREVIEW_LINES
@@ -94,7 +81,6 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     }
     if (lines != null) preview?.let { it.minLines = lines; it.maxLines = lines }
 
-    // The stage: in a choice (or holding text) there is no microphone to tap by mistake.
     val covered = open != null || held
     val disk = if (covered || frame.preparing) View.INVISIBLE else View.VISIBLE
     ring?.visibility = disk
@@ -102,7 +88,6 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     panel.findViewById<ImageButton>(R.id.microphone)?.apply {
         visibility = disk
         setImageResource(if (frame.stopGlyph) R.drawable.ic_stop else R.drawable.ic_mic)
-        // One disk colour in every state (#36): the glyph and the status say what it does.
         isEnabled = frame.microphoneEnabled
         contentDescription = context.getString(frame.microphoneLabel)
     }
@@ -114,7 +99,6 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     }
     panel.findViewById<ImageView>(R.id.status_marker)?.apply {
         visibility = if (held || (frame.unableToInsert && open == null)) View.VISIBLE else View.GONE
-        // One mark per state (DESIGN.md): an unconfirmed write is uncertain, not "not inserted".
         if (frame.unableToInsert || held) setImageResource(if (frame.uncertain) R.drawable.ic_marker_uncertain else R.drawable.ic_marker_not_inserted)
     }
     panel.findViewById<View>(R.id.back)?.contentDescription = context.getString(frame.backLabel)
@@ -126,21 +110,17 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     return frame
 }
 
-/**
- * The secondary notice (the private-field line), independent of the recording status. The lock
- * glyph keeps the mock's 16dp-to-14sp proportion, so it grows with the font.
- */
+@SuppressLint("ResourceType")
 private fun bindNotice(view: TextView, message: Int?) {
     if (message == null) view.text = "" else view.setText(message)
     view.visibility = if (message == null) View.GONE else View.VISIBLE
-    view.compoundDrawablesRelative[0]?.let { lock ->
-        val size = (view.textSize * 16 / 14).roundToInt()
-        lock.setBounds(0, 0, size, size)
-        view.setCompoundDrawablesRelative(lock, null, null, null)
-    }
+    val lock = view.compoundDrawablesRelative[0]
+        ?: Drawable.createFromXml(view.resources, view.resources.getXml(R.drawable.ic_lock), view.context.theme)
+    val size = (view.textSize * 16 / 14).roundToInt()
+    lock.setBounds(0, 0, size, size)
+    view.setCompoundDrawablesRelative(lock, null, null, null)
 }
 
-/** Where the choice row sits in a narrow landscape panel: its place in the status column, or the stage. */
 private class ChoiceHome(val parent: ViewGroup, val index: Int, val params: ViewGroup.LayoutParams)
 
 private fun placeChoice(panel: View, choice: LinearLayout, inStage: Boolean) {
@@ -157,4 +137,23 @@ private fun placeChoice(panel: View, choice: LinearLayout, inStage: Boolean) {
     }
     choice.orientation = if (inStage) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
     choice.findViewById<View>(R.id.choice_gap)?.visibility = if (inStage) View.GONE else View.VISIBLE
+}
+
+internal fun bindPreview(view: TextView, text: CharSequence) {
+    if (view.getTag(R.id.preview) == null) {
+        view.setTag(R.id.preview, true)
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> showEnd(v as TextView) }
+    }
+    view.text = text
+    showEnd(view)
+}
+
+private fun showEnd(view: TextView) {
+    val layout = view.layout ?: return
+    val box = view.height - view.compoundPaddingTop - view.compoundPaddingBottom
+    if (layout.lineCount == 0 || box <= 0) return
+    val bottom = layout.getLineBottom(layout.lineCount - 1)
+    var first = layout.lineCount - 1
+    while (first > 0 && bottom - layout.getLineTop(first - 1) <= box) first--
+    view.scrollTo(0, layout.getLineTop(first))
 }

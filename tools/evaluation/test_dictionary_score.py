@@ -1,4 +1,3 @@
-"""Dictionary scorer's public text/report seam; examples are synthetic."""
 import copy
 import unittest
 
@@ -147,7 +146,7 @@ class DictionaryScoringTests(unittest.TestCase):
             ['4.80 Franken', 'Aster Birch', 'Lange Straße', '123'], names=['Aster Birch'])
         self.assertEqual(entries, ['Franken', 'Aster Birch', 'Lange Straße', 'Lange Strasse', 'Aster', 'Birch'])
         self.assertFalse(any(c.isdigit() for entry in entries for c in entry))
-        self.assertNotIn('Lange', entries)  # A phrase is not guessed to be a person's name.
+        self.assertNotIn('Lange', entries)
 
 
 if __name__ == '__main__':

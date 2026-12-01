@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Host-only quality gate: Python regressions, Kotlin unit tests and Android lint.
+"""Host-only quality gate: Python regressions (host checks included), Kotlin unit tests for the lab
+build and release, Android lint and the build markers of the merged manifests.
 
 --staged requires tracked worktree/index parity and staged source/test inputs.
 It tests this checkout; stage relevant files first. No instrumentation runs.
@@ -26,8 +27,6 @@ def staged_errors(root=ROOT):
 
 
 def preparation_problem(root=ROOT):
-    """A checkout lacks its own Gradle home, or a linked worktree the links tools/prepare_checkout.py
-    makes; the main checkout owns its inputs."""
     root = Path(root)
     git = lambda option: subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', option],
                                                  cwd=root, text=True).strip()
@@ -43,8 +42,6 @@ def preparation_problem(root=ROOT):
 
 
 def jvm_environment(root, environment):
-    """JVM options for the agent sandbox: temp files under $TMPDIR and, once
-    tools/prepare_checkout.py linked the jars, Robolectric without its $HOME lock."""
     options = []
     if environment.get('TMPDIR'):
         options.append('-Djava.io.tmpdir=' + environment['TMPDIR'])
@@ -58,8 +55,18 @@ def jvm_environment(root, environment):
     return {**environment, 'JAVA_TOOL_OPTIONS': ' '.join(options)}
 
 
+def test_environment(root, environment):
+    return jvm_environment(root, {k: v for k, v in environment.items() if not k.startswith('GIT_')})
+
+
+def gradle_environment(root, environment, sdk=Path.home() / 'Android/Sdk'):
+    environment = test_environment(root, environment)
+    if 'ANDROID_HOME' not in environment and Path(sdk).is_dir():
+        environment['ANDROID_HOME'] = str(sdk)
+    return environment
+
+
 def gradle(command, root, environment):
-    """Runs an offline Gradle build; a dependency missing from the caches names the fill."""
     missing = False
     with subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True) as process:
@@ -77,10 +84,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--staged', action='store_true')
     args = parser.parse_args()
-    environment = jvm_environment(ROOT, os.environ.copy())
-    conventional_sdk = Path.home() / 'Android/Sdk'
-    if 'ANDROID_HOME' not in environment and conventional_sdk.is_dir():
-        environment['ANDROID_HOME'] = str(conventional_sdk)
+    environment = gradle_environment(ROOT, os.environ.copy())
     if problem := preparation_problem():
         print(problem, file=sys.stderr)
         return 1
@@ -95,7 +99,9 @@ def main():
         return code
     if code := gradle([str(ROOT / 'gradlew'), '--offline', *GATE_TASKS], ROOT, environment):
         return code
-    # Detect edits during the gate too; no cached success claims.
+    marker = [sys.executable, str(ROOT / 'tools/build_marker.py'), '--check']
+    if code := subprocess.run(marker, cwd=ROOT, env=environment).returncode:
+        return code
     if args.staged and (staged_errors() or index_before != subprocess.check_output(['git', 'ls-files', '--stage'], cwd=ROOT)):
         print('checkout changed during quality gate', file=sys.stderr)
         return 1

@@ -9,7 +9,6 @@
         <View android:layout_width="match_parent" android:layout_height="2dp" android:background="?attr/colorOnSurface" />
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
             <LinearLayout android:id="@+id/history_list_pane" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
-                <!-- One status slot (Dictionary's state line): the page's own state first, else one pending warning. -->
                 <com.google.android.material.card.MaterialCardView android:id="@+id/history_status"
                     style="@style/Widget.Material3.CardView.Filled" android:visibility="gone"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -28,7 +27,6 @@
                 <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
                     <androidx.recyclerview.widget.RecyclerView android:id="@+id/history_list" android:layout_width="match_parent" android:layout_height="match_parent"
                         android:paddingBottom="24dp" android:clipToPadding="false" />
-                    <!-- Empty state: the same left-aligned pattern as Dictionary's state line. -->
                     <LinearLayout android:id="@+id/history_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:orientation="vertical" android:paddingHorizontal="24dp" android:paddingTop="56dp" android:visibility="gone">
                         <TextView android:id="@+id/history_empty_title" android:layout_width="wrap_content" android:layout_height="wrap_content"

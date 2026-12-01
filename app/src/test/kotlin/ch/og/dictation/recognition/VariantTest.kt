@@ -16,7 +16,7 @@ class VariantTest {
         assertEquals("whisper", v.family)
         assertEquals(10f, v.cutting.minChunkS)
         assertEquals(26f, v.cutting.maxChunkS)
-        assertEquals(0.4f, v.cutting.padS)   // untouched default
+        assertEquals(0.4f, v.cutting.padS)
         assertEquals(true, v.post.seamCapitalize)
     }
 
@@ -28,15 +28,15 @@ class VariantTest {
     }
 
     @Test fun familyRulesMatchThePythonSchema() {
-        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"family": "whisper", "model": "x"}""") }  // needs max_chunk_s <= 28
+        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"family": "whisper", "model": "x"}""") }
         assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"family": "whisper", "model": "x", "cutting": {"max_chunk_s": 30}}""") }
-        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"family": "canary", "model": "x"}""") }   // needs lid.model
-        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"lid": {"model": "tiny"}}""") }           // lid only with canary
+        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"family": "canary", "model": "x"}""") }
+        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"lid": {"model": "tiny"}}""") }
         Variant.parse("""{"family": "canary", "model": "x", "lid": {"model": "tiny"}}""")
     }
 
     @Test fun dictionaryRules() {
-        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"hotwords": {"file": "dictionary.txt"}}""") }  // greedy
+        assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"hotwords": {"file": "dictionary.txt"}}""") }
         assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"hotwords": {"file": "../x.txt"}, "decoding": {"method": "modified_beam_search"}}""") }
         assertThrows(IllegalArgumentException::class.java) { Variant.parse("""{"family": "whisper", "model": "x", "cutting": {"max_chunk_s": 26}, "hotwords": {"file": "d.txt"}}""") }
         val v = Variant.parse("""{"hotwords": {"file": "dictionary.txt", "score": 2.0}, "decoding": {"method": "modified_beam_search"}, "post": {"skip_silent_chunks": true}}""")

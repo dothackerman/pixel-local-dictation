@@ -58,7 +58,6 @@ open class DictionaryActivity : AppCompatActivity() {
         }
         val toolbar = findViewById<MaterialToolbar>(R.id.dictionary_toolbar)
         toolbar.setNavigationOnClickListener { finish() }
-        // Landscape: Add term in the top bar, so it covers no row or trash button (#36 critique round 3).
         val addInToolbar = resources.getBoolean(R.bool.dictionary_add_in_toolbar)
         addItem = toolbar.menu.findItem(R.id.dictionary_add_item).apply { isVisible = addInToolbar }
         add.visibility = if (addInToolbar) View.GONE else View.VISIBLE
@@ -116,13 +115,11 @@ open class DictionaryActivity : AppCompatActivity() {
         add.isEnabled = !state.busy && state.snapshot != null
         addItem?.isEnabled = add.isEnabled
         val all = state.snapshot?.entries.orEmpty()
-        // An empty dictionary says so in the state line; no "0 terms" above it (same pattern as History).
         findViewById<TextView>(R.id.dictionary_count).text =
             if (all.isEmpty()) "" else resources.getQuantityString(R.plurals.dictionary_count, all.size, all.size)
-        // An empty dictionary is its state line alone: nothing to search, no languages to summarise.
         val summary = if (all.isEmpty()) View.GONE else View.VISIBLE
         for (id in intArrayOf(R.id.dictionary_search_layout, R.id.dictionary_summary, R.id.dictionary_summary_rule)) findViewById<View>(id).visibility = summary
-        if (all.isEmpty() && !search.text.isNullOrEmpty()) { search.setText(""); return } // the watcher renders again
+        if (all.isEmpty() && !search.text.isNullOrEmpty()) { search.setText(""); return }
         val query = search.text?.toString().orEmpty().trim()
         terms.items = all.filter { it.contains(query, ignoreCase = true) }.sortedWith(Collator.getInstance(Locale.GERMAN))
         terms.enabled = !state.busy
@@ -153,7 +150,6 @@ open class DictionaryActivity : AppCompatActivity() {
         feedback = content.findViewById(R.id.dictionary_editor_feedback)
         val title = if (term == null) R.string.dictionary_add else R.string.dictionary_edit
         content.findViewById<TextView?>(R.id.dictionary_editor_title)?.setText(title)
-        // Landscape has no title row; TalkBack still names the sheet.
         ViewCompat.setAccessibilityPaneTitle(content, getString(title))
         commit!!.setText(if (term == null) R.string.dictionary_add_action else R.string.dictionary_done)
         entry!!.setText(draft)
@@ -208,7 +204,7 @@ open class DictionaryActivity : AppCompatActivity() {
         val term = validate() ?: return
         val all = model.state.value?.snapshot?.entries ?: return
         snackbar?.dismiss()
-        if (missingEditTarget()) editing = null // Explicit "Add as new term" click preserves the draft.
+        if (missingEditTarget()) editing = null
         model.save(if (editing == null) all + term else all.map { if (it == editing) term else it }, if (editing == null) "add" else "edit")
     }
 
@@ -223,7 +219,6 @@ open class DictionaryActivity : AppCompatActivity() {
         snackbar = Snackbar.make(root, message, Snackbar.LENGTH_LONG).setAnchorView(anchor()).also { it.show() }
     }
 
-    /** The Snackbar sits above the extended Add term; landscape has none over the list. */
     private fun anchor(): View? = add.takeIf { it.visibility == View.VISIBLE }
 
     override fun onSaveInstanceState(outState: Bundle) {

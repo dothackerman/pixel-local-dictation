@@ -1,19 +1,20 @@
 package ch.og.dictation.audio
 
-/** Real microphone ownership survives IME service replacement. */
-object MicrophoneOwner {
-    data class State(val occupied: Boolean, val releaseFailed: Boolean, val explicitStartRequired: Boolean)
+import ch.og.dictation.take.MicrophoneState
+import ch.og.dictation.take.TakeMicrophone
+
+object MicrophoneOwner : TakeMicrophone {
     private var owner: MicrophoneCapture? = null
     private var failed = false
     private var retry: (() -> Unit)? = null
     private var explicitStart = false
-    private val listeners = mutableSetOf<(State) -> Unit>()
+    private val listeners = mutableSetOf<(MicrophoneState) -> Unit>()
 
-    fun state(): State = synchronized(this) { State(owner != null, failed, explicitStart) }
-    fun observe(listener: (State) -> Unit) { synchronized(this) { listeners.add(listener) }; listener(state()) }
-    fun remove(listener: (State) -> Unit) { synchronized(this) { listeners.remove(listener) } }
+    override fun state(): MicrophoneState = synchronized(this) { MicrophoneState(owner != null, failed, explicitStart) }
+    fun observe(listener: (MicrophoneState) -> Unit) { synchronized(this) { listeners.add(listener) }; listener(state()) }
+    fun remove(listener: (MicrophoneState) -> Unit) { synchronized(this) { listeners.remove(listener) } }
     private fun notifyChanged() {
-        val (state, targets) = synchronized(this) { State(owner != null, failed, explicitStart) to listeners.toList() }
+        val (state, targets) = synchronized(this) { MicrophoneState(owner != null, failed, explicitStart) to listeners.toList() }
         targets.forEach { runCatching { it(state) } }
     }
     internal fun acquire(capture: MicrophoneCapture): Boolean {
@@ -37,7 +38,7 @@ object MicrophoneOwner {
         synchronized(this) { if (owner === capture) retry = action }
         notifyChanged()
     }
-    fun retryRelease() {
+    override fun retryRelease() {
         val pending = synchronized(this) {
             if (!failed || retry == null || owner == null) null else (owner!! to retry!!).also { failed = false }
         }
@@ -46,6 +47,6 @@ object MicrophoneOwner {
             if (runCatching { pending.second() }.isFailure) failure(pending.first)
         }
     }
-    fun requireExplicitStart() { synchronized(this) { explicitStart = true } }
-    fun acceptExplicitStart() { synchronized(this) { explicitStart = false } }
+    override fun requireExplicitStart() { synchronized(this) { explicitStart = true } }
+    override fun acceptExplicitStart() { synchronized(this) { explicitStart = false } }
 }

@@ -1,4 +1,3 @@
-"""Synthetic data only; never opens corpus or invokes recognition."""
 import copy
 import hashlib
 import importlib.util
@@ -33,8 +32,6 @@ def native_fixture(enabled=True):
 
 class ReplayTests(unittest.TestCase):
     def test_pre_stop_encoder_moves_queued_decoder(self):
-        # Encoder finishes exactly at Stop. The queued decoder can move entirely
-        # before Stop under ideal acceleration: after-Stop encoder bound is zero.
         jobs = [{"releaseNs": 0, "startNs": 0, "endNs": 10, "encoderNs": 10},
                 {"releaseNs": 1, "startNs": 10, "endNs": 18, "encoderNs": 0},
                 {"releaseNs": 10, "startNs": 18, "endNs": 20, "encoderNs": 0}]
@@ -147,7 +144,6 @@ class AttributionTests(unittest.TestCase):
 
 
 def production_fixture(base, routing=False):
-    """Synthetic files matching MeasurementRun receipt names and path-keyed maps."""
     def write(name, value):
         raw = json.dumps(value).encode()
         (base/name).write_bytes(raw)
@@ -175,7 +171,6 @@ def production_fixture(base, routing=False):
                         if key in row: row[key] *= 10
                 row.update(inputIndex=i,repetition=0); events.append(row)
             if routing:
-                # Shared recognizer observer: LID has neither inputIndex nor chunkId.
                 events += [event(phase, n+i*10000, samples=640, **extra) for phase,n,extra in
                     (("lidStart",1111,{}),("lidEnd",1117,{}),
                      ("lidDecision",1118,{"language":_case["language"],"fallback":False}))]
@@ -301,7 +296,6 @@ class RoutingScopeTests(unittest.TestCase):
                 self.assertEqual(run["cases"]["0"]["lidComputeNs"],12000000)
             self.assertEqual(set(stage["runs"]["P1"]["cases"]["0"]["roles"]),
                              {"cohere.encoder","cohere.decoder","lid.encoder","lid.decoder"})
-            # A valid routing receipt cannot shelter LID native work beyond lidEnd.
             run = manifest["stages"][0]["runs"][1]
             descriptor = run["profile"]
             profile = json.loads((base/descriptor["path"]).read_text())
@@ -414,7 +408,6 @@ class PartialTests(unittest.TestCase):
     def test_same_text_changed_route_invalidates_pair(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory); manifest = production_fixture(base)
-            # Enable the actual auto-language schema on all four synthetic runs.
             for run in manifest["stages"][0]["runs"]:
                 d = run["configuration"]; config = json.loads((base/d["path"]).read_text())
                 config["lid"] = {"model":"synthetic-lid", "probe_seconds":0}
@@ -455,7 +448,6 @@ class PartialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory); manifest = production_fixture(base)
             def mutate(report):
-                # Same complete sample total, different chunk partition; second is silent.
                 for e in report["timeline"]["events"]:
                     if e.get("inputIndex") == 0 and "samples" in e and e["phase"] != "feedStart": e["samples"] = 320
                 report["takes"][0]["chunks"][0]["audioSeconds"] = .02
@@ -536,7 +528,6 @@ class PartialTests(unittest.TestCase):
                         if kind == "recognition" and row["phase"] == "recognitionEnd": row["ns"] -= 2000000
                         if kind == "stop" and row["phase"] in ("finalCallback", "finishWorkerEnd"): row["ns"] += 100000001
                     if kind == "stop": report["takes"][0]["stopToFinalMs"] += 100.000001
-                # A control has no native spans, so both altered timelines remain valid.
                 rewrite_result(base,manifest["stages"][0]["runs"][0],mutate)
                 out = a.analyze(manifest,base,"A")["stages"][0]
                 self.assertEqual(out["status"],"complete",out)

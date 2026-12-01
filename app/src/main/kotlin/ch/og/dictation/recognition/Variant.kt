@@ -3,12 +3,6 @@ package ch.og.dictation.recognition
 import org.json.JSONObject
 import kotlin.math.ceil
 
-/**
- * Kotlin twin of tools/experiments/variant.py (schema 4): one decode pipeline, fully described. The daily
- * app selects its packaged provisional baseline; HISTORICAL_INT8 remains the parsing default.
- * The laboratory test (LabTest) runs whatever variant.json was pushed.
- * Unknown keys are rejected so that laptop and phone can never silently run different pipelines.
- */
 data class Variant(
     val name: String = "baseline",
     val description: String = "",
@@ -25,18 +19,12 @@ data class Variant(
     val cutting: Cutting = Cutting(),
     val post: Post = Post(),
 ) {
-    /**
-     * encoderProvider: "webgpu" puts only the Parakeet encoder on WebGPU (patched ORT 1.31 build).
-     * placementLog: diagnostic only; session-level VERBOSE ORT logging for the ADR-023 placement
-     * listing of that session (pipeline-placement-v1). Refused by timed measurement runs.
-     */
     data class Runtime(val modelArena: Boolean = true, val modelPattern: Boolean = true,
         val lidArena: Boolean = true, val lidPattern: Boolean = true, val profile: Boolean = false,
         val encoderProvider: String = "cpu", val placementLog: Boolean = false)
     data class Decoding(val method: String = "greedy_search", val maxActivePaths: Int = 4, val blankPenalty: Float = 0f)
     data class Whisper(val language: String = "", val tailPaddings: Int = -1)
     data class Qwen3(val maxTotalLen: Int = 1024, val maxNewTokens: Int = 256) {
-        /** Conservative bound for the pinned byte-BPE export; includes actual dictionary bytes. */
         fun checkBudget(seconds: Float, hotwords: String = "") {
             val required = ceil(seconds.toDouble() * 13) + 64 + hotwords.toByteArray(Charsets.UTF_8).size + maxNewTokens
             require(required <= maxTotalLen) { "qwen3: audio, hotword prompt and generation reserve exceed max_total_len" }
@@ -44,7 +32,6 @@ data class Variant(
     }
     data class Cohere(val language: String = "", val usePunct: Boolean = true, val useItn: Boolean = true)
     data class Lid(val model: String = "", val probeSeconds: Float = 0f, val fallback: String = "en")
-    /** Dictionary (ADR-005): file name under files/lab on the phone, corpus/lab on the laptop. */
     data class Hotwords(val file: String = "", val score: Float = 1.5f)
     data class Cutting(
         val minChunkS: Float = 20f, val padS: Float = 0.4f, val minSilenceS: Float = 0.8f,
@@ -56,7 +43,6 @@ data class Variant(
 
     companion object {
         const val SCHEMA = 4
-        /** Also every parsing default, frozen: historical plans must retain their meaning. */
         val HISTORICAL_INT8 = Variant()
         val FAMILIES = setOf("parakeet", "whisper", "canary", "qwen3", "cohere")
         private val KEYS = mapOf(

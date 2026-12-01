@@ -12,7 +12,7 @@ import hashlib
 import shutil
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/: group imports work when run directly
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evaluation import measurement_identity as identity
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,7 +20,6 @@ RECORD = ROOT / 'app/src/main/res/raw/candidate_a.json'
 
 
 def read_receipt(receipt, plan, root):
-    """A retained visit receipt; refused when it or its original pulled files changed."""
     value = json.loads(receipt.read_text())
     if value['plan_sha256'] != plan['sha256']:
         raise ValueError('receipt belongs to another frozen plan')
@@ -38,7 +37,6 @@ def read_receipt(receipt, plan, root):
 
 
 def accepted_configuration(plan, record):
-    """Reject any selection other than the exact replay identities the owner selected."""
     candidate = plan['setups']['candidate-a']
     if (record['decision'] != 'owner-accepted-stop-wait-issue-28' or
             record['plan_sha256'] != plan['sha256'] or
@@ -61,7 +59,6 @@ def stage(root, folder, apk, record_path=RECORD):
     plan = json.loads(plan_path.read_text())
     record = json.loads(Path(record_path).read_text())
     candidate = accepted_configuration(plan, record)
-    # Native runtime stays byte-identical even though the application code/APK changes.
     with zipfile.ZipFile(apk) as archive:
         natives = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()
                    if name.startswith('lib/') and name.endswith('.so')}
@@ -73,7 +70,6 @@ def stage(root, folder, apk, record_path=RECORD):
         if not source.is_file() or identity.sha(source) != digest:
             raise ValueError('candidate artifact changed: ' + relative)
         sources[relative] = source
-    # Reuse one retained DE and EN replay for focused normal-path output parity.
     cases = {}
     receipts = list((plan_path.parent / 'receipts').glob('candidate-r1-*-candidate-a.json'))
     for lang in ('de', 'en'):
@@ -98,7 +94,6 @@ def stage(root, folder, apk, record_path=RECORD):
         protocol='candidate-a-provisioning-v1', decision=record['decision'],
         plan_sha256=record['plan_sha256'], build_sha256=identity.sha(apk),
         selection_sha256=identity.sha(record_path), artifacts=record['artifacts']), indent=2)+'\n')
-    # No live.json or variant.json: both app types must use their normal packaged selection.
     return folder
 
 

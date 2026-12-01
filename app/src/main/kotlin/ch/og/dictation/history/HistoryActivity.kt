@@ -33,14 +33,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import java.io.File
 
-/** Same patterns as Dictionary: layouts and a list, delete with Undo, one inline status slot. Text is kept out of saved view state, intents and task previews. */
 open class HistoryActivity : AppCompatActivity() {
     private lateinit var root: View
     private lateinit var toolbar: MaterialToolbar
     private lateinit var listPane: View
     private lateinit var list: RecyclerView
     private lateinit var empty: View
-    /** One status slot: the page's own state, else the first pending warning. */
     private lateinit var status: com.google.android.material.card.MaterialCardView
     private lateinit var statusText: TextView
     private lateinit var statusAction: MaterialButton
@@ -63,8 +61,7 @@ open class HistoryActivity : AppCompatActivity() {
     private var visibleSavedCount = 0
     private var hasStoredHistoryCopies = false
     private var submittedClearToken: Long? = null
-    protected open fun historyRoot() = wiring.historyRoot
-    /** How long a deleted transcript can be brought back. */
+    protected open fun historyRoot() = wiring.storage.historyRoot
     protected open val undoWindowMs: Long get() = 8000L
     private val storeRoot by lazy { historyRoot() }
 
@@ -95,7 +92,6 @@ open class HistoryActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.history_clear_item -> { onClearMenu(); true }
                 R.id.history_marks_item -> { showMarks(null); true }
-                R.id.history_copy_item -> { selected?.let(::copy); true }
                 R.id.history_delete_item -> { selected?.let(::requestDelete); true }
                 else -> false
             }
@@ -115,7 +111,6 @@ open class HistoryActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        // Leaving the page ends the Undo window.
         handler.removeCallbacks(commitPending)
         settleDelete()
         snackbar?.dismiss()
@@ -161,7 +156,6 @@ open class HistoryActivity : AppCompatActivity() {
         }
     }
 
-    /** Reload without clearing what is on screen, so the list keeps its place and never flashes a loading state. */
     private fun refresh() {
         renderStatus()
         load({ it.list() }) { result ->
@@ -212,10 +206,8 @@ open class HistoryActivity : AppCompatActivity() {
             else -> null
         }
         empty.visibility = if (message == null && loadedOnce && visibleEntries().isEmpty() && detail == null) View.VISIBLE else View.GONE
-        // The page's own state comes first (it says what the list shows now); a warning waits for the slot.
         val warning = if (message == null && detail == null) notices.pending().firstOrNull() else null
         status.visibility = if (message == null && warning == null) View.GONE else View.VISIBLE
-        // A page state reads as a plain line; only a warning is a filled row.
         status.setCardBackgroundColor(if (warning != null) MaterialColors.getColor(status, com.google.android.material.R.attr.colorSecondaryContainer)
             else android.graphics.Color.TRANSPARENT)
         statusText.text = when {
@@ -254,7 +246,7 @@ open class HistoryActivity : AppCompatActivity() {
         if (isClearTarget(id)) { leaveDetailMissing(); return }
         val known = entries.firstOrNull { it.id == id }
         if (known != null) { bindDetail(known); return }
-        if (!loadedOnce) return // refresh() will call back with the loaded list
+        if (!loadedOnce) return
         load({ it.get(id) }) { result ->
             result.fold({ entry ->
                 if (entry == null || isClearTarget(id)) leaveDetailMissing() else bindDetail(entry)
@@ -293,12 +285,11 @@ open class HistoryActivity : AppCompatActivity() {
         load({ it.get(id) }) { current ->
             current.fold({ saved ->
                 if (saved == null || isClearTarget(id)) { leaveDetailMissing(); return@fold }
-                copyTranscript(this, saved.text)
+                copyHistoryText(this, saved.text)
             }, { selected = null; readError = true; removeDetail(); renderList() })
         }
     }
 
-    /** No dialog: the row goes at once and Undo is offered; storage is touched when the window ends or the page is left. */
     private fun requestDelete(id: String) {
         handler.removeCallbacks(commitPending)
         undo.delete(id)?.let(::commitDelete)
@@ -346,8 +337,6 @@ open class HistoryActivity : AppCompatActivity() {
             isEnabled = if (retrying) !busy else !busy && hasHistoryTargets
         }
         toolbar.menu.findItem(R.id.history_marks_item)?.isVisible = detail == null
-        // Copy and Delete are the detail's icon actions; the list has its own per-row gestures.
-        toolbar.menu.findItem(R.id.history_copy_item)?.isVisible = detail != null
         toolbar.menu.findItem(R.id.history_delete_item)?.isVisible = detail != null
     }
 
@@ -365,8 +354,6 @@ open class HistoryActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.history_clear_action) { _, _ ->
                 settleDelete()
-                // The synchronized snapshot is the acceptance boundary. Later registrations
-                // update the owner inventory but cannot expand this immutable operation set.
                 val acceptedIds = HistoryProcess.owner.clearSnapshot()
                 if (acceptedIds.isEmpty()) { showList(); return@setPositiveButton }
                 val operation = HistoryIo.acceptClear(storeRoot, acceptedIds) ?: return@setPositiveButton
@@ -374,7 +361,6 @@ open class HistoryActivity : AppCompatActivity() {
             }.show()
     }
 
-    /** "Deletes 4 saved transcripts and 1 take in progress. Clipboard copies and benchmark recordings stay." */
     private fun clearConfirmation(saved: Int, active: Int): String {
         val savedPart = resources.getQuantityString(R.plurals.history_clear_saved, saved, saved)
         val activePart = resources.getQuantityString(R.plurals.history_clear_active, active, active)
@@ -416,7 +402,6 @@ open class HistoryActivity : AppCompatActivity() {
         is HistoryDay.Date -> HistoryRows.dayText(timestamp)
     }
 
-    /** Overflow icons shown (the marks sheet's info, the error-coloured Clear); Delete's 16dp gap. */
     @SuppressLint("RestrictedApi")
     private fun styleMenu() {
         (toolbar.menu as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true)
@@ -433,7 +418,6 @@ open class HistoryActivity : AppCompatActivity() {
         it.setSpan(ForegroundColorSpan(MaterialColors.getColor(toolbar, androidx.appcompat.R.attr.colorError)), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
-    /** "Marks explained": every mark with its one sentence; [highlight] is the mark the detail line named. */
     private fun showMarks(highlight: HistoryMarker?) {
         val dialog = BottomSheetDialog(this)
         val sheet = layoutInflater.inflate(R.layout.history_marks, null)
@@ -471,7 +455,6 @@ open class HistoryActivity : AppCompatActivity() {
         data class Row(val entry: HistoryEntry) : Item
     }
 
-    /** Item 0 is the explanation, so it scrolls away and the first row is on screen at large font; rows sit under their day. */
     private inner class RowsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         var items: List<Item> = listOf(Item.Header)
         var pendingClear = emptySet<String>()
@@ -518,13 +501,10 @@ open class HistoryActivity : AppCompatActivity() {
             holder.preview.text = text
             holder.marker.visibility = if (marker == null) View.GONE else View.VISIBLE
             marker?.let { holder.marker.setImageResource(it.glyph) }
-            // One node: time, preview, then the mark's one sentence (the same words as the detail line).
             holder.body.contentDescription = listOfNotNull(getString(R.string.history_row_description, time, text),
                 marker?.let { getString(it.line) }).joinToString(", ")
             holder.body.setOnClickListener { showDetail(entry.id) }
-            // Long-press copies (the framework adds the long-press haptic when the listener handles it).
             holder.body.setOnLongClickListener { if (clearPending) false else { copy(entry.id); true } }
-            // Touch and hold is invisible to a screen reader, so Copy and Delete are named actions too.
             ViewCompat.replaceAccessibilityAction(holder.body, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
                 getString(R.string.history_copy_transcript)) { _, _ -> if (clearPending) false else { copy(entry.id); true } }
             ViewCompat.addAccessibilityAction(holder.body, getString(R.string.history_delete_transcript)) { _, _ ->

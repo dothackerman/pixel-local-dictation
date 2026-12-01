@@ -1,12 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Paused (#36): three icon-only buttons at one height, inside the panel (no window, so
-     no focus change and nothing to re-attach after a rotation). Each target is 76×68dp; what is
-     drawn is the mock's 64×56dp button, 6dp inside it (choice_*.xml), with a 26dp glyph. Continue
-     first, filled, with a fixed 3dp selected ring 3dp outside its fill; Stop and insert outlined,
-     16dp from it; then choice_gap, so Discard take (dashed, error colour) sits 72dp from Stop
-     (52dp in the phone's landscape stage). The words are in the content descriptions and
-     tooltips. While preparing text only Keep preparing (same button, preparing glyph) and Discard
-     show. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/choice"
     android:layout_width="wrap_content"

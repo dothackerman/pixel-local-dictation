@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Theme.Dictation (#36 Crate B2): the one application theme. Fixed light scheme, no DayNight,
-     no dynamic colour. Activities use it from the manifest; the recording panel inflates from a
-     ContextThemeWrapper with it (DictationImeService.onCreateInputView). Corners are 0dp except
-     the microphone disk and ring. -->
 <resources>
     <style name="Theme.Dictation" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/b2_primary</item>
@@ -14,7 +10,6 @@
         <item name="colorOnSecondary">@color/b2_on_secondary</item>
         <item name="colorSecondaryContainer">@color/b2_secondary_container</item>
         <item name="colorOnSecondaryContainer">@color/b2_on_secondary_container</item>
-        <!-- No third accent: tertiary roles follow secondary so no Material lavender appears. -->
         <item name="colorTertiary">@color/b2_secondary</item>
         <item name="colorOnTertiary">@color/b2_on_secondary</item>
         <item name="colorTertiaryContainer">@color/b2_secondary_container</item>
@@ -41,11 +36,8 @@
         <item name="colorOutline">@color/b2_outline</item>
         <item name="colorOutlineVariant">@color/b2_outline_variant</item>
         <item name="android:textColorHighlight">@color/b2_primary_container</item>
-        <!-- Flat kraft card: no primary elevation tint on sheets, dialogs or menus (critique P2). -->
         <item name="elevationOverlayEnabled">false</item>
 
-        <!-- Default face through the default text appearance (a theme-level fontFamily would
-             override every role's face). -->
         <item name="android:textAppearance">@style/TextAppearance.Dictation.BodyMedium</item>
         <item name="textAppearanceDisplaySmall">@style/TextAppearance.Dictation.TitleLarge</item>
         <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Dictation.TitleLarge</item>
@@ -98,7 +90,6 @@
         <item name="cornerSize">0dp</item>
     </style>
 
-    <!-- Shared toolbar: 64dp, display-face title, a 2dp rule closes it (layout/toolbar_rule). -->
     <style name="Widget.Dictation.Toolbar" parent="Widget.Material3.Toolbar">
         <item name="android:minHeight">64dp</item>
         <item name="titleTextAppearance">@style/TextAppearance.Dictation.TitleLarge</item>
@@ -125,7 +116,6 @@
         <item name="android:textAppearance">@style/TextAppearance.Dictation.LabelLarge</item>
         <item name="android:minHeight">48dp</item>
     </style>
-    <!-- Delete benchmark data: error-coloured underlined text (UnderlineSpan in SettingsActivity). -->
     <style name="Widget.Dictation.Button.Text.Destructive">
         <item name="android:textColor">?attr/colorError</item>
         <item name="iconTint">?attr/colorError</item>
@@ -138,14 +128,12 @@
     </style>
     <style name="Widget.Dictation.ExtendedFab" parent="Widget.Material3.ExtendedFloatingActionButton.Icon.Primary">
         <item name="shapeAppearance">@style/ShapeAppearance.Dictation.Square</item>
-        <!-- Filled primary like the sheet's Add and the panel's Continue, not the peach container. -->
         <item name="backgroundTint">@color/commit_container</item>
         <item name="android:textColor">@color/commit_content</item>
         <item name="iconTint">@color/commit_content</item>
         <item name="android:textAppearance">@style/TextAppearance.Dictation.LabelLarge</item>
     </style>
 
-    <!-- Square switch: 0dp track and thumb, rind-green track when on, thumb moves to the end. -->
     <style name="Widget.Dictation.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
         <item name="android:thumb">@drawable/switch_thumb</item>
         <item name="track">@drawable/switch_track</item>
@@ -189,8 +177,6 @@
         <item name="buttonBarNegativeButtonStyle">@style/Widget.Dictation.Button.Text</item>
         <item name="elevationOverlayEnabled">false</item>
     </style>
-    <!-- Confirmation of an irreversible delete (Clear History, Delete benchmark data): the confirm
-         is error-coloured, Cancel stays neutral ink. -->
     <style name="ThemeOverlay.Dictation.Dialog.Destructive">
         <item name="buttonBarPositiveButtonStyle">@style/Widget.Dictation.Button.Text.Destructive</item>
         <item name="buttonBarNegativeButtonStyle">@style/Widget.Dictation.Button.Text.Neutral</item>
@@ -199,9 +185,8 @@
         <item name="android:textAppearance">@style/TextAppearance.Dictation.TitleLarge</item>
     </style>
 
-    <!-- Menus sit on the screen ground, not the panel's container. No Material parent: a
-         ThemeOverlay.Material3.Light parent reset every colour role to the Material baseline, so
-         the overflow menu drew on Material's lilac-white instead of kraft. -->
+    <!-- No Material parent: a ThemeOverlay.Material3.Light parent reset every colour role to the
+         Material baseline, so the overflow menu drew on Material's lilac-white instead of kraft. -->
     <style name="ThemeOverlay.Dictation.Popup" parent="">
         <item name="colorSurfaceContainer">@color/b2_surface</item>
         <item name="popupMenuStyle">@style/Widget.Dictation.PopupMenu</item>

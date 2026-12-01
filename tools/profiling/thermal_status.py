@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Validate readiness fields from a read-only Android thermal-service dump."""
 import json
 import re
 import sys

@@ -21,24 +21,21 @@ import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tools/gate'))  # check_installation, when run directly
+sys.path.insert(0, str(ROOT / 'tools/gate'))
 from check_installation import errors as gate_installation_errors  # noqa: E402
 FILL_CACHES = 'in the main checkout, outside the sandbox: python3 tools/prepare_checkout.py --fill'
-# The quality gate's Gradle tasks; --fill also builds the APKs agents assemble.
-GATE_TASKS = ('testBenchmarkUnitTest', 'compileBenchmarkAndroidTestKotlin', 'lintBenchmark')
+GATE_TASKS = ('testBenchmarkUnitTest', 'testReleaseUnitTest', 'compileBenchmarkAndroidTestKotlin', 'lintBenchmark',
+              'processReleaseManifest', 'processBenchmarkManifest', 'processBenchmarkAndroidTestManifest')
 FILL_TASKS = GATE_TASKS + ('assembleRelease', 'assembleBenchmark', 'assembleBenchmarkAndroidTest')
-# gradlew sets both unless already set; keep them in step with it (ADR-028).
-GRADLE_HOME = Path('.gradle/home')  # under the checkout: its own Gradle home
-SHARED = Path('.gradle/ro-dep-cache')  # under $HOME: read-only copy of ~/.gradle's downloads
+GRADLE_HOME = Path('.gradle/home')
+SHARED = Path('.gradle/ro-dep-cache')
 UNLOCKED = shutil.ignore_patterns('*.lock', '*.lck', 'gc.properties')
-# name in a worktree -> how to fill it in the main checkout
 INPUTS = {
     'local.properties': 'tools/set-signing-password.sh',
     'app/libs': 'tools/assets/fetch-assets.sh',
     'app/src/main/assets': 'tools/assets/fetch-assets.sh',
 }
 SIGNING_KEYS = ('dictation.keystore', 'dictation.keyAlias', 'dictation.keystorePassword')
-# Android release of the SDK the Robolectric tests run (@Config(sdk = [36])).
 ROBOLECTRIC_RELEASE = '16'
 ROBOLECTRIC_JARS = Path('.gradle/robolectric')
 
@@ -76,13 +73,11 @@ def input_links(root, main, problems):
 def link_or_copy(source, target):
     try:
         os.link(source, target)
-    except OSError:  # another file system
+    except OSError:
         shutil.copy2(source, target)
 
 
 def refresh(source, shared, out):
-    """Builds a lock-free copy of source's downloads beside shared, then swaps the shared
-    link to it in one rename. Builds still reading the previous copy keep it; older go."""
     modules, dists = source / 'caches/modules-2', source / 'wrapper/dists'
     missing = [f'{path} is missing' for path in (modules, dists) if not path.is_dir()]
     if shared.exists() and not shared.is_symlink():
@@ -92,7 +87,6 @@ def refresh(source, shared, out):
         return 1
     generation = shared.with_name(f'{shared.name}.{time.time_ns()}')
     building = generation.with_name(generation.name + '-partial')
-    # Downloads are written once, so linked; metadata indexes are rewritten in place, so copied.
     shutil.copytree(modules, building / 'modules-2', ignore=UNLOCKED,
                     copy_function=lambda a, b: (shutil.copy2 if '/metadata-' in a else link_or_copy)(a, b))
     shutil.copytree(dists, building / 'wrapper/dists', ignore=UNLOCKED, copy_function=link_or_copy)
@@ -108,8 +102,6 @@ def refresh(source, shared, out):
 
 
 def fill(root, source, shared, out, run=subprocess.run):
-    """Downloads what every gate and APK build needs into source, then refreshes the copy.
-    No other Gradle may use source meanwhile: the copy must not catch a half-written index."""
     command = [str(root / 'gradlew'), *FILL_TASKS]
     if run(command, cwd=root, env={**os.environ, 'GRADLE_USER_HOME': str(source)}).returncode:
         print(f'{" ".join(command)} failed; read-only copy unchanged', file=out)
@@ -118,7 +110,6 @@ def fill(root, source, shared, out, run=subprocess.run):
 
 
 def robolectric_jars(root, caches, m2, problems):
-    """The cached android-all jars the pinned Robolectric version asks for."""
     gradle = root / 'app/build.gradle.kts'
     version = re.search(r'org\.robolectric:robolectric:([^"]+)"', gradle.read_text())
     if not version:
@@ -132,13 +123,10 @@ def robolectric_jars(root, caches, m2, problems):
         return []
     with zipfile.ZipFile(jars[0]) as jar:
         provider = jar.read('org/robolectric/plugins/DefaultSdkProvider.class')
-    # The provider class holds each SDK's Robolectric build number as a string constant;
-    # an older cached build of the same Android release does not appear in it.
     android_all = m2 / 'org/robolectric/android-all-instrumented'
     jars = [directory / f'android-all-instrumented-{directory.name}.jar'
             for directory in sorted(android_all.glob(f'{ROBOLECTRIC_RELEASE}-robolectric-*-i*'))
             if directory.name.split('-')[2].encode() in provider]
-    # Every cached instrumentation level of that build; Robolectric picks its own by name.
     jars = [jar for jar in jars if jar.is_file()]
     if jars:
         return jars
@@ -148,7 +136,6 @@ def robolectric_jars(root, caches, m2, problems):
 
 
 def distribution(root, shared, problems):
-    """The wrapper distribution in the read-only copy."""
     wrapper = (root / 'gradle/wrapper/gradle-wrapper.properties').read_text()
     name = re.search(r'distributionUrl=.*/(gradle-[^/]+)\.zip', wrapper)
     if not name:
@@ -169,7 +156,6 @@ def prepare(root, main, gradle_home, shared, m2, out):
     jars = root / ROBOLECTRIC_JARS
     links += [(jars / jar.name, jar) for jar in cached]
     if cached and jars.is_dir():
-        # Jars from an earlier Robolectric version: only our own links go (source None).
         names = {jar.name for jar in cached}
         links.extend((stale, None) for stale in jars.iterdir() if stale.name not in names and stale.is_symlink())
     changes = []
@@ -185,9 +171,8 @@ def prepare(root, main, gradle_home, shared, m2, out):
         print('nothing changed', file=out)
         return 1
     seeded = gradle_home / 'wrapper/dists' / dist.name
-    if fresh := not any(seeded.glob('*/*.zip.ok')):  # the wrapper's own marker of a complete unpack
+    if fresh := not any(seeded.glob('*/*.zip.ok')):
         shutil.rmtree(seeded, ignore_errors=True)
-        # The wrapper makes its own .lck; nothing writable is shared with the copy.
         shutil.copytree(dist, seeded, ignore=UNLOCKED, copy_function=link_or_copy)
         print(f'seeded {seeded} from {dist}', file=out)
     for target, source in changes:

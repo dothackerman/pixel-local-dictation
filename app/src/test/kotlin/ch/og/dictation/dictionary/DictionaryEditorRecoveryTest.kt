@@ -3,10 +3,17 @@ package ch.og.dictation.dictionary
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import ch.og.dictation.recognition.Engine
+import ch.og.dictation.storage.lastCopy
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.button.MaterialButton
@@ -29,8 +36,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DictionaryEditorRecoveryTest {
-    // AndroidX's process-wide default factory retains the first Application across Robolectric
-    // cases. Give each simulated process its actual Application without replacing model behavior.
     class EditorActivity : DictionaryActivity() {
         override val defaultViewModelProviderFactory: ViewModelProvider.Factory
             get() = ViewModelProvider.AndroidViewModelFactory(application)
@@ -98,7 +103,6 @@ class DictionaryEditorRecoveryTest {
         val saved = Bundle()
         original.saveInstanceState(saved).pause().stop().destroy()
 
-        // A new controller/ViewModel models process death; recreate() would retain the model.
         val restored = Robolectric.buildActivity(EditorActivity::class.java).setup(saved)
         try {
             val freshModel = ViewModelProvider(restored.get())[DictionaryModel::class.java]
@@ -159,7 +163,6 @@ class DictionaryEditorRecoveryTest {
         else -> false
     }
 
-    /** #36 critique: an empty dictionary is its state line alone; no search, no orphaned languages. */
     @Test fun emptyDictionaryShowsOnlyItsStateLine() {
         val clearing = model()
         clearing.save(emptyList(), "delete")
@@ -184,7 +187,6 @@ class DictionaryEditorRecoveryTest {
         } finally { filled.pause().stop().destroy() }
     }
 
-    /** #36 critique: Add term is filled primary like every other commit; the search hint is centred on its icon. */
     @Test fun addIsAFilledCommitAndTheSearchHintSitsOnTheIconLine() {
         val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
         try {
@@ -203,7 +205,6 @@ class DictionaryEditorRecoveryTest {
             val feedback = editor.findViewById<TextView>(R.id.dictionary_editor_feedback)
             fun left(view: android.view.View): Int { val at = IntArray(2); view.getLocationInWindow(at); return at[0] + view.paddingLeft }
             assertEquals("helper and feedback share one inset", left(helper), left(feedback))
-            // The header never scrolls away: the commit is outside the field's scroller (device capture, landscape 2×).
             var parent = editor.findViewById<android.view.View>(R.id.dictionary_commit).parent
             while (parent is android.view.View) { assertFalse("commit scrolls with the field", parent is androidx.core.widget.NestedScrollView); parent = parent.parent }
         } finally { controller.pause().stop().destroy() }
@@ -250,12 +251,11 @@ class DictionaryEditorRecoveryTest {
             page.findViewById<android.view.View>(R.id.dictionary_add).performClick()
             val editor = ShadowDialog.getLatestDialog()
             editor.findViewById<TextInputEditText>(R.id.dictionary_entry).setText("original")
-            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1)) // the error's entrance animation
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
             return check(page, editor)
         } finally { controller.pause().stop().destroy() }
     }
 
-    /** #36 critique round 3: at font 1.3× Material moves the filled box's text down; the search hint stays on the icon line. */
     @Test @Config(fontScale = 1.3f)
     fun searchHintStaysOnTheIconLineAtLargeFont() {
         val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
@@ -265,7 +265,6 @@ class DictionaryEditorRecoveryTest {
         } finally { controller.pause().stop().destroy() }
     }
 
-    /** #36 critique round 3: at font 1.3× the error line starts where the feedback line does. */
     @Test @Config(fontScale = 1.3f)
     fun errorAndFeedbackShareOneInsetAtLargeFont() = withDuplicate { _, editor ->
         val error = editor.findViewById<TextView>(com.google.android.material.R.id.textinput_error)
@@ -273,7 +272,6 @@ class DictionaryEditorRecoveryTest {
         assertEquals("error and feedback share one inset", left(error), left(editor.findViewById<TextView>(R.id.dictionary_editor_feedback)))
     }
 
-    /** #36 critique round 3: landscape 2×: one header row (field, Add, Close); the error sits right under it, outside the scroller. */
     @Test @Config(qualifiers = "w891dp-h411dp-land", fontScale = 2f)
     fun landscapeEditorIsOneRowWithTheErrorDirectlyUnderTheField() = withDuplicate { _, editor ->
         val layout = editor.findViewById<TextInputLayout>(R.id.dictionary_entry_layout)
@@ -288,7 +286,6 @@ class DictionaryEditorRecoveryTest {
         assertTrue(error.isShown)
         var parent = error.parent
         while (parent is android.view.View) { assertFalse("error scrolls away", parent is androidx.core.widget.NestedScrollView); parent = parent.parent }
-        // Directly under the field, inside the header: nothing between the field and its error.
         val header = editor.findViewById<android.view.View>(R.id.dictionary_editor_header)
         fun top(view: android.view.View) = IntArray(2).also(view::getLocationInWindow)[1]
         val field = editor.findViewById<android.view.View>(R.id.dictionary_entry)
@@ -296,7 +293,6 @@ class DictionaryEditorRecoveryTest {
         assertTrue("error right under the field", top(error) - (top(field) + field.height) <= 6 * app.resources.displayMetrics.density)
     }
 
-    /** #36 critique round 3: landscape 2×: the explanation, search and count scroll away, and Add term sits in the top bar. */
     @Test @Config(qualifiers = "w891dp-h411dp-land", fontScale = 2f)
     fun landscapeListScrollsItsHeaderAwayAndAddTermLeavesTheRows() {
         val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
@@ -313,12 +309,62 @@ class DictionaryEditorRecoveryTest {
             val item = toolbar.menu.findItem(R.id.dictionary_add_item)
             assertTrue(item.isVisible && item.isEnabled)
             assertEquals(app.getString(R.string.dictionary_add), item.title.toString())
-            // Device capture: the shared ic_add carries the FAB's onPrimary tint; on the top bar it is ink.
             val ink = com.google.android.material.color.MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface)
             assertEquals(ink, androidx.core.view.MenuItemCompat.getIconTintList(item)?.defaultColor)
             toolbar.menu.performIdentifierAction(R.id.dictionary_add_item, 0)
             shadowOf(Looper.getMainLooper()).idle()
             assertNotNull(ShadowDialog.getLatestDialog().findViewById<android.view.View>(R.id.dictionary_entry))
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun portraitDictionaryFieldsUseTheLabClipboard() = checkDictionaryClipboard()
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land")
+    fun landscapeDictionaryFieldsUseTheLabClipboard() = checkDictionaryClipboard()
+
+    private fun checkDictionaryClipboard() {
+        val controller = Robolectric.buildActivity(EditorActivity::class.java).setup()
+        try {
+            val page = controller.get()
+            idle(ViewModelProvider(page)[DictionaryModel::class.java])
+            val system = app.getSystemService(ClipboardManager::class.java)
+            system.setPrimaryClip(ClipData.newPlainText("fixture", "outside text"))
+            val search = page.findViewById<TextInputEditText>(R.id.dictionary_search)
+            assertTrue(search.requestFocus())
+            search.setText("test word")
+            search.setSelection(5, 9)
+            assertFalse(search.createAccessibilityNodeInfo().actionList
+                .contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE))
+            search.onTextContextMenuItem(android.R.id.paste)
+            assertEquals("an empty lab clipboard leaves the field alone", "test word", search.text.toString())
+            assertTrue(search.onTextContextMenuItem(android.R.id.copy))
+            assertEquals("word", lastCopy(app))
+            assertEquals("test word", search.text.toString())
+            assertEquals("outside text", system.primaryClip?.getItemAt(0)?.text?.toString())
+
+            if (page.resources.getBoolean(R.bool.dictionary_add_in_toolbar)) {
+                page.findViewById<MaterialToolbar>(R.id.dictionary_toolbar).menu
+                    .performIdentifierAction(R.id.dictionary_add_item, 0)
+            } else page.findViewById<View>(R.id.dictionary_add).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            val entry = ShadowDialog.getLatestDialog().findViewById<TextInputEditText>(R.id.dictionary_entry)
+            entry.setText("first draft")
+            entry.setSelection(6, 11)
+            assertTrue(entry.onTextContextMenuItem(android.R.id.cut))
+            assertEquals("first ", entry.text.toString())
+            assertEquals("draft", lastCopy(app))
+            assertEquals("outside text", system.primaryClip?.getItemAt(0)?.text?.toString())
+            system.clearPrimaryClip()
+            entry.setSelection(entry.length())
+            val paste = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_V, 0, KeyEvent.META_CTRL_ON)
+            assertTrue(entry.onKeyShortcut(KeyEvent.KEYCODE_V, paste))
+            assertEquals("first draft", entry.text.toString())
+            assertTrue(entry.createAccessibilityNodeInfo().actionList
+                .contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE))
+            entry.setSelection(0, 5)
+            assertTrue(entry.performAccessibilityAction(AccessibilityNodeInfo.ACTION_PASTE, null))
+            assertEquals("draft draft", entry.text.toString())
+            assertFalse(system.hasPrimaryClip())
         } finally { controller.pause().stop().destroy() }
     }
 }

@@ -21,11 +21,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Focused normal Engine replay. Stores identities/hashes only; never audio or recognized text. */
 @RunWith(AndroidJUnit4::class)
 class NormalBaselineTest {
     @Test fun runtimeInventoryMatchesFrozenPythonIdentityOnAndroid() {
-        // Android org.json escapes slashes differently from the laptop implementation.
         assertEquals("99d4d9ed446a0c93f7a8752e1d0727511fed0bc4071629a2144adbc677b48a6c",
             ArtifactFiles.inventoryHash(mapOf("lib/arm64-v8a/runtime.so" to "abc")))
     }
@@ -47,18 +45,17 @@ class NormalBaselineTest {
         }
     }
 
-    @Test fun normalPathMatchesRetainedCandidateAOutputs() =
-        checkRetainedOutputs("candidate-a-stream-dictionary", "normal-baseline-result.json")
-
-    fun checkRetainedOutputs(expectedBaseline: String, resultFile: String) {
+    @Test fun normalPathMatchesRetainedCandidateAOutputs() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val lab = File(context.filesDir, "lab")
+        assertFalse("the test Dictionary holds a saved revision; the frozen Candidate A list must apply",
+            context.wiring.engine.dictionaryStore().read().edited)
+        val lab = context.wiring.storage.labFolder
         val cases = JSONObject(File(lab, "baseline-parity.json").readText())
         require(cases.length() == 2) { "one retained take per language required" }
         val runtime = context.wiring.engine.runtime()
         runtime.warmUp().get(10, TimeUnit.MINUTES)
         val receipt = requireNotNull(context.wiring.engine.liveReceipt())
-        assertEquals(expectedBaseline, receipt.getString("baseline"))
+        assertEquals("candidate-a-stream-dictionary", receipt.getString("baseline"))
         assertTrue(receipt.getBoolean("verified"))
         val rows = JSONArray()
         val delivery = Executors.newSingleThreadExecutor()
@@ -95,7 +92,7 @@ class NormalBaselineTest {
                 assertEquals("normal output differs: $id", item.getString("output_sha256"), outputHash)
                 rows.put(JSONObject().put("id", id).put("output_sha256", outputHash).put("commits", commits))
             }
-            File(lab, resultFile).writeText(JSONObject().put("protocol", "normal-baseline-parity-v1")
+            File(lab, "normal-baseline-result.json").writeText(JSONObject().put("protocol", "normal-baseline-parity-v1")
                 .put("identity", receipt).put("takes", rows).put("passed", true).toString(2))
         } finally { delivery.shutdown() }
     }

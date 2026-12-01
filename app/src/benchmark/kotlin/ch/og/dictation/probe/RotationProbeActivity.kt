@@ -1,5 +1,7 @@
 package ch.og.dictation.probe
 
+import ch.og.dictation.storage.testHistoryRoot
+import ch.og.dictation.wiring
 import ch.og.dictation.R
 import ch.og.dictation.SettingsActivity
 import ch.og.dictation.diagnostics.RotationTrace
@@ -28,16 +30,10 @@ import android.widget.Spinner
 import android.widget.ArrayAdapter
 import java.util.concurrent.CountDownLatch
 
-/**
- * Owner-operated host. Android recreates it normally on configuration changes. With a "step"
- * extra it is one screen of the guided visit (Do, Expect, answers); with a "case" extra it is
- * the plain probe window used by the automated privacy and rotation probes.
- */
 class RotationProbeActivity : Activity() {
     companion object {
         @Volatile var done = CountDownLatch(1)
         @Volatile var result = "skipped"
-        /** Index into the visit's step list chosen on the welcome screen. */
         @Volatile var selected = 0
         val cases = listOf(
             "app-capture-rotation", "app-finishing-rotation", "app-restart", "app-focus", "app-hide", "app-lock",
@@ -90,24 +86,23 @@ class RotationProbeActivity : Activity() {
     private fun page() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(16), dp(16), dp(24))
-        // An autofill suggestion can replace the keyboard's pinned mic. These fields use synthetic input.
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     }
 
-    @SuppressLint("AppCompatCustomView") // Plain Activity deliberately uses platform widgets.
+    @SuppressLint("AppCompatCustomView")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
         if (intent.getBooleanExtra("welcome", false)) { welcome(); return }
         val stepId = intent.getStringExtra("step")
-        if (stepId != null) { guide(GuidedVisit.script.first { it.id == stepId }, savedInstanceState); return }
+        if (stepId != null) { guide(GuidedVisit.step(stepId), savedInstanceState); return }
         plainProbe()
     }
 
     private fun welcome() {
         val column = page()
-        column.addView(text("Guided visit", 24f, bold = true))
-        column.addView(text("${GuidedVisit.script.size} short steps, one per screen. Use non-sensitive speech only. Your answers are saved as metadata only, never text you dictated.", 18f, top = 8))
+        column.addView(text("Full Guided check", 24f, bold = true))
+        column.addView(text("${GuidedVisit.script.size} steps, one per screen. Use non-sensitive speech only. Your answers are saved as metadata only, never text you dictated.", 18f, top = 8))
         val picker = Spinner(this).apply {
             minimumHeight = dp(48)
             adapter = ArrayAdapter(this@RotationProbeActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -121,8 +116,9 @@ class RotationProbeActivity : Activity() {
     }
 
     private fun guide(step: VisitStep, saved: Bundle?) {
-        val position = intent.getIntExtra("position", GuidedVisit.script.indexOf(step) + 1)
-        val count = intent.getIntExtra("stepCount", GuidedVisit.script.size)
+        val script = if (step in GuidedVisit.defaultScript) GuidedVisit.defaultScript else GuidedVisit.script
+        val position = intent.getIntExtra("position", script.indexOf(step) + 1)
+        val count = intent.getIntExtra("stepCount", script.size)
         answers = saved?.getCharArray("answers")?.takeIf { it.size == step.expect.size }
             ?: CharArray(step.expect.size) { Answer.NOT_OBSERVED.code }
         val column = page()
@@ -144,8 +140,6 @@ class RotationProbeActivity : Activity() {
             column.addView(text(expectation.text, 18f, top = 12))
             column.addView(RadioGroup(this).apply {
                 orientation = RadioGroup.VERTICAL
-                // RadioGroup keeps one answer only for children with ids that it checks itself:
-                // a child added already checked without an id stayed checked (#61 visit).
                 Answer.entries.forEach { answer ->
                     addView(RadioButton(this@RotationProbeActivity).apply {
                         id = View.generateViewId()
@@ -178,7 +172,7 @@ class RotationProbeActivity : Activity() {
         outState.putCharArray("answers", answers)
     }
 
-    @SuppressLint("AppCompatCustomView") // Plain Activity deliberately uses platform widgets.
+    @SuppressLint("AppCompatCustomView")
     private fun plainProbe() {
         val caseName = requireNotNull(intent.getStringExtra("case"))
         require(caseName in RotationTrace.allowedCases || caseName in cases)
@@ -192,7 +186,7 @@ class RotationProbeActivity : Activity() {
             "app-hide" -> "Start dictation in an ordinary field, then hide the keyboard. Tap Done."
             "app-lock" -> "Start dictation in an ordinary field, then lock and unlock the phone. Tap Done."
             "signal-controls" -> "In Signal, try cancellation during recording: Continue, Finish and Discard. Return here and tap Done."
-            "history-copy-delete" -> "Open synthetic History below, copy the synthetic row, then delete that same row. Return here and tap Done."
+            "history-copy-delete" -> "Open synthetic History below. Long-press the synthetic row to copy it, then delete it. Return here and tap Done."
             "accessibility" -> "Check available spoken labels and controls. Tap Done."
             "privacy-ordinary" -> "Start dictation in an ordinary field, speak a harmless test phrase, tap Stop, and wait for completion. Tap Done."
             "privacy-password" -> "Start dictation in the password field, speak a harmless test phrase, tap Stop, and wait for completion. Tap Done."
@@ -200,7 +194,6 @@ class RotationProbeActivity : Activity() {
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // An autofill suggestion can replace the keyboard's pinned mic. These fields use synthetic input.
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
         val host = if (caseName.startsWith("signal-")) "Do this in an unsent Signal draft. Use Recents to return here afterward.\n" else ""
@@ -241,7 +234,7 @@ class RotationProbeActivity : Activity() {
             setOnClickListener {
                 val suffix = "guided-visit"
                 HistoryTestActivity.historyRootSuffix = suffix
-                val root = java.io.File(noBackupFilesDir, "history-ui-test-$suffix")
+                val root = wiring.storage.testHistoryRoot("history-ui-test-$suffix")
                 HistoryStore(root).save(HistoryEntry(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), "Synthetic guided visit row"))
                 startActivity(android.content.Intent(this@RotationProbeActivity, HistoryTestActivity::class.java))
             }

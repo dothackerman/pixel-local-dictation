@@ -37,8 +37,6 @@ class TakeTranscriberTest {
             val stopped = events.single { it.phase == "producerStop" }
             assertEquals(true, stopped.active); assertEquals(1, stopped.queued)
             release.countDown(); assertTrue(done.await(5, TimeUnit.SECONDS))
-            // The final callback runs inside the finish work; its WorkerEnd event is still being
-            // added on the queue thread. Read the events only after that thread has stopped.
             queue.shutdown(); assertTrue(queue.awaitTermination(5, TimeUnit.SECONDS))
             val phases = events.map { it.phase }
             assertTrue(phases.indexOf("firstUsablePreview") > phases.indexOf("producerStop"))
@@ -87,14 +85,12 @@ class TakeTranscriberTest {
         assertEquals("eins", result)
     }
 
-    /** Runs jobs only when told to, like a busy decode thread. */
     private class Queue : Executor {
         val jobs = ArrayDeque<Runnable>()
         override fun execute(r: Runnable) { jobs.add(r) }
         fun runAll() { while (jobs.isNotEmpty()) jobs.removeFirst().run() }
     }
 
-    /** Every fed chunk is a segment; flush returns one pending piece. */
     private class ChunkSegmenter(private val pending: FloatArray? = null) : Segmenter {
         override fun accept(samples: FloatArray) = listOf(Chunk(samples, speech = true))
         override fun flush() = listOfNotNull(pending?.let { Chunk(it, speech = true) })
@@ -181,13 +177,13 @@ class TakeTranscriberTest {
 
     @Test fun chunksAreContiguousAndCutOnlyAtPausesOnceLongEnough() {
         val c = PauseChunker(minSamples = 10, padSamples = 2)
-        c.append(FloatArray(8) { it.toFloat() })                 // positions 0..7
+        c.append(FloatArray(8) { it.toFloat() })
         assertNull("too short: pause after 6 samples", c.onSpeechEnd(6))
-        c.append(FloatArray(8) { 8f + it })                      // positions 8..15
+        c.append(FloatArray(8) { 8f + it })
         val first = c.onSpeechEnd(12)!!
-        assertArrayEquals(FloatArray(14) { it.toFloat() }, first.samples, 0f)   // 12 + pad
+        assertArrayEquals(FloatArray(14) { it.toFloat() }, first.samples, 0f)
         assertEquals(0L, first.startSample); assertEquals(14L, first.endSample)
-        c.append(FloatArray(4) { 16f + it })                     // positions 16..19
+        c.append(FloatArray(4) { 16f + it })
         assertNull(c.onSpeechEnd(18))
         val tail = c.rest()!!
         assertArrayEquals(floatArrayOf(14f, 15f, 16f, 17f, 18f, 19f), tail.samples, 0f)

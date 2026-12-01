@@ -3,32 +3,14 @@ package ch.og.dictation.take
 import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
-import ch.og.dictation.recognition.Chunk
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.Recognizer
-import ch.og.dictation.recognition.Segmenter
 import ch.og.dictation.recognition.Variant
 import java.util.concurrent.Executor
 import org.junit.Assert.*
 import org.junit.Test
 
 class TakeSessionTest {
-    private class Queue : Executor {
-        private val work = ArrayDeque<Runnable>()
-        override fun execute(command: Runnable) { work.add(command) }
-        fun drain() { while (work.isNotEmpty()) work.removeFirst().run() }
-    }
-
-    private class Capture : TakeCapture {
-        lateinit var feed: (FloatArray) -> Unit
-        lateinit var drained: (Result<ByteArray>) -> Unit
-        var cancelled = false
-        var released: (() -> Unit)? = null
-        override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-        override fun stop(done: (Result<ByteArray>) -> Unit) { drained = done }
-        override fun cancel(done: () -> Unit) { cancelled = true; released = done }
-    }
-
     private class Output : TakeOutput {
         val inserted = ArrayList<String>()
         val results = ArrayList<TakeResult>()
@@ -46,17 +28,10 @@ class TakeSessionTest {
     }
 
     private val direct = Executor { it.run() }
-    private val segments = {
-        object : Segmenter {
-            override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-            override fun flush() = emptyList<Chunk>()
-            override fun reset() {}
-        }
-    }
 
     @Test fun unconfirmedReleaseKeepsTakeActiveUntilRetryAcknowledges() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, direct)
         session.start()
@@ -74,7 +49,7 @@ class TakeSessionTest {
     }
 
     @Test fun failedReleaseRetryKeepsLeaseAndRejectsCompletionUntilConfirmed() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
+        val runtime = syntheticRuntime { "word" }
         var drained: ((Result<ByteArray>) -> Unit)? = null
         var retry: ((Result<Unit>) -> Unit)? = null
         val capture = object : TakeCapture {
@@ -101,8 +76,8 @@ class TakeSessionTest {
     }
 
     @Test fun startupReceiptsDistinguishCaptureRequestFromFirstAudio() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         val output = Output()
         var now = 10L
         val session = runtime.open(capture, output, direct, timeline = TimelineObserver {}, clock = { now })
@@ -119,8 +94,8 @@ class TakeSessionTest {
     }
 
     @Test fun excludedRetentionDecisionIsLatchedIntoCompletedTakeWithoutBlockingDictation() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "private words" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "private words" }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, direct, retentionEligible = false)
         session.start()
@@ -135,8 +110,8 @@ class TakeSessionTest {
     }
 
     @Test fun ordinaryOptInBenchmarkEligibilityIsPreserved() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "ordinary words" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "ordinary words" }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, direct, retentionEligible = true)
         session.start()
@@ -150,9 +125,9 @@ class TakeSessionTest {
     }
 
     @Test fun stopWaitsForCaptureDrainAndInsertsOnce() {
-        val queue = Queue()
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val queue = ManualExecutor()
+        val runtime = syntheticRuntime(queue) { "word" }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, direct)
         session.start()
@@ -161,7 +136,7 @@ class TakeSessionTest {
         session.stop()
         queue.drain()
         assertTrue(output.inserted.isEmpty())
-        capture.feed(floatArrayOf(2f)) // Audio already in flight when Stop was pressed.
+        capture.feed(floatArrayOf(2f))
         val pcm = byteArrayOf(1, 2)
         capture.drained(Result.success(pcm))
         queue.drain()
@@ -173,24 +148,24 @@ class TakeSessionTest {
     }
 
     @Test fun invalidationDuringDrainDiscardsLateAudioAndAllowsAFollowingTake() {
-        val queue = Queue()
+        val queue = ManualExecutor()
         var releases = 0
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { "word" } }, segments) { releases++ }
-        val oldCapture = Capture()
+        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { "word" } }, passThroughSegments()) { releases++ }
+        val oldCapture = FakeCapture()
         val oldOutput = Output()
         val old = runtime.open(oldCapture, oldOutput, direct)
         old.start()
         oldCapture.feed(floatArrayOf(1f))
         old.stop()
         old.cancel(inputChanged = true)
-        assertTrue(old.active) // A following microphone take must wait for the capture acknowledgement.
+        assertTrue(old.active)
         assertTrue(oldOutput.results.isEmpty())
         assertThrows(IllegalStateException::class.java) { runtime.close() }
         oldCapture.released!!()
         assertFalse(old.active)
         val latePcm = byteArrayOf(8)
         oldCapture.drained(Result.success(latePcm))
-        val capture = Capture()
+        val capture = FakeCapture()
         val output = Output()
         val current = runtime.open(capture, output, direct)
         current.start()
@@ -205,13 +180,12 @@ class TakeSessionTest {
         runtime.close()
         queue.drain()
         assertEquals(1, releases)
-        assertThrows(IllegalStateException::class.java) { runtime.open(Capture(), Output(), direct) }
+        assertThrows(IllegalStateException::class.java) { runtime.open(FakeCapture(), Output(), direct) }
     }
 
-    /** Authority gone before any write: nothing was inserted, so the result carries the text for the panel's Copy. */
     @Test fun commitSkippedBecauseTheInputChangedStillCarriesTheText() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         val output = Output().also { it.accepts = false; it.attempted = false }
         val session = runtime.open(capture, output, direct)
         session.start()
@@ -227,8 +201,8 @@ class TakeSessionTest {
     }
 
     @Test fun rejectedCommitDoesNotReturnToKeyboardOrRetryInsertion() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         val output = Output().also { it.accepts = false }
         val session = runtime.open(capture, output, direct)
         session.start()
@@ -242,10 +216,10 @@ class TakeSessionTest {
     }
 
     @Test fun cancelledFinalWaitingForDeliveryCannotCommit() {
-        val queue = Queue()
-        val delivery = Queue()
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val queue = ManualExecutor()
+        val delivery = ManualExecutor()
+        val runtime = syntheticRuntime(queue) { "word" }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, delivery)
         session.start()
@@ -261,16 +235,16 @@ class TakeSessionTest {
     }
 
     @Test fun abandonedUnstartedSessionReleasesItsRuntimeLease() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
+        val runtime = syntheticRuntime { "word" }
         val output = Output()
-        runtime.open(Capture(), output, direct).cancel()
+        runtime.open(FakeCapture(), output, direct).cancel()
         assertEquals(TakeOutcome.CANCELLED, output.results.single().outcome)
         runtime.close().join()
     }
     @Test fun interruptionFreezesAudioAndReleasesBeforeQueuedDecode() {
-        val queue = Queue()
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val queue = ManualExecutor()
+        val runtime = syntheticRuntime(queue) { "word" }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, direct)
         session.start()
@@ -291,9 +265,9 @@ class TakeSessionTest {
     }
 
     @Test fun interruptionDuringStopDoesNotInsertAndCannotBeBenchmarkedOnFailure() {
-        val queue = Queue()
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { throw IllegalStateException("decode") } }, segments)
-        val capture = Capture()
+        val queue = ManualExecutor()
+        val runtime = syntheticRuntime(queue) { throw IllegalStateException("decode") }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, direct)
         session.start()
@@ -313,9 +287,9 @@ class TakeSessionTest {
     }
 
     @Test fun interruptionStillFlushesAcceptedAudioWhenCaptureStopReportsFailure() {
-        val queue = Queue()
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val queue = ManualExecutor()
+        val runtime = syntheticRuntime(queue) { "word" }
+        val capture = FakeCapture()
         val output = Output()
         val session = runtime.open(capture, output, direct)
         session.start()
@@ -329,16 +303,16 @@ class TakeSessionTest {
     }
 
     @Test fun newTakeCanCaptureAfterOldReleaseWhileOldDecodeKeepsLease() {
-        val queue = Queue()
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, queue, { Recognizer { "word" } }, segments)
-        val oldCapture = Capture()
+        val queue = ManualExecutor()
+        val runtime = syntheticRuntime(queue) { "word" }
+        val oldCapture = FakeCapture()
         val oldOutput = Output()
         val old = runtime.open(oldCapture, oldOutput, direct)
         old.start()
         oldCapture.feed(floatArrayOf(1f))
         old.interrupt()
         oldCapture.drained(Result.success(byteArrayOf()))
-        val newCapture = Capture()
+        val newCapture = FakeCapture()
         val newOutput = Output()
         val current = runtime.open(newCapture, newOutput, direct)
         current.start()
@@ -355,8 +329,8 @@ class TakeSessionTest {
     }
 
     @Test fun interruptionWhileFinalSaveWaitsNeverDispatchesToEditor() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         lateinit var stageReady: (Boolean) -> Unit
         var commits = 0
         var result: TakeResult? = null
@@ -382,25 +356,121 @@ class TakeSessionTest {
     }
 
     @Test fun finishingChoiceHoldsDeliveryUntilKept() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         val output = Output()
         val take = runtime.open(capture, output, direct)
         take.start()
         capture.feed(floatArrayOf(1f))
         take.stop()
-        assertTrue(take.holdDelivery())
+        assertTrue(take.holdDelivery(DeliveryHold.FINISHING_CHOICE))
         capture.drained(Result.success(byteArrayOf()))
         assertTrue(output.inserted.isEmpty())
-        take.resumeDelivery()
+        take.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
         assertEquals(listOf("word"), output.inserted)
-        take.resumeDelivery()
+        take.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
         assertEquals(1, output.returns)
     }
 
+    private lateinit var capture: FakeCapture
+
+    private fun stoppedTake(output: TakeOutput): TakeSession {
+        val runtime = syntheticRuntime { "word" }
+        capture = FakeCapture()
+        val take = runtime.open(capture, output, direct)
+        take.start()
+        capture.feed(floatArrayOf(1f))
+        take.stop()
+        return take
+    }
+
+    @Test fun deliveryHeldForTwoReasonsIsReleasedOnlyWhenNoneIsLeft() {
+        for (order in listOf(listOf(DeliveryHold.ROTATION, DeliveryHold.FINISHING_CHOICE), listOf(DeliveryHold.FINISHING_CHOICE, DeliveryHold.ROTATION))) {
+            val output = Output()
+            val take = stoppedTake(output)
+            assertTrue(take.holdDelivery(DeliveryHold.ROTATION))
+            assertTrue(take.holdDelivery(DeliveryHold.FINISHING_CHOICE))
+            capture.drained(Result.success(byteArrayOf()))
+            assertTrue(output.inserted.isEmpty())
+            take.releaseDelivery(order[0])
+            assertTrue("$order: one reason is left", output.inserted.isEmpty())
+            take.releaseDelivery(order[0])
+            assertTrue("$order: releasing the same reason twice releases nothing", output.inserted.isEmpty())
+            take.releaseDelivery(order[1])
+            assertEquals("$order", listOf("word"), output.inserted)
+            assertEquals(1, output.returns)
+        }
+    }
+
+    @Test fun holdingForTheSameReasonTwiceNeedsOneRelease() {
+        val output = Output()
+        val take = stoppedTake(output)
+        assertTrue(take.holdDelivery(DeliveryHold.ROTATION))
+        assertTrue(take.holdDelivery(DeliveryHold.ROTATION))
+        capture.drained(Result.success(byteArrayOf()))
+        take.releaseDelivery(DeliveryHold.ROTATION)
+        assertEquals(listOf("word"), output.inserted)
+    }
+
+    @Test fun aRefusedHoldHoldsNothingAndKeepsTheReasonAlreadyHolding() {
+        val output = Output()
+        val take = stoppedTake(output)
+        capture.drained(Result.success(byteArrayOf()))
+        assertEquals("dispatched: nothing held it", listOf("word"), output.inserted)
+        assertFalse("a take that ended cannot be held", take.holdDelivery(DeliveryHold.ROTATION))
+
+        var attempted = false
+        var commits = 0
+        lateinit var held: TakeSession
+        var refused: Boolean? = null
+        val reentrant = object : TakeOutput {
+            override fun preview(text: String) {}
+            override fun commit(text: String): Boolean = error("guarded commit required")
+            override fun commitAttempted() = attempted
+            override fun commit(text: String, allowed: () -> Boolean): Boolean {
+                if (!allowed()) return false
+                attempted = true
+                refused = held.holdDelivery(DeliveryHold.FINISHING_CHOICE)
+                commits++
+                return true
+            }
+            override fun returnToKeyboard() = true
+            override fun finished(result: TakeResult, pcm: ByteArray) {}
+        }
+        held = stoppedTake(reentrant)
+        assertTrue(held.holdDelivery(DeliveryHold.ROTATION))
+        capture.drained(Result.success(byteArrayOf()))
+        assertEquals(0, commits)
+        held.releaseDelivery(DeliveryHold.ROTATION)
+        assertEquals(false, refused)
+        assertEquals(1, commits)
+    }
+
+    @Test fun interruptionReleasesEveryReasonAndNothingIsDispatched() {
+        var commits = 0
+        var saved = 0
+        var result: TakeResult? = null
+        val output = object : TakeOutput {
+            override fun preview(text: String) {}
+            override fun saveInterrupted(text: String, retentionEligible: Boolean, done: (Boolean) -> Unit) { saved++; done(true) }
+            override fun commit(text: String): Boolean { commits++; return true }
+            override fun returnToKeyboard(): Boolean { fail("must not return"); return false }
+            override fun finished(value: TakeResult, pcm: ByteArray) { result = value }
+        }
+        val take = stoppedTake(output)
+        assertTrue(take.holdDelivery(DeliveryHold.ROTATION))
+        assertTrue(take.holdDelivery(DeliveryHold.FINISHING_CHOICE))
+        capture.drained(Result.success(byteArrayOf()))
+        take.interrupt()
+        assertEquals(1, saved)
+        assertEquals(0, commits)
+        assertEquals(TakeOutcome.INPUT_CHANGED, result!!.outcome)
+        assertFalse(take.holdDelivery(DeliveryHold.ROTATION))
+    }
+
     @Test fun finishingChoiceOpenedReentrantlyBeforeDispatchHoldsUntilKept() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         lateinit var take: TakeSession
         var attempted = false
         var commits = 0
@@ -410,7 +480,7 @@ class TakeSessionTest {
             override fun commit(text: String): Boolean = error("guarded commit required")
             override fun commitAttempted() = attempted
             override fun commit(text: String, allowed: () -> Boolean): Boolean {
-                if (commits == 0 && !attempted) assertTrue(take.holdDelivery())
+                if (commits == 0 && !attempted) assertTrue(take.holdDelivery(DeliveryHold.FINISHING_CHOICE))
                 if (!allowed()) return false
                 attempted = true
                 commits++
@@ -423,16 +493,15 @@ class TakeSessionTest {
         take.start(); capture.feed(floatArrayOf(1f)); take.stop()
         capture.drained(Result.success(byteArrayOf()))
         assertEquals(0, commits)
-        // The second dispatch must be allowed to proceed.
         attempted = true
-        take.resumeDelivery()
+        take.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
         assertEquals(1, commits)
         assertEquals(1, results)
     }
 
     @Test fun finishingChoiceDuringDelayedSaveCanDiscardWithoutLateDelivery() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         lateinit var ready: (Boolean) -> Unit
         var commits = 0
         var deletions = 0
@@ -447,7 +516,7 @@ class TakeSessionTest {
         val take = runtime.open(capture, output, direct)
         take.start(); capture.feed(floatArrayOf(1f)); take.stop()
         capture.drained(Result.success(byteArrayOf()))
-        assertTrue(take.holdDelivery())
+        assertTrue(take.holdDelivery(DeliveryHold.FINISHING_CHOICE))
         var deleted = false
         take.cancel(onDiscarded = { deleted = it })
         ready(false)
@@ -457,8 +526,8 @@ class TakeSessionTest {
     }
 
     @Test fun finishingChoiceDuringDelayedSaveKeepsAndDeliversOnce() {
-        val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-        val capture = Capture()
+        val runtime = syntheticRuntime { "word" }
+        val capture = FakeCapture()
         lateinit var ready: (Boolean) -> Unit
         var commits = 0
         val output = object : TakeOutput {
@@ -471,11 +540,11 @@ class TakeSessionTest {
         val take = runtime.open(capture, output, direct)
         take.start(); capture.feed(floatArrayOf(1f)); take.stop()
         capture.drained(Result.success(byteArrayOf()))
-        assertTrue(take.holdDelivery())
+        assertTrue(take.holdDelivery(DeliveryHold.FINISHING_CHOICE))
         ready(false)
         assertEquals(0, commits)
-        take.resumeDelivery()
-        take.resumeDelivery()
+        take.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
+        take.releaseDelivery(DeliveryHold.FINISHING_CHOICE)
         assertEquals(1, commits)
     }
 
@@ -507,9 +576,9 @@ class TakeSessionTest {
     @Test fun excludedWhileTheFinalSaveWaitsStillFinishesWithoutHistory() {
         val dir = java.nio.file.Files.createTempDirectory("take-exclude").toFile()
         try {
-            val io = Queue()
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-            val capture = Capture()
+            val io = ManualExecutor()
+            val runtime = syntheticRuntime { "word" }
+            val capture = FakeCapture()
             val output = Output()
             val take = runtime.open(capture, HistoryTakeOutput(output, { HistoryStore(dir) }, io, { fail("save failed") }), direct)
             take.start(); capture.feed(floatArrayOf(1f)); take.stop()
@@ -527,8 +596,8 @@ class TakeSessionTest {
     @Test fun aFailedHistorySaveIsNotReportedAsSaved() {
         val root = java.nio.file.Files.createTempFile("take-unwritable", ".file").toFile()
         try {
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-            val capture = Capture()
+            val runtime = syntheticRuntime { "word" }
+            val capture = FakeCapture()
             val output = Output()
             val take = runtime.open(capture, HistoryTakeOutput(output, { HistoryStore(root) }, direct, {}), direct)
             take.start(); capture.feed(floatArrayOf(1f)); take.stop()
@@ -540,9 +609,9 @@ class TakeSessionTest {
     @Test fun cancelWhileTheStageIsQueuedDiscardsEvenWithSynchronousDelivery() {
         val dir = java.nio.file.Files.createTempDirectory("take-cancel").toFile()
         try {
-            val io = Queue()
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
-            val capture = Capture()
+            val io = ManualExecutor()
+            val runtime = syntheticRuntime { "word" }
+            val capture = FakeCapture()
             val output = Output()
             val take = runtime.open(capture, HistoryTakeOutput(output, { HistoryStore(dir) }, io, { fail("save failed") }), direct)
             take.start(); capture.feed(floatArrayOf(1f)); take.stop()

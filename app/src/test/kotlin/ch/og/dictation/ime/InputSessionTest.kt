@@ -47,8 +47,8 @@ class InputSessionTest {
     private fun commit(read: CharSequence?, requireLive: Boolean, writes: MutableList<String>, refused: MutableList<Unit>): Boolean? {
         val s = InputSession().also { it.start() }
         val c = Any()
-        return commitToInput(s, s.token(), c, { c }, { true }, { read }, { _, t -> writes.add(t); true }, "hi",
-            requireLive = requireLive, refused = { refused.add(Unit) })
+        return commitToInput(Insertion(s, s.token(), "hi", requireLive = requireLive),
+            EditorAccess(c, { c }, { read }, { _, t -> writes.add(t); true }, refused = { refused.add(Unit) }))
     }
 
     @Test fun nullReadAfterRotationWritesNothingAndReportsRejected() {

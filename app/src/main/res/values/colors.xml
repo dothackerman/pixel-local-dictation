@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Crate B2 (#36): one fixed light scheme for every surface (panel, Settings, Dictionary,
-     History). The only place colours are written as hex; everything else resolves theme roles
-     (themes.xml). Contrast pairs: ThemeContrastTest. -->
 <resources>
     <color name="b2_surface">#F3E9D4</color>
     <color name="b2_surface_container">#E9DCC1</color>

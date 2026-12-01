@@ -19,7 +19,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** #36: the recording ring is soft ink — loudness pushes it outward unevenly and thickens it (owner decision, 2026-11-11). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-port-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -41,7 +40,7 @@ class RecordingRingViewTest {
             Thread.sleep(25)
             bitmap.eraseColor(0)
             ring.draw(Canvas(bitmap))
-            if (frame < 10) return@repeat // let the level reach the loudness
+            if (frame < 10) return@repeat
             fun isInk(a: Double, r: Double): Boolean {
                 val pixel = bitmap.getPixel((size / 2 + cos(a) * r).toInt(), (size / 2 + sin(a) * r).toInt())
                 return abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(ink)) < 8 &&
@@ -68,7 +67,6 @@ class RecordingRingViewTest {
         assertTrue("the ink has even thickness under loudness: $widest px", widest >= 3.0)
     }
 
-    /** A short stage (landscape) shrinks the growth so the loudest ring never touches the edge. */
     @Test fun loudestRibbonStaysInsideAShortStage() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Dictation)
         val ring = RecordingRingView(context)

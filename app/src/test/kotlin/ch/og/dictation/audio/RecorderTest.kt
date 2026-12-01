@@ -137,7 +137,6 @@ class RecorderTest {
         assertTrue(stopReturned.await(2, TimeUnit.SECONDS))
     }
 
-    /** Blocks in read until stop(); after [failFromStart] starts every read throws; unblocked reads return 0. */
     private class FakeInput(private val failFromStart: Int = Int.MAX_VALUE, private val failAfterFirstChunk: Boolean = false) : Recorder.AudioInput {
         override val bufferSize = 8
         @Volatile var starts = 0

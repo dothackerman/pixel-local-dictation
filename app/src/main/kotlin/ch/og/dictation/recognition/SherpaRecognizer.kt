@@ -9,7 +9,6 @@ import java.io.File
 
 private const val TAG = "Recognizer"
 
-/** One sherpa-onnx offline recognizer (Parakeet transducer or Whisper), configured from a [Variant]. */
 class SherpaRecognizer(
     private val recognizer: OfflineRecognizer, private val label: String,
     private val qwenVariant: Variant? = null,
@@ -28,7 +27,6 @@ class SherpaRecognizer(
             config.maxActivePaths = v.decoding.maxActivePaths
             config.blankPenalty = v.decoding.blankPenalty
             if (hotwordsPath.isNotEmpty() || perStreamDictionary) {
-                // Dictionary (ADR-005): hotwords need the model's BPE vocabulary next to the ONNX files.
                 config.hotwordsFile = hotwordsPath
                 config.hotwordsScore = v.hotwords.score
                 config.modelConfig.modelingUnit = "bpe"
@@ -47,7 +45,6 @@ class SherpaRecognizer(
                 config.modelConfig.qwen3Asr.hotwords = File(hotwordsPath).readLines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
             }
             v.qwen3.checkBudget(v.cutting.maxChunkS, config.modelConfig.qwen3Asr.hotwords)
-            // Dynamic KV dimensions are fixed from these constructor settings by sherpa.
             config.modelConfig.qwen3Asr.maxTotalLen = v.qwen3.maxTotalLen
             config.modelConfig.qwen3Asr.maxNewTokens = v.qwen3.maxNewTokens
             config.modelConfig.numThreads = v.threads
@@ -103,7 +100,6 @@ class SherpaRecognizer(
 
     override fun transcribe(samples: FloatArray): String = transcribe(samples, emptyMap())
 
-    /** [options] are set on the stream before decoding (Cohere: "language"). */
     fun transcribe(samples: FloatArray, options: Map<String, String>, dictionary: String? = null): String {
         qwenVariant?.let {
             require(samples.size <= (it.cutting.maxChunkS * SAMPLE_RATE).toInt()) { "qwen3: input exceeds validated chunk duration" }
@@ -116,7 +112,6 @@ class SherpaRecognizer(
             recognizer.decode(stream)
             val result = recognizer.getResult(stream)
             qwenVariant?.let {
-                // sherpa removes up to 16 generated language/scaffold tokens from the result.
                 require(result.tokens.size < it.qwen3.maxNewTokens - 16) {
                     "qwen3: result approaches generation limit; increase budget or shorten chunks"
                 }

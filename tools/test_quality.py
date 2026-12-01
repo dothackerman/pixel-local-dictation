@@ -7,13 +7,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from quality import gradle, jvm_environment, preparation_problem, staged_errors
+from quality import gradle, gradle_environment, jvm_environment, preparation_problem, staged_errors, test_environment
 
 
 class StagedQualityTests(unittest.TestCase):
     def setUp(self):
-        # Commit hooks export repository variables. Every Git call in this test,
-        # including staged_errors(), must operate only on its temporary repository.
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith('GIT_')}
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
@@ -41,7 +39,6 @@ class StagedQualityTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
-    """An unprepared checkout fails at once with the fix, not later inside Gradle."""
     setUp = StagedQualityTests.setUp
 
     def repository(self, base):
@@ -111,3 +108,17 @@ class JvmEnvironmentTests(unittest.TestCase):
     def test_unprepared_checkout_without_tmpdir_keeps_the_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(jvm_environment(Path(directory), {'HOME': '/h'}), {'HOME': '/h'})
+
+    def test_git_hook_variables_never_reach_the_tests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = test_environment(Path(directory), {'GIT_DIR': '/repo/.git', 'GIT_INDEX_FILE': 'i', 'HOME': '/h'})
+            self.assertEqual(env, {'HOME': '/h'})
+
+    def test_gradle_runs_get_no_git_variables_and_the_conventional_sdk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, sdk = Path(directory), Path(directory) / 'sdk'
+            self.assertEqual(gradle_environment(root, {'GIT_DIR': '/repo/.git', 'HOME': '/h'}, sdk), {'HOME': '/h'})
+            sdk.mkdir()
+            self.assertEqual(gradle_environment(root, {'GIT_DIR': '/repo/.git', 'HOME': '/h'}, sdk),
+                             {'HOME': '/h', 'ANDROID_HOME': str(sdk)})
+            self.assertEqual(gradle_environment(root, {'ANDROID_HOME': '/own'}, sdk), {'ANDROID_HOME': '/own'})

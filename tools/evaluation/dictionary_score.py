@@ -10,35 +10,26 @@ from decimal import Decimal
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/: group imports work when run directly
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evaluation import score as historical
 
 REVISION = 'dictionary-words-v3'
 
-# Generic words that enter the listed set only through multi-word entries
-# ("Frau Keller", "Tensor chip", "Fern & Footpath"). The strict counts (#22)
-# ignore them so a stray "and" is neither a listed error nor a false accept.
-# The as-scored counts keep the full set so both views stay comparable.
 STOP_WORDS = frozenset(('and', 'und', 'frau', 'herr', 'mrs', 'mr', 'station', 'chip', 'bahnhof'))
 
 
 def normalise(text, language):
-    """Keep decimal values intact; unify written and spoken currency amounts."""
     protected = {}
 
     def decimal(match):
         if re.match(r'\s*(?:uhr\b|[ap]\.?\s?m\b)', text[match.end():], re.I):
-            return match[0]  # Historical clock-time rules already cover this.
-        # Alphabetic placeholders survive the historical punctuation/number rules.
+            return match[0]
         key = 'zzdecimal' + 'z' * len(protected) + 'q'
         protected[key] = format(Decimal(match[0].replace(',', '.')).normalize(), 'f')
         return key
 
-    # Product/unit boundaries are formatting, unlike separate numeric values.
     text = re.sub(r'(?<=[^\W\d_])(?=\d)', ' ', text)
     text = re.sub(r'(?<=\d)[\u2019\x27](?=\d)', '', text)
-    # Decimal-unit spacing must be split before the decimal's trailing boundary.
-    # Leave integer ordinals intact for the historical normalizer (12th -> 12).
     text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
     text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
     text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + historical.CURRENCY[m[1]], text)
@@ -57,12 +48,9 @@ def normalise(text, language):
 
 
 def _equal_span(reference, hypothesis, i, j):
-    """Smallest nonempty spans equal after spacing/hyphen normalisation."""
     if i == len(reference) or j == len(hypothesis):
         return None
     a, b = reference[i], hypothesis[j]
-    # Number normalization above handles known written/spoken forms. Joining
-    # numeric tokens here would conflate separate values (2 3) with 23.
     if a != b and any(c.isdigit() for c in a + b):
         return None
     end_i, end_j = i + 1, j + 1
@@ -81,7 +69,6 @@ def _equal_span(reference, hypothesis, i, j):
 
 
 def align(reference, hypothesis):
-    """Minimum word edits, with exact matches across formatting boundaries."""
     n, m = len(reference), len(hypothesis)
     costs = [[0] * (m + 1) for _ in range(n + 1)]
     steps = {}
@@ -137,8 +124,6 @@ def score_text(reference, hypothesis, language, dictionary=()):
             continue
         before, after = row['reference'], row['hypothesis']
         result['errors'] += 1
-        # Attribute substitutions/deletions to the spoken reference; otherwise
-        # a false listed-word accept would hide harm on unlisted speech.
         attributed = before or after
         if any(word in listed for word in attributed):
             category = 'listed_errors'
@@ -160,13 +145,6 @@ def score_text(reference, hypothesis, language, dictionary=()):
 
 
 def score_guard(reference, hypothesis, control, language, dictionary=()):
-    """Score a guard candidate against its matched zero-bonus control.
-
-    A false accept is an inserted/substituted listed word at a normalized
-    reference span (or insertion gap). Compare occurrences, including repeated
-    words at one gap: correcting an old error cannot cancel a new identity or
-    a false accept at another reference location. Strict counts exclude STOP_WORDS.
-    """
     dictionary = tuple(dictionary)
     result = score_text(reference, hypothesis, language, dictionary)
     baseline = score_text(reference, control, language, dictionary)
@@ -223,12 +201,6 @@ def _runs(report, references):
 
 
 def score_report(report, references, dictionary=(), *, run_id, control=None, control_run_id=None):
-    """One CSV-compatible row per language/feed; references map files to (language, text).
-
-    Dictionary candidates require an otherwise identical no-dictionary control
-    with exactly the same take/feed coverage. Passing a scoring dictionary does
-    not imply the decoder used it: that comes from the report's variant.
-    """
     from evaluation import evaluate
     if not run_id:
         raise ValueError('run identity is required')
@@ -261,11 +233,6 @@ def score_report(report, references, dictionary=(), *, run_id, control=None, con
 
 
 def prepare_dictionary(terms, *, names=()):
-    """Keep nonnumeric terms, including currency after a price, and named people.
-
-    Personal-name entries are explicit: splitting every phrase would also boost
-    unrelated common words. Input spelling is retained, with Swiss ss alongside ß.
-    """
     result = []
     for term in [*terms, *(part for name in names for part in name.split())]:
         term = ' '.join(word for word in term.split() if not any(c.isdigit() for c in word))

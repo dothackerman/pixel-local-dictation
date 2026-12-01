@@ -5,7 +5,6 @@ import org.junit.Test
 
 class ArtifactFilesTest {
     @Test fun runtimeInventoryMatchesFrozenPythonIdentity() {
-        // Independent fixture: Python json.dumps(sort_keys=True, separators=(',', ':')).
         assertEquals("99d4d9ed446a0c93f7a8752e1d0727511fed0bc4071629a2144adbc677b48a6c",
             ArtifactFiles.inventoryHash(mapOf("lib/arm64-v8a/runtime.so" to "abc")))
     }

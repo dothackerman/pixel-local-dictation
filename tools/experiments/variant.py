@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""The closed variant schema of the experiment loop (its spec: Git history before 7319ccd).
-
-A variant is a JSON file that fully describes one decode pipeline. The same file is read by the
-laptop runner (tools/experiments/pipeline.py) and by the phone (app: Variant.kt), so every key here has a
-Kotlin twin. The loop may change values, never add keys: unknown keys are rejected. Changing
-this file is a setup-session change; freeze its identity before measurements.
-
-Schema 4 adds independent model/LID CPU arena, memory pattern and profiling controls.
-Schema 3 adds explicit Qwen context/generation budgets and bounded chunks. Schema 1/2 files
-still load; their unbounded Qwen chunks migrate to a 40 s cap. Other defaults stay unchanged.
-"""
 import json
 import math
 
@@ -22,42 +11,22 @@ DEFAULT = {
     "name": "baseline",
     "description": "app 0.2.2 as shipped: Parakeet v3 MatMul-only INT8, greedy, chunks of 20 s at pauses",
     "family": "parakeet",
-    # Directory name under models/ on the laptop; pushed to files/lab/model on the phone.
     "model": "parakeet-v3-matmul8",
     "threads": 4,
-    # Transducer decoding (parakeet only). Whisper, Canary, Qwen3 and Cohere in this runtime are greedy-only.
     "decoding": {"method": "greedy_search", "max_active_paths": 4, "blank_penalty": 0.0},
-    # Whisper only. language "" = the model detects the language of each chunk itself.
     "whisper": {"language": "", "tail_paddings": -1},
     "qwen3": {"max_total_len": 1024, "max_new_tokens": 256},
-    # Cohere only. language "" = decided per take by lid (required then); or "de" / "en" fixed.
     "cohere": {"language": "", "use_punct": True, "use_itn": True},
-    # Canary and Cohere: spoken-language identification on the first chunk of a take decides the language
-    # for the whole take. probe_seconds 0 = use the whole first chunk. Languages outside de/en fall back.
     "lid": {"model": "", "probe_seconds": 0.0, "fallback": "en"},
-    # Dictionary (ADR-005): a file with one name or term per line, read from corpus/lab/ on the laptop and
-    # files/lab/ on the phone. parakeet needs modified_beam_search for it; qwen3 takes it as a prompt
-    # (score ignored). Judged by the dictionary metrics, not the general keep rule.
     "hotwords": {"file": "", "score": 1.5},
-    # Cutting = app's PauseChunker + silero VAD. A chunk ends pad_s after speech ended at a pause
-    # (>= min_silence_s of silence), once it is at least min_chunk_s long. The VAD declares a speech
-    # end after vad_max_speech_s of continuous speech. max_chunk_s > 0 adds a hard cut when a chunk
-    # reaches that length without a pause (Whisper needs <= 28 because this runtime drops audio
-    # beyond 30 s).
     "cutting": {"min_chunk_s": 20.0, "pad_s": 0.4, "min_silence_s": 0.8, "min_speech_s": 0.25,
                 "vad_max_speech_s": 20.0, "max_chunk_s": 0.0},
-    # Closed set of structural text operations. No lexical substitution exists on purpose.
-    # skip_silent_chunks: a chunk in which the VAD found no speech is not decoded at all (no-speech gate).
     "post": {"swiss_ss": True, "seam_capitalize": False, "skip_silent_chunks": False},
 }
 
 _TYPES = {
     "runtime.model_arena": bool, "runtime.model_pattern": bool, "runtime.lid_arena": bool, "runtime.lid_pattern": bool, "runtime.profile": bool,
-    # Optional, never defaulted, so resolved historical variants stay identical. "webgpu" puts only the
-    # Parakeet encoder on WebGPU in the patched ORT 1.31 phone build (tools/ort131-sherpa).
     "runtime.encoder_provider": str,
-    # Optional diagnostic only: session-level VERBOSE ORT logging for the ADR-023 placement listing
-    # of the in-pipeline WebGPU encoder session (pipeline-placement-v1). Never in timed runs.
     "runtime.placement_log": bool,
     "schema": int, "name": str, "description": str, "family": str, "model": str, "threads": int,
     "decoding.method": str, "decoding.max_active_paths": int, "decoding.blank_penalty": float,
@@ -91,7 +60,6 @@ def load(path):
 
 
 def validate(v):
-    """Returns a complete variant (defaults filled in) or raises VariantError."""
     if not isinstance(v, dict):
         raise VariantError("variant must be a JSON object")
     for section in ("runtime", "decoding", "whisper", "qwen3", "cohere", "lid", "hotwords", "cutting", "post"):
@@ -182,12 +150,6 @@ def validate(v):
 
 
 def qwen3_check_budget(q, seconds, hotwords=""):
-    """Conservative bound for the pinned export: <=13 audio tokens/s, 64 scaffold tokens.
-
-    UTF-8 byte length bounds the byte-BPE hotword tokens. Called again with the actual prompt
-    when loading, because a duration cap alone cannot make arbitrary dictionaries safe.
-    The dynamic KV export must be initialized with max_total_len, not overridden per stream.
-    """
     required = math.ceil(seconds * 13) + 64 + len(hotwords.encode("utf-8")) + q["max_new_tokens"]
     if required > q["max_total_len"]:
         raise VariantError("qwen3: audio, hotword prompt and generation reserve exceed max_total_len; "
@@ -195,7 +157,6 @@ def qwen3_check_budget(q, seconds, hotwords=""):
 
 
 def strings(v):
-    """All string values of a variant; used by the leak check against the reference texts."""
     return [val for _, val in _flat(v) if isinstance(val, str)]
 
 
@@ -204,7 +165,6 @@ def is_dictionary(v):
 
 
 def normalize(source, target):
-    """Write the defaults-filled variant, so the phone echoes every setting explicitly."""
     value = load(source)
     with open(target, "w", encoding="utf-8") as f:
         json.dump(value, f, indent=2, sort_keys=True)

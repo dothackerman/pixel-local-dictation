@@ -3,7 +3,6 @@ package ch.og.dictation.probe
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Owner's answer per expected outcome. Anything not answered stays "not observed". */
 enum class Answer(val code: Char, val word: String, val label: String) {
     PASSED('P', "passed", "Passed"), FAILED('F', "failed", "Failed"), NOT_OBSERVED('N', "not observed", "Not observed");
     companion object { fun of(code: Char) = entries.firstOrNull { it.code == code } ?: NOT_OBSERVED }
@@ -11,12 +10,10 @@ enum class Answer(val code: Char, val word: String, val label: String) {
 
 enum class Outcome { DONE, SKIPPED, RETRY, END, INTERRUPTED }
 
-/** What a step screen offers besides text: a way into the real Settings, or a private-field editor. */
 enum class Aid { NONE, SETTINGS, NO_LEARNING_FIELD, PASSWORD_FIELD }
 
 data class Expectation(val id: String, val text: String)
 
-/** One screen of the owner visit. [traceCase] names the sanitized rotation trace for the step, if any. */
 data class VisitStep(
     val id: String, val title: String, val where: String, val doItems: List<String>, val expect: List<String>,
     val traceCase: String? = null, val traceMinutes: Int = 6, val aid: Aid = Aid.NONE,
@@ -26,7 +23,6 @@ data class VisitStep(
 }
 
 data class StepResult(val outcome: Outcome, val answers: List<Answer> = emptyList()) {
-    /** Stored in [RotationProbeActivity.result]: "done:PFN" (one letter per expectation) or the bare outcome. */
     fun encode(): String = if (outcome == Outcome.DONE) "done:" + answers.joinToString("") { it.code.toString() } else outcome.name.lowercase()
 
     companion object {
@@ -39,7 +35,6 @@ data class StepResult(val outcome: Outcome, val answers: List<Answer> = emptyLis
     }
 }
 
-/** Which step is next: Retry repeats, Skip and Done advance, End and a missing answer stop the visit. */
 class GuidedVisitProgress(private val steps: List<VisitStep>, start: Int) {
     var index = start
         private set
@@ -61,17 +56,12 @@ object GuidedVisit {
     private const val APP = "Do this on the screen below. Hide the keyboard before you answer."
     private const val SETTINGS = "Open Settings from the button below; return here through Recents."
     private const val MIC = "Tap FUTO's microphone key."
-    private const val BACK_ARROW = "Tap the back arrow on our panel (it pauses and opens the choice)."
+    private const val BACK_BEFORE_STOP = "While recording, tap the panel's back arrow before tapping Stop."
+    private const val BACK_DURING_STOP_WAIT = "While the panel says Preparing text…, tap its back arrow."
+    private const val HISTORY_COPY_CONFIRMATION = "Long-pressing the History row shows \"Copied to the lab clipboard\"."
     private const val FIELD = "appears in the message field, not duplicated."
-    /** Every Signal take starts with its step, so History (B9) can be checked take by take. */
     private fun say(step: String, rest: String = "then one sentence") = "Say \"step $step\", $rest."
 
-    /**
-     * #61 re-visit changes: A4 is system Back (it opens the choice; a real hide has no separate
-     * control in Signal: the navigation bar's keyboard-down chevron sends the same Back), C12b
-     * (password field) is gone because FUTO shows no microphone key there; the password path is
-     * covered by host tests and the automated privacy probe.
-     */
     val script = listOf(
         VisitStep("A1", "Ordinary Stop", SIGNAL,
             listOf("Tap the message field in the Signal draft.", MIC, say("A1"), "Tap Stop."),
@@ -97,20 +87,20 @@ object GuidedVisit {
         VisitStep("A6", "Lock and unlock", SIGNAL,
             listOf(MIC, say("A6"), "Lock the phone.", "Unlock it."),
             listOf("The microphone is stopped.", "Recording does not resume.")),
-        VisitStep("A7", "Cancel while recording", SIGNAL,
-            listOf("Take 1: $MIC", say("A7 continue"), BACK_ARROW, "Look at the status bar's microphone dot.", "Choose Continue recording.", "Say more, then tap Stop.",
-                "Take 2: $MIC", say("A7 stop"), BACK_ARROW, "Choose Stop and insert.",
-                "Take 3: $MIC", say("A7 discard"), BACK_ARROW, "Choose Discard take (the dashed trash).", "Tap the back arrow."),
+        VisitStep("A7", "Back while recording, before Stop", SIGNAL,
+            listOf("Take 1: $MIC", say("A7 continue"), BACK_BEFORE_STOP, "Look at the status bar's microphone dot.", "Choose Continue recording.", "Say more, then tap Stop.",
+                "Take 2: $MIC", say("A7 stop"), BACK_BEFORE_STOP, "Choose Stop and insert.",
+                "Take 3: $MIC", say("A7 discard"), BACK_BEFORE_STOP, "Choose Discard take (the dashed trash).", "Tap the back arrow."),
             listOf("While the choice is open the panel says Paused and the microphone dot goes away.",
                 "Continue: the take goes on, and Stop inserts the text.", "Stop and insert: the text $FIELD",
                 "Stop and insert: FUTO's keyboard is back.",
                 "Discard: at once the panel is ready for a new take (microphone shown) and nothing is inserted.",
                 "Back arrow after Discard: FUTO's keyboard is back."),
             traceCase = "signal-cancel-recording", traceMinutes = 12),
-        VisitStep("A8", "Cancel during the Stop wait", SIGNAL,
-            listOf("Take 1: $MIC", say("A8 keep", "then speak for about 10 seconds"), "Tap Stop.", "While it says Preparing text…, tap the back arrow.",
-                "Choose Keep preparing text (the filled play button).",
-                "Take 2: $MIC", say("A8 discard", "then speak for about 10 seconds"), "Tap Stop.", "While it says Preparing text…, tap the back arrow.",
+        VisitStep("A8", "Stop, then Back while preparing text", SIGNAL,
+            listOf("Take 1: $MIC", say("A8 keep", "then speak for about 10 seconds"), "Tap Stop.", BACK_DURING_STOP_WAIT,
+                "Choose Keep preparing text (the hourglass).",
+                "Take 2: $MIC", say("A8 discard", "then speak for about 10 seconds"), "Tap Stop.", BACK_DURING_STOP_WAIT,
                 "Choose Discard take (the dashed trash).", "Tap the back arrow."),
             listOf("The choice says Still preparing text.", "Keep preparing text: the text $FIELD",
                 "Discard: at once the panel is ready for a new take and nothing is inserted; the back arrow returns to FUTO."),
@@ -125,9 +115,9 @@ object GuidedVisit {
                 "No take starts with step A7 discard or A8 discard."),
             aid = Aid.SETTINGS),
         VisitStep("B10", "Copy and delete", SETTINGS,
-            listOf("Tap Open Settings below, then History.", "Open one take and tap Copy.", "Go back.", "Delete one take.", "Tap Undo.",
-                "Delete another take.", "Do not tap Undo. Wait 8 seconds."),
-            listOf("Copy confirms that it copied.", "With Undo, the take comes back.", "Without Undo, the take is gone after 8 seconds."),
+            listOf("Tap Open Settings below, then History.", "Long-press a take in the list.", "Tap Delete on one row.", "Tap Undo.",
+                "Tap Delete on another row.", "Wait 8 seconds for Undo to disappear."),
+            listOf(HISTORY_COPY_CONFIRMATION, "With Undo, the take comes back.", "Without Undo, the take is gone after 8 seconds."),
             aid = Aid.SETTINGS),
         VisitStep("B11", "Clear History", SIGNAL,
             listOf("Open Settings from the button below.", "Tap History.", "Open the three-dot menu and tap Clear History….",
@@ -140,25 +130,30 @@ object GuidedVisit {
             aid = Aid.NO_LEARNING_FIELD),
     )
 
-    /** The default run: one traced rotation step. */
-    val defaultScript = script.filter { it.id == "A2" }
+    private val shortCheck = VisitStep("S1", "Dictate and copy", SIGNAL,
+        listOf("Tap the message field and FUTO's microphone key.", "Say \"short guided check\", then tap Stop.",
+            "Tap Open Settings below, then tap History and long-press the new row.", "Use Back to return here and answer."),
+        listOf("The text appears once in the Signal draft and FUTO's keyboard returns.", HISTORY_COPY_CONFIRMATION),
+        aid = Aid.SETTINGS)
 
-    /**
-     * The steps a run shows: [steps] (comma-separated ids, kept in script order) or the whole
-     * script ([extended]) or the default; then from [start] on. Unknown ids are refused.
-     */
+    val defaultScript = listOf(shortCheck)
+    private val availableSteps = script + shortCheck
+
+    fun step(id: String): VisitStep = requireNotNull(availableSteps.firstOrNull { it.id == id }) { "unknown step $id" }
+
     fun select(steps: String?, start: String?, extended: Boolean): List<VisitStep> {
         val chosen = steps?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
-        chosen?.forEach { id -> require(script.any { it.id == id }) { "unknown step $id" } }
+        chosen?.forEach { step(it) }
+        val startAt = start?.let(::step)
         val base = when {
-            chosen != null -> script.filter { it.id in chosen }
+            chosen != null -> availableSteps.filter { it.id in chosen }
+            startAt == shortCheck -> defaultScript
             extended || start != null -> script
             else -> defaultScript
         }
-        if (start == null) return base
-        require(script.any { it.id == start }) { "unknown step $start" }
-        val from = script.indexOfFirst { it.id == start }
-        return base.filter { script.indexOf(it) >= from }
+        if (startAt == null) return base
+        val from = availableSteps.indexOf(startAt)
+        return base.filter { availableSteps.indexOf(it) >= from }
     }
 
     fun row(visit: String, run: String, step: VisitStep, result: StepResult, traceComplete: Boolean): JSONObject {

@@ -1,11 +1,10 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.FakeCapture
+import ch.og.dictation.take.ManualExecutor
+import ch.og.dictation.take.syntheticRuntime
 import ch.og.dictation.recognition.Chunk
-import ch.og.dictation.recognition.DictationRuntime
-import ch.og.dictation.recognition.Recognizer
 import ch.og.dictation.recognition.Segmenter
-import ch.og.dictation.recognition.Variant
-import ch.og.dictation.take.TakeCapture
 import ch.og.dictation.take.TakeOutput
 import ch.og.dictation.take.TakeResult
 import java.nio.file.Files
@@ -14,25 +13,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InterruptionHistoryTest {
-    private class Queue : Executor {
-        private val items = ArrayDeque<Runnable>()
-        override fun execute(command: Runnable) { items.add(command) }
-        fun drain() { while (items.isNotEmpty()) items.removeFirst().run() }
-    }
-
     @Test fun interruptionSavesOnlyAcceptedAudioWithoutInserting() {
         val directory = Files.createTempDirectory("interrupted-history").toFile()
         try {
-            val decode = Queue()
-            val io = Queue()
+            val decode = ManualExecutor()
+            val io = ManualExecutor()
             val direct = Executor { it.run() }
-            lateinit var feed: (FloatArray) -> Unit
-            lateinit var ack: (Result<ByteArray>) -> Unit
-            val capture = object : TakeCapture {
-                override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-                override fun stop(done: (Result<ByteArray>) -> Unit) { ack = done }
-                override fun cancel(done: () -> Unit) = done()
-            }
+            val capture = FakeCapture(acknowledgesCancel = true)
             var inserted = false
             var returned = false
             var result: TakeResult? = null
@@ -52,16 +39,16 @@ class InterruptionHistoryTest {
                 override fun flush() = tail?.let { listOf(Chunk(it, true)) } ?: emptyList()
                 override fun reset() {}
             } }
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, decode, { Recognizer { "word" } }, segments)
+            val runtime = syntheticRuntime(decode, segments) { "word" }
             val take = runtime.open(capture, HistoryTakeOutput(output, { HistoryStore(directory) }, io,
                 { fail("save failed") }, id = "00000000-0000-0000-0000-000000000045", delivery = direct), direct)
             take.start()
-            feed(floatArrayOf(1f))
-            feed(floatArrayOf(2f))
+            capture.feed(floatArrayOf(1f))
+            capture.feed(floatArrayOf(2f))
             var released = false
             take.interrupt { released = true }
-            feed(floatArrayOf(3f))
-            ack(Result.success(byteArrayOf(1)))
+            capture.feed(floatArrayOf(3f))
+            capture.drained(Result.success(byteArrayOf(1)))
             assertTrue(released)
             assertNull(result)
             decode.drain()
@@ -77,16 +64,10 @@ class InterruptionHistoryTest {
     @Test fun interruptionWhileCompletedWriteAwaitsDeliveryNeverInserts() {
         val directory = Files.createTempDirectory("interrupted-stage").toFile()
         try {
-            val io = Queue()
-            val delivery = Queue()
+            val io = ManualExecutor()
+            val delivery = ManualExecutor()
             val direct = Executor { it.run() }
-            lateinit var feed: (FloatArray) -> Unit
-            lateinit var ack: (Result<ByteArray>) -> Unit
-            val capture = object : TakeCapture {
-                override fun start(accept: (FloatArray) -> Unit) { feed = accept }
-                override fun stop(done: (Result<ByteArray>) -> Unit) { ack = done }
-                override fun cancel(done: () -> Unit) = done()
-            }
+            val capture = FakeCapture(acknowledgesCancel = true)
             var inserted = false
             var finished: TakeResult? = null
             val output = object : TakeOutput {
@@ -95,18 +76,13 @@ class InterruptionHistoryTest {
                 override fun returnToKeyboard(): Boolean { fail("must not return"); return false }
                 override fun finished(result: TakeResult, pcm: ByteArray) { finished = result }
             }
-            val segments = { object : Segmenter {
-                override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
-                override fun flush() = emptyList<Chunk>()
-                override fun reset() {}
-            } }
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "word" } }, segments)
+            val runtime = syntheticRuntime { "word" }
             val take = runtime.open(capture, HistoryTakeOutput(output, { HistoryStore(directory) }, io,
                 { fail("save failed") }, id = "00000000-0000-0000-0000-000000000046", delivery = delivery), delivery)
             take.start()
-            feed(floatArrayOf(1f))
+            capture.feed(floatArrayOf(1f))
             take.stop()
-            ack(Result.success(byteArrayOf()))
+            capture.drained(Result.success(byteArrayOf()))
             delivery.drain()
             io.drain()
             take.interrupt()
@@ -127,30 +103,20 @@ class InterruptionHistoryTest {
         try {
             val id = "00000000-0000-0000-0000-000000000047"
             val direct = Executor { it.run() }
-            lateinit var ack: (Result<ByteArray>) -> Unit
-            val capture = object : TakeCapture {
-                override fun start(accept: (FloatArray) -> Unit) {}
-                override fun stop(done: (Result<ByteArray>) -> Unit) { ack = done }
-                override fun cancel(done: () -> Unit) = done()
-            }
+            val capture = FakeCapture(acknowledgesCancel = true)
             val output = object : TakeOutput {
                 override fun preview(text: String) {}
                 override fun commit(text: String) = false
                 override fun returnToKeyboard() = false
                 override fun finished(result: TakeResult, pcm: ByteArray) {}
             }
-            val segments = { object : Segmenter {
-                override fun accept(samples: FloatArray) = emptyList<Chunk>()
-                override fun flush() = emptyList<Chunk>()
-                override fun reset() {}
-            } }
-            val runtime = DictationRuntime(Variant.HISTORICAL_INT8, direct, { Recognizer { "" } }, segments)
+            val runtime = syntheticRuntime { "" }
             val take = runtime.open(capture, HistoryTakeOutput(output, { HistoryStore(directory) }, direct,
                 { fail("save failed") }, id = id), direct)
             take.start()
             assertTrue(id in HistoryProcess.owner.activeIds())
             take.interrupt()
-            ack(Result.success(byteArrayOf()))
+            capture.drained(Result.success(byteArrayOf()))
             assertFalse(id in HistoryProcess.owner.activeIds())
             assertTrue(HistoryStore(directory).list().isEmpty())
         } finally { directory.deleteRecursively() }

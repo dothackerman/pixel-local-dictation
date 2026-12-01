@@ -1,4 +1,3 @@
-"""Synthetic guided-visit file and rotation trace; no phone data."""
 import json
 import os
 import tempfile

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Download the files pinned in assets.lock into models/ (gitignored) and verify them.
-# Laptop only. Afterwards the AAR is copied to app/libs/, the published model archive unpacked for reference, and the built model linked into the app assets.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEST="$ROOT/models"
@@ -23,9 +21,6 @@ done
 cp "$DEST"/sherpa-onnx-*.aar "$ROOT/app/libs/"
 MODEL="sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 [ -d "$DEST/$MODEL" ] || tar -xjf "$DEST/$MODEL.tar.bz2" -C "$DEST"
-# The model the app ships (ADR-003): MatMul-only INT8 encoder with fp32 decoder and joiner,
-# built on this laptop by tools/assets/export-fp32.sh and tools/assets/quant_variant.py. Hard links, not
-# copies, into the app's assets (gitignored).
 BUILT="$DEST/parakeet-v3-matmul8"
 WANT="$(grep '^#built ' "$ROOT/assets.lock" | cut -d' ' -f2)"
 [ -f "$BUILT/encoder.int8.onnx" ] || { echo "missing $BUILT: run tools/assets/export-fp32.sh, then

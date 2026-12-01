@@ -6,11 +6,9 @@ import java.io.File
 import java.util.zip.ZipFile
 import org.json.JSONObject
 
-/** Owner-selected A. The packaged record is immutable; pushed lab selections are irrelevant. */
 class ProvisionalBaseline private constructor(private val root: File, private val manifest: JSONObject,
     private val userDictionary: DictionarySnapshot? = null) {
     companion object {
-        /** Empty/missing dictionary means exactly the former shipped pipeline, including INT8. */
         fun load(root: File, manifest: JSONObject, dictionary: DictionarySnapshot? = null): ProvisionalBaseline? {
             val selected = ProvisionalBaseline(root.canonicalFile, manifest, dictionary?.takeIf { it.edited })
             if (dictionary?.edited != true && (!selected.dictionary.exists() || selected.dictionary.readText().isBlank())) return null
@@ -38,7 +36,6 @@ class ProvisionalBaseline private constructor(private val root: File, private va
         for ((path, digest) in artifacts) { file(path); require(digest.matches(Regex("[a-f0-9]{64}"))) }
     }
 
-    /** Decode executor only. A nonempty altered dictionary/model/runtime fails closed. */
     fun verify(apk: File) {
         verified = false
         for ((relative, digest) in artifacts) require(file(relative).isFile && ArtifactFiles.hash(file(relative)) == digest) {
@@ -56,12 +53,10 @@ class ProvisionalBaseline private constructor(private val root: File, private va
         verified = true
     }
 
-    /** Cheap save preflight; full identity verification still happens before recognition. */
     fun requireAvailable() {
         if (!artifacts.keys.all { file(it).isFile && file(it).length() > 0 }) throw DictionaryModelUnavailable()
     }
 
-    /** The same already-loaded model/native library retains its verification across dictionary leases. */
     fun verifyWithLoadedModel(source: ProvisionalBaseline) {
         require(source.verified && root == source.root && artifacts == source.artifacts && variant == source.variant &&
             manifest.getString("runtime_sha256") == source.manifest.getString("runtime_sha256")) { "different loaded model identity" }
@@ -70,10 +65,6 @@ class ProvisionalBaseline private constructor(private val root: File, private va
         verified = true
     }
 
-    /**
-     * No recognized text/audio. A fresh APK hash is deliberately separate from historical replay.
-     * The runtime always binds dictionaries per stream (ADR-027), so every receipt says so.
-     */
     fun receipt() = JSONObject().also { result ->
         for (key in listOf("plan_sha256", "configuration_sha256", "model_sha256", "dictionary_sha256", "runtime_sha256", "historical_build_sha256", "decision"))
             result.put(key, manifest.getString(key))

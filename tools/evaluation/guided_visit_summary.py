@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Turns files/lab/guided-visit-<id>.jsonl (+ rotation-probe.jsonl and its .prev.jsonl) into the
-#61 check table and per-rotation timings for the Signal rotation steps. Reads sanitized metadata only."""
 import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/: shared imports work when run directly
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lab_receipts import generations  # noqa: E402
 
 ROTATION_STEPS = {'A2', 'A3'}
@@ -17,7 +15,6 @@ def load(path):
 
 
 def load_trace(path):
-    """Both generations of a rotated trace, older rows first."""
     return [row for source in generations(path) for row in load(source)]
 
 
@@ -26,7 +23,7 @@ def checks(rows):
     for row in rows:
         if row['observation'] == 'retry':
             continue
-        final[row['step']] = row  # a later attempt replaces an earlier one
+        final[row['step']] = row
     lines = []
     for step in sorted(final, key=lambda s: (s[0], int(''.join(c for c in s[1:] if c.isdigit())), s)):
         row = final[step]
@@ -42,7 +39,6 @@ RETENTION = {'ELIGIBLE', 'PASSWORD', 'NO_LEARNING', 'UNCLASSIFIABLE', 'NO_EDITOR
 
 
 def editors(window):
-    """Fixed retention classes of the editors that started input in this window (#61)."""
     seen = [e['retention'] for e in window if e['event'] == 'INPUT_START_DONE' and e.get('retention') in RETENTION]
     return ', editors: ' + ' > '.join(seen) if seen else ''
 
@@ -63,7 +59,7 @@ def rotations(rows, trace):
             if 'rotations' not in e:
                 continue
             who = (e.get('process'), e.get('service'))
-            if who not in last:  # an attach reports the reused service's cumulative count: baseline, not a rotation
+            if who not in last:
                 last[who] = e['rotations'] if e['event'] == 'SERVICE_ATTACH' else 0
             if e['rotations'] > last[who]:
                 moments.append(i)

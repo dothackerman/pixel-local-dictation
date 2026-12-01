@@ -82,6 +82,23 @@ class GuidedVisitScriptTest {
     private fun RotationProbeActivity.texts() = window.decorView.all().filterIsInstance<TextView>().map { it.text.toString() }
     private fun RotationProbeActivity.button(label: String) = window.decorView.all().filterIsInstance<Button>().first { it.text.toString() == label }
 
+    @Test fun ordinaryGuidedCheckShowsOneTakeAndHistoryCopyOnOneScreen() {
+        val steps = GuidedVisit.select(steps = null, start = null, extended = false)
+        assertEquals(listOf("S1"), steps.map { it.id })
+        val activity = screen(steps.single().id) {
+            putExtra("position", 1)
+            putExtra("stepCount", steps.size)
+        }
+        val texts = activity.texts()
+        assertTrue(texts.any { it.startsWith("Step 1 of 1") })
+        assertEquals(1, texts.count { it.contains("FUTO's microphone key") })
+        assertTrue(texts.any { it.contains("tap Stop") })
+        assertTrue(texts.any { it.contains("long-press") && it.contains("History") })
+        assertTrue(texts.any { it.contains("Copied to the lab clipboard") })
+        assertNotNull(activity.button("Open Settings"))
+        assertNotNull(activity.button("Save and finish"))
+    }
+
     @Test fun guideShowsTitleNumberedDoAndExpectWithNotObservedDefault() {
         val a2 = GuidedVisit.script.first { it.id == "A2" }
         val activity = screen("A2")
@@ -148,7 +165,6 @@ class GuidedVisitScriptTest {
         assertNotNull(screen("C12").button("Save and finish"))
     }
 
-    /** #61 visit: Passed and Not observed were both shown selected. One answer per expectation. */
     @Test fun answersAreExclusivePerExpectationAlsoAfterRecreation() {
         val controller = Robolectric.buildActivity(RotationProbeActivity::class.java,
             Intent().putExtra("step", "A2").putExtra("stepCount", 12)).setup()
@@ -163,7 +179,6 @@ class GuidedVisitScriptTest {
         assertEquals(listOf("A2.1:N"), radios().filter { it.isChecked && it.tag.toString().startsWith("A2.1:") }.map { it.tag })
     }
 
-    /** #61 visit: Back opens the inline choice (not a hide); the password field has no FUTO mic key. */
     @Test fun backStepExpectsTheChoiceAndNoPasswordStepIsAsked() {
         val a4 = GuidedVisit.script.first { it.id == "A4" }
         assertTrue(a4.doItems.any { it.contains("system Back") })
@@ -173,7 +188,16 @@ class GuidedVisitScriptTest {
         assertTrue(GuidedVisit.script.flatMap { it.doItems }.none { it.contains("Finish transcription") })
     }
 
-    /** #36 (owner 2026-11-11): Discard take is final at once; only History's delete offers Undo. */
+    @Test fun targetedBackStepsTellTheOwnerWhenToPressBackRelativeToStop() {
+        val recording = screen("A7").texts()
+        assertEquals(3, recording.count { it.contains("back arrow before tapping Stop") })
+
+        val preparing = screen("A8").texts()
+        val stop = preparing.indices.filter { preparing[it].endsWith("Tap Stop.") }
+        assertEquals(2, stop.size)
+        assertTrue(stop.all { preparing[it + 1].contains("Preparing text…") && preparing[it + 1].contains("back arrow") })
+    }
+
     @Test fun panelDiscardStepsExpectNoUndoOrWait() {
         for (id in listOf("A7", "A8")) {
             val step = GuidedVisit.script.first { it.id == id }
@@ -185,7 +209,6 @@ class GuidedVisitScriptTest {
         assertTrue(GuidedVisit.script.first { it.id == "B10" }.doItems.contains("Tap Undo."))
     }
 
-    /** B9 is checkable: every Signal take starts with its step number, and B9 names those numbers. */
     @Test fun signalTakesSayTheirStepSoHistoryCanBeChecked() {
         for (step in GuidedVisit.script.filter { it.id.startsWith("A") }) {
             assertTrue("${step.id} does not say its step", step.doItems.any { it.contains("\"step ${step.id}") })
