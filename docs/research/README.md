@@ -14,6 +14,7 @@ Research-only terms: *exported model* (runtime-ready representation),
 | [Linux sandboxes vs Ubuntu userns](linux-sandbox-userns.md) | Why sandboxed Claude commands failed on this host, Codex escalation flood, user-run fixes ([ADR-024](../adr/024-phone-access-rewrite.md)) |
 | [Spoken numbers to digits](number-itn.md) | sherpa-onnx rule FSTs, NeMo ITN fit, Parakeet number output, Swiss number style, options |
 | [Issue 30 panel performance](issue30-panel-performance.md) | Review, startup and component-replay timings of the recording-panel ring; Signal height trade-off |
+| [Transcript cleanup after recognition](transcript-cleanup-llm.md) | Prior art for filler/self-repair cleanup, speech LLMs on phone, small models and G5 runtimes, latency estimates, deletion taggers, risks, eval datasets and metrics |
 
 Evidence levels are distinct: source support, downloadable binary, successful
 load, correct GPU output, measured benefit. A note establishes only the level it names.
