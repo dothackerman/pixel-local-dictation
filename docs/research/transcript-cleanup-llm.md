@@ -71,7 +71,7 @@ fall back to; no Tensor G5 audio timings published (Snapdragon NPU bundle failed
   SmolLM3-3B (Apache 2.0, German native), Granite 4.0 H 1B (Apache 2.0), LFM2.5 350M/1.2B and LFM3-1.7B
   (fast; licence limits commercial use, fine for private use). MobileLLM excluded (English, non-commercial).
   Laptop LoRA is practical for all.
-- Runtime on G5: **CPU llama.cpp**. PowerVR GPU is a dead end (Vulkan 4.3 tok/s decode on LFM3-1.7B;
+- Runtime on G5: **CPU llama.cpp**. PowerVR GPU is a dead end (Vulkan 4.3 tok/s decode on LFM3-1.7B, [LocalIntelligence #102](https://github.com/riceharvest/LocalIntelligence/pull/102);
   OpenCL rejects PowerVR; MLC supports Adreno/Mali only). TPU works for third-party apps only with
   ahead-of-time compiled models via LiteRT + Tensor SDK (beta, signup, benchmark publication forbidden);
   Gemma 4 E2B on Pixel 10 Pro TPU: 566 tok/s prefill, 17.3 decode ([OGAM #702](https://github.com/off-grid-ai/OGAM/pull/702));
@@ -83,8 +83,10 @@ fall back to; no Tensor G5 audio timings published (Snapdragon NPU bundle failed
 
 ## 4. Latency
 
-Measured on Pixel 10 Pro (G5): Gemma 4 E2B CPU 129/11.4 tok/s prefill/decode; LFM3-1.7B llama.cpp CPU
-100/13.8; Qwen3.5-4B 52/4.2 (not viable) ([mctl-agents #652](https://github.com/mctlhq/mctl-agents/issues/652)).
+Measured on Pixel 10 Pro (G5): Gemma 4 E2B CPU (Gallery) 129/11.4 tok/s prefill/decode; Qwen3.5-4B
+Q4_K_M llama.cpp CPU 52/7.5 in llama-bench, 4.2 median decode in a full run (not viable)
+([mctl-agents #652](https://github.com/mctlhq/mctl-agents/issues/652)); LFM3-1.7B Q4_K_M llama.cpp CPU
+100/13.8 ([LocalIntelligence #102](https://github.com/riceharvest/LocalIntelligence/pull/102)).
 Pixel 9: Gemma 3 1B llama.cpp 302/19 ([PocketPal](https://pocketpal.dev/leaderboard/engines)). Engine choice
 changes speed 2–4× on one chip.
 
