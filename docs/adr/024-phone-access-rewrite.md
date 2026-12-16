@@ -1,6 +1,6 @@
 # ADR-024 — Phone access: one app-scoped module, sandbox as the boundary
 
-2026-10-21 · **Accepted by the user; implemented on `codex/issue-1-fp32-encoder`.** Supersedes [ADR-009](009-phone-recovery.md) and both former guard hooks.
+2026-10-21 · **Accepted by the user; implemented on `codex/issue-1-fp32-encoder`.** Supersedes ADR-009 and both former guard hooks.
 
 ## Context
 
@@ -69,7 +69,7 @@ Open:
 
 - "`CLAUDE.md` symlinked" above is superseded: the installer writes regular `AGENTS.md`/`CLAUDE.md` copies (Harness, 26 October).
 - Operating guidance lives in `AGENTS.md` and `phone help` (`DEVELOPMENT.md`, which also held it, was removed 2026-11-24); README no longer has a phone section.
-- `tools/encoder_probe.py`, named above as an example host tool, is retired ([ADR-017](017-shared-take-experiments.md#retirements-and-preservation)).
+- `tools/encoder_probe.py`, named above as an example host tool, is retired (ADR-017).
 - Status unverified: the git interim (`git *` unsandboxed) is still the operating rule in `AGENTS.md`; Codex verification and the upstream report are not recorded.
 
 ## Amendment (2026-11-24, ADR-029): owner data, wrapper guard (#75)

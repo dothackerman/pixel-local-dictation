@@ -1,11 +1,11 @@
 # Non-ONNX-WebGPU alternatives (surveyed, not chosen)
 
 2026-10-20. Public source/metadata only; no downloads, conversion, inference or
-phone work. [ADR-020](../adr/020-onnx-webgpu-investigation.md) chose unchanged
+phone work. ADR-020 chose unchanged
 ONNX on WebGPU; these remain fallbacks if that route fails. Conversion diagnosis
-and the pinned converter's failure: [ADR-019](../adr/019-encoder-conversion.md).
+and the pinned converter's failure: ADR-019.
 Established phone GPU access (LiteRT 2.3/OpenGL, FP32 only):
-[ADR-016](../adr/016-accelerator-access.md). None below is validated on this encoder.
+ADR-016. None below is validated on this encoder.
 
 ## LiteRT models above 2 GiB
 

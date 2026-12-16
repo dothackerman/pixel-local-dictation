@@ -1,7 +1,7 @@
 # Research notes
 
 Source/package inspection unless a note records execution. Decisions live in
-`docs/adr/`, specs in GitHub issues, terms in [GLOSSARY.md](../../GLOSSARY.md).
+`docs/adr/`, specs in GitHub issues, terms in [GLOSSARY-MAP.md](../../GLOSSARY-MAP.md).
 Research-only terms: *exported model* (runtime-ready representation),
 *converter* (host tool that creates it), *runtime* (executes it on the phone).
 
@@ -18,8 +18,8 @@ Research-only terms: *exported model* (runtime-ready representation),
 
 Evidence levels are distinct: source support, downloadable binary, successful
 load, correct GPU output, measured benefit. A note establishes only the level it names.
-WebGPU decision trail: [ADR-019](../adr/019-encoder-conversion.md) →
-[ADR-020](../adr/020-onnx-webgpu-investigation.md) →
-[ADR-022](../adr/022-webgpu-encoder-placement-stop.md) →
-[ADR-023](../adr/023-encoder-placement-check.md) →
-[ADR-025](../adr/025-issue4-one-case-finding.md) (parked by ADR-026).
+WebGPU decision trail: ADR-019 →
+ADR-020 →
+ADR-022 →
+ADR-023 →
+ADR-025 (parked by ADR-026).
