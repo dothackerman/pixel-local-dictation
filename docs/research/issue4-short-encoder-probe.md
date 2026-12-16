@@ -1,12 +1,12 @@
 # Issue #4 short encoder probe: protocol `short-encoder-v1`
 
 **Historical (2026-11-01):** `tools/encoder_probe.py`, `tools/ort131-sherpa` and the probe
-sources are retired ([ADR-017](../adr/017-shared-take-experiments.md#retirements-and-preservation)).
+sources are retired (ADR-017).
 The commands below no longer run on `main`; keep this note for its frozen identities and protocol.
 
 Preparation and comparison only; not permission to run. Outcome and receipts:
-[ADR-022](../adr/022-webgpu-encoder-placement-stop.md); recovery incident:
-[ADR-021](../adr/021-encoder-probe-recovery-blocker.md). Staging, execution and
+ADR-022; recovery incident:
+ADR-021. Staging, execution and
 recovery went through the former protected wrapper (now [ADR-024](../adr/024-phone-access-rewrite.md)).
 Production runtime default unchanged. The benchmark build calls ORT directly
 without Sherpa or the speech pipeline; repacking its core does not claim the old
@@ -21,7 +21,7 @@ Sherpa JNI is compatible with ORT 1.31.
 - Input: synthetic silence FP32 `[1,128,17]`, INT64 `[17]`, little-endian.
   `audio_signal.f32` (8,704 zero bytes) `e8b31e302d11fbf7da124b537ba2d44f88e165da03c6557e2b0f6dc486e025bb`;
   `length.i64` (`11 00 00 00 00 00 00 00`) `35e3a6176b50da27fcb868bf840f0e76290bd9bf55c40545e67bac66353d0674`.
-- Model: unchanged `models/parakeet-v3-fp32` (hashes in [ADR-019](../adr/019-encoder-conversion.md)).
+- Model: unchanged `models/parakeet-v3-fp32` (hashes in ADR-019).
 
 ## Package and build
 
@@ -71,7 +71,7 @@ Sequential execution, 4 intra-op / 1 inter-op threads, `ALL_OPT`, unchanged
 graph and true length, file profiling off. WebGPU adds Vulkan, NCHW,
 `enableInt64`, graph capture off, `session.disable_cpu_ep_fallback=1`, no CPU
 provider appended (unsatisfiable per [placement note](ort-webgpu-node-placement.md);
-[ADR-023](../adr/023-encoder-placement-check.md) replaces it with a placement
+ADR-023 replaces it with a placement
 check). Unknown providers fail. Cold load = monotonic interval from native init
 through provider/Dawn and runtime session creation, with separate native,
 provider and runtime-session times; inference time includes input reads, copies, synchronous
@@ -102,7 +102,7 @@ checks marked not run; it cannot permit #5.
 
 ## In-pipeline gates: `chunk-encoder-v1` and `pipeline-placement-v1`
 
-Both ran on 2026-10-21; results: [ADR-025](../adr/025-issue4-one-case-finding.md).
+Both ran on 2026-10-21; results: ADR-025.
 Both need the ort131 build with the probe
 classes: app from `-PnativeRoleProfilerAar=build/ort131-sherpa/sherpa-ort131.aar`
 (patched Sherpa JNI), test APK with `-PencoderProbeDir=<package --out>` (only its
@@ -137,7 +137,7 @@ placement/cause lines (`LogTail`), records `gpu_evidence`, releases; no audio, n
 Run. `placement-check` attributes lines to the encoder session (the only WebGPU
 one; CPU-only "All nodes" sessions ignored), then applies `placement_check`.
 Observed: logd drops cause lines here too (438 and 466 of 623 named), so the check
-fails closed on the count; [ADR-023](../adr/023-encoder-placement-check.md) amendment 3
+fails closed on the count; ADR-023 amendment 3
 accepts by consistency and records the file-logger alternative.
 
 Run (`P=.claude/hooks/phone`, alone on its line; fresh 32-hex attempt id per run;

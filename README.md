@@ -36,7 +36,7 @@ The provisional baseline uses Parakeet v3 FP32 on CPU, beam 8 and dictionary sco
 
 Recognition can still change meaning, including negation, numbers and units. Review dictated text before sending it. Dictionary edits are supported, but arbitrary new entries have not been accuracy-validated. Startup delays, longer battery-only model retention and some keyboard handoff behavior remain unresolved or unverified. Recorded timings are specific observations, not performance guarantees.
 
-See [the baseline decision and evidence](docs/adr/026-dictionary-first.md) and [dictionary behavior](docs/adr/027-editable-dictionary.md). Current work is tracked in [GitHub Issues](https://github.com/dothackerman/pixel-local-dictation/issues).
+Current work is tracked in [GitHub Issues](https://github.com/dothackerman/pixel-local-dictation/issues).
 
 ## Privacy
 

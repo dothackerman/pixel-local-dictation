@@ -2,7 +2,7 @@
 
 2026-10-20. Package ZIP/ELF inspection and source reading; model graphs inspected
 with `onnx.load(..., load_external_data=False)`. Nothing executed, installed or
-run on the phone. Decision: [ADR-020](../adr/020-onnx-webgpu-investigation.md).
+run on the phone. Decision: ADR-020.
 
 ## Package
 

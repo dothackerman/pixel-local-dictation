@@ -1,6 +1,6 @@
 Be extremely succinct; sacrifice perfect grammar for conciseness.
 
-Docs: `docs/adr/` (decisions: append or supersede, never rewrite), `GLOSSARY.md` (terms), `docs/worktrees.md` (new worktree, Gradle). Planned work lives only in GitHub Issues; a plan, gate, schedule or checklist in a tracked file is a defect.
+Docs: `docs/adr/` (decisions: a changed decision gets a new ADR and the old one is deleted), `GLOSSARY-MAP.md` (terms, per context), `docs/worktrees.md` (new worktree, Gradle). Planned work lives only in GitHub Issues; a plan, gate, schedule or checklist in a tracked file is a defect.
 
 Issue tracker: GitHub Issues via `gh`; sub-issues and blocked-by relations, labels; PRs say `Closes #N`.
 

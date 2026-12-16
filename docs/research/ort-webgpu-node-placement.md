@@ -2,8 +2,8 @@
 
 2026-10-21. ORT 1.31.0 source (commit `402979ac`), one host runtime session
 creation on ORT WebGPU 1.27.0, and one phone placement listing (no Run). Decision:
-[ADR-023](../adr/023-encoder-placement-check.md); phone stop:
-[ADR-022](../adr/022-webgpu-encoder-placement-stop.md); beginner page:
+ADR-023; phone stop:
+ADR-022; beginner page:
 explainer `explainers/webgpu-encoder-placement/` (retired in d1e760e; Git history).
 
 ## Finding
