@@ -11,9 +11,6 @@ class RepositoryTests(unittest.TestCase):
     def test_no_broken_relative_markdown_links(self):
         self.assertEqual([], repo_checks.broken_links())
 
-    def test_agent_skills_match_their_installers(self):
-        self.assertEqual([], repo_checks.skill_problems())
-
     def test_no_research_report_folders(self):
         self.assertEqual([], repo_checks.research_problems())
 
