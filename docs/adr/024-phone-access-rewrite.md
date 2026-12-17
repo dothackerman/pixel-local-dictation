@@ -43,7 +43,7 @@ Six days of phone work (Codex 16–21 Oct, Opus 21 Oct) ran through a 1,560-line
 - Scientific pivots are host-tool edits with tests; wrapper changes are branch edits plus one user command (`apply.sh`).
 - Approval prompts only where they discriminate (install, restore, stop, uninstall token).
 - Evidence integrity is `meta.json` beside results; experiments judge bytes, the wrapper does not.
-- The host sandbox must actually run: this host's AppArmor `bwrap-userns-restrict` profile broke every sandboxed Claude command, and a broken sandbox turns every command into a classifier round. Root cause, vendor positions and the user-run fix options: [docs/research/linux-sandbox-userns.md](../research/linux-sandbox-userns.md).
+- The host sandbox must actually run: this host's AppArmor `bwrap-userns-restrict` profile broke every sandboxed Claude command, and a broken sandbox turns every command into a classifier round. Root cause, vendor positions and the user-run fix options: [docs/research/linux-sandbox-userns.md](https://github.com/dothackerman/pixel-local-dictation/issues/172#issuecomment-7796668983).
 - Operating guidance lives in `AGENTS.md`, README's phone section and `phone help`, not here.
 
 ## Rejected

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -12,6 +13,9 @@ class RepositoryTests(unittest.TestCase):
 
     def test_agent_skills_match_their_installers(self):
         self.assertEqual([], repo_checks.skill_problems())
+
+    def test_no_research_report_folders(self):
+        self.assertEqual([], repo_checks.research_problems())
 
 
 class LinkCheckTests(unittest.TestCase):
@@ -27,14 +31,30 @@ class LinkCheckTests(unittest.TestCase):
                              repo_checks.broken_links(root, ['README.md']))
 
 
+class ResearchCheckTests(unittest.TestCase):
+    def test_recreated_research_folder_fails_even_when_empty(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'docs/research').mkdir(parents=True)
+            self.assertEqual(['docs/research: research report folder'], repo_checks.research_problems(root, []))
+
+    def test_research_report_folder_fails_outside_docs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / 'tools/research-reports'
+            folder.mkdir(parents=True)
+            (folder / 'findings.md').write_text('findings')
+            self.assertEqual(['tools/research-reports: research report folder'],
+                             repo_checks.research_problems(root, ['tools/research-reports/findings.md']))
+
+
 class SkillCheckTests(unittest.TestCase):
-    def layout(self, root, codex='4.8.0', claude='4.8.0'):
+    def layout(self, root):
         (root / '.agents/skills/tdd').mkdir(parents=True)
-        (root / '.agents/skills/tdd/SKILL.md').write_text('tdd')
-        (root / '.agents/skills/impeccable').mkdir()
-        (root / '.agents/skills/impeccable/SKILL.md').write_text(f'---\nmetadata:\n  version: {codex}\n---\n')
-        (root / '.claude/skills/impeccable').mkdir(parents=True)
-        (root / '.claude/skills/impeccable/SKILL.md').write_text(f'---\nversion: {claude}\n---\n')
+        (root / '.agents/skills/tdd/SKILL.md').write_text('---\nname: tdd\ndisable-model-invocation: true\n---\n')
+        (root / '.agents/skills/tdd/agents').mkdir()
+        (root / '.agents/skills/tdd/agents/openai.yaml').write_text('policy:\n  allow_implicit_invocation: false\n')
+        (root / '.claude/skills').mkdir(parents=True)
         (root / '.claude/skills/tdd').symlink_to('../../.agents/skills/tdd')
         (root / 'skills-lock.json').write_text(json.dumps({'skills': {'tdd': {}}}))
 
@@ -43,24 +63,77 @@ class SkillCheckTests(unittest.TestCase):
             self.layout(Path(directory))
             self.assertEqual([], repo_checks.skill_problems(directory))
 
-    def test_copied_skill_stray_folder_and_version_drift_fail(self):
+    def test_shared_skill_missing_from_lock_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.layout(root, claude='4.9.0')
+            self.layout(root)
+            (root / '.agents/skills/stray').mkdir()
+            (root / '.agents/skills/stray/SKILL.md').write_text('---\nname: stray\n---\n')
+            self.assertIn('.agents/skills/stray: missing skills-lock.json entry',
+                          repo_checks.skill_problems(root))
+
+    def test_copied_and_unlocked_claude_skills_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
             (root / '.claude/skills/tdd').unlink()
             (root / '.claude/skills/tdd').mkdir()
-            (root / '.claude/skills/stray').mkdir()
+            (root / '.claude/skills/stray').symlink_to('../../.agents/skills/tdd')
             problems = repo_checks.skill_problems(root)
-            self.assertEqual(3, len(problems), problems)
             self.assertIn('.claude/skills/tdd: must be a symlink to .agents/skills/tdd', problems)
-            self.assertIn('.claude/skills/stray: real folder not owned by an installer', problems)
+            self.assertIn('.claude/skills/stray: missing skills-lock.json entry', problems)
+
+    def test_link_to_the_wrong_skill_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
+            (root / '.claude/skills/tdd').unlink()
+            (root / '.claude/skills/tdd').symlink_to('../../.agents/skills')
+            self.assertIn('.claude/skills/tdd: symlink does not resolve to .agents/skills/tdd',
+                          repo_checks.skill_problems(root))
+
+    def test_claude_needs_the_setting_in_frontmatter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
+            (root / '.agents/skills/tdd/SKILL.md').write_text('---\nname: tdd\n---\ndisable-model-invocation: true\n')
+            self.assertIn('.agents/skills/tdd/SKILL.md: set disable-model-invocation: true',
+                          repo_checks.skill_problems(root))
+
+    def test_codex_needs_the_setting_in_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
+            (root / '.agents/skills/tdd/agents/openai.yaml').write_text(
+                'policy:\n  allow_implicit_invocation: true\n')
+            self.assertIn('.agents/skills/tdd/agents/openai.yaml: set policy.allow_implicit_invocation: false',
+                          repo_checks.skill_problems(root))
+
+    def test_named_only_settings_must_be_booleans(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
+            (root / '.agents/skills/tdd/SKILL.md').write_text(
+                '---\nname: tdd\ndisable-model-invocation: true#string\n---\n')
+            (root / '.agents/skills/tdd/agents/openai.yaml').write_text(
+                'policy:\n  allow_implicit_invocation: false#string\n')
+            self.assertEqual(2, len(repo_checks.skill_problems(root)))
+
+    def test_settings_inside_a_quoted_description_do_not_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
+            (root / '.agents/skills/tdd/SKILL.md').write_text(
+                '---\nname: tdd\ndescription: "Example\ndisable-model-invocation: true\ntext"\n---\n')
+            (root / '.agents/skills/tdd/agents/openai.yaml').write_text(
+                'interface:\n  short_description: "Example\npolicy:\n  allow_implicit_invocation: false\ntext"\n')
+            self.assertEqual(2, len(repo_checks.skill_problems(root)))
 
     def test_missing_locked_skill_and_dangling_link_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.layout(root)
-            (root / '.agents/skills/tdd/SKILL.md').unlink()
-            (root / '.agents/skills/tdd').rmdir()
+            shutil.rmtree(root / '.agents/skills/tdd')
             problems = repo_checks.skill_problems(root)
             self.assertIn('.agents/skills/tdd: locked skill missing', problems)
             self.assertIn('.claude/skills/tdd: symlink does not resolve to .agents/skills/tdd', problems)

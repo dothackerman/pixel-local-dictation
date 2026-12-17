@@ -1,6 +1,7 @@
 ---
 name: pr
-description: "Use when writing a PR body."
+description: Write a pull request description.
+disable-model-invocation: true
 metadata:
   credits:
     skill: show-me

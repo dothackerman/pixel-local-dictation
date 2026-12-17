@@ -11,11 +11,33 @@ VENDORED = ('.agents/skills/', '.claude/skills/', '.claude/agents/', 'licenses/'
 LINK = re.compile(r'!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
 FENCE = re.compile(r'^\s*(```|~~~)')
 CODE_SPAN = re.compile(r'`[^`\n]*`')
+MODEL_INVOCABLE = {'domain-modeling', 'writing-for-agents'}
+YAML_LINE_VALUE = r"""(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\n]|'')*'|[\w][^\n]*)"""
+CLAUDE_NAMED_ONLY = re.compile(
+    rf'^name: [\w-]+\n(?:description: {YAML_LINE_VALUE}\n)?'
+    r'disable-model-invocation: true(?:[ \t]+#.*)?[ \t]*$', re.M)
+CODEX_NAMED_ONLY = re.compile(
+    rf'\A(?:interface:\n(?:  [\w-]+: {YAML_LINE_VALUE}\n)+\n*)?'
+    r'policy:\n\n* +allow_implicit_invocation: false(?:[ \t]+#.*)?[ \t]*$', re.M)
+
+
+def named_only_problems(source, root):
+    skill = source / 'SKILL.md'
+    frontmatter = re.match(r'\A---\n(.*?)^---$', skill.read_text(encoding='utf-8'), re.M | re.S)
+    if not frontmatter or not CLAUDE_NAMED_ONLY.match(frontmatter[1]):
+        yield f'{skill.relative_to(root)}: set disable-model-invocation: true'
+    metadata = source / 'agents/openai.yaml'
+    if not metadata.is_file() or not CODEX_NAMED_ONLY.match(metadata.read_text(encoding='utf-8')):
+        yield f'{metadata.relative_to(root)}: set policy.allow_implicit_invocation: false'
+
+
+def repository_files(root, *pathspecs):
+    return subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard',
+                                    '-z', '--', *pathspecs], cwd=root, text=True).split('\0')[:-1]
 
 
 def tracked_markdown(root):
-    names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.md'],
-                                    cwd=root, text=True).splitlines()
+    names = repository_files(root, '*.md')
     return sorted({n for n in names if not n.startswith(VENDORED) and (Path(root) / n).is_file()})
 
 
@@ -49,46 +71,45 @@ def broken_links(root=ROOT, files=None):
     return problems
 
 
-def impeccable_version(skill_file):
-    match = re.search(r'^\s*version:\s*([0-9][^\s]*)\s*$', skill_file.read_text(encoding='utf-8'), flags=re.M)
-    return match.group(1) if match else None
-
-
 def skill_problems(root=ROOT):
     root = Path(root)
     problems = []
     locked = json.loads((root / 'skills-lock.json').read_text())['skills']
+    shared = root / '.agents/skills'
     claude = root / '.claude/skills'
+    for entry in sorted(shared.iterdir()) if shared.is_dir() else []:
+        if entry.is_dir() and entry.name not in locked:
+            problems.append(f'.agents/skills/{entry.name}: missing skills-lock.json entry')
     for name in sorted(locked):
-        source = root / '.agents/skills' / name
+        source = shared / name
         link = claude / name
         if not (source / 'SKILL.md').is_file():
             problems.append(f'.agents/skills/{name}: locked skill missing')
+        elif name not in MODEL_INVOCABLE:
+            problems.extend(named_only_problems(source, root))
         if not link.is_symlink():
             problems.append(f'.claude/skills/{name}: must be a symlink to .agents/skills/{name}')
-        elif link.resolve() != source.resolve() or not link.exists():
+        elif not link.exists() or link.resolve() != source.resolve():
             problems.append(f'.claude/skills/{name}: symlink does not resolve to .agents/skills/{name}')
-    codex_impeccable = root / '.agents/skills/impeccable/SKILL.md'
-    claude_impeccable = claude / 'impeccable'
-    if claude_impeccable.is_symlink() or not (claude_impeccable / 'SKILL.md').is_file():
-        problems.append('.claude/skills/impeccable: must be its own rendered copy, not a link')
-    elif not codex_impeccable.is_file():
-        problems.append('.agents/skills/impeccable: Codex copy missing')
-    else:
-        versions = {impeccable_version(codex_impeccable), impeccable_version(claude_impeccable / 'SKILL.md')}
-        if len(versions) != 1 or None in versions:
-            problems.append(f'Impeccable copies report different versions: {sorted(map(str, versions))}')
     for entry in sorted(claude.iterdir()) if claude.is_dir() else []:
-        if entry.name not in locked and entry.name != 'impeccable':
-            if entry.is_dir() and not entry.is_symlink():
-                problems.append(f'.claude/skills/{entry.name}: real folder not owned by an installer')
-            elif entry.is_symlink():
-                problems.append(f'.claude/skills/{entry.name}: link without a skills-lock.json entry')
+        if entry.name not in locked:
+            problems.append(f'.claude/skills/{entry.name}: missing skills-lock.json entry')
     return problems
 
 
+def research_problems(root=ROOT, files=None):
+    root = Path(root)
+    folders = {Path('docs/research')}
+    for name in repository_files(root) if files is None else files:
+        if not name.startswith(VENDORED):
+            folders.update(parent for parent in Path(name).parents
+                           if parent.name in {'research', 'research-reports', 'research_reports'})
+    return [f'{folder}: research report folder' for folder in sorted(folders)
+            if (root / folder).is_dir()]
+
+
 def main():
-    problems = broken_links() + skill_problems()
+    problems = broken_links() + skill_problems() + research_problems()
     print('\n'.join(problems), file=sys.stderr) if problems else None
     return 1 if problems else 0
 
