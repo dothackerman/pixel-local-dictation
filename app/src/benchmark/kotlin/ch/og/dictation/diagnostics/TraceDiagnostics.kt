@@ -9,8 +9,6 @@ import ch.og.dictation.take.TakeTraceFacts
 import ch.og.dictation.take.TimelineObserver
 import org.json.JSONObject
 
-class LiveReceipt(val read: () -> JSONObject?) : TakeReceipt
-
 class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
     interface Lab {
         val startup: StartupTrace?
