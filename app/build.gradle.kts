@@ -19,8 +19,7 @@ val signingProblem: String? = when {
     else -> null
 }
 
-val runtimeAarOverride = providers.gradleProperty("nativeRoleProfilerAar").map { file(it) }.orNull
-val runtimeAar = runtimeAarOverride ?: file("libs/sherpa-onnx-1.13.8.aar")
+val runtimeAar = file("libs/sherpa-onnx-1.13.8.aar")
 
 android {
     namespace = "ch.og.dictation"
@@ -74,7 +73,6 @@ androidComponents.onVariants { variant ->
     val markerLayout = if (buildType == "release") "owner" else "test"
     val identity = providers.exec {
         commandLine("python3", markerTool, "--native-abis=${abis.sorted().joinToString(",")}")
-        runtimeAarOverride?.let { args("--runtime-aar", it.path) }
     }.standardOutput.asText
     val marker = identity.map { "layout=$markerLayout;${it.trim()}" }
     variant.manifestPlaceholders.put("buildMarker", marker)

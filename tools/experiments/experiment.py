@@ -112,7 +112,7 @@ def check(path, root=ROOT):
 def source_identity(root=ROOT):
     root = Path(root)
     paths = []
-    for folder in ("tools", "native-role-profiler", "app/src"):
+    for folder in ("tools", "app/src"):
         paths += [p for p in (root / folder).rglob("*")
                   if p.is_file() and p.suffix in (".py", ".kt", ".java", ".xml", ".cc", ".h")]
     paths += [p for p in (root / "app/build.gradle.kts", root / "build.gradle.kts",
