@@ -62,10 +62,9 @@ class LabTest {
         try {
             runCatching { File("/proc/self/clear_refs").writeText("5") }
             val model = ModelFiles.dir(File(labDir, "model"))
-            val lid = File(labDir, "lid").takeIf { it.isDirectory }?.let { ModelFiles.dir(it) }
             val t0 = SystemClock.elapsedRealtime()
             val hotwords = if (v.isDictionary) File(labDir, v.hotwords.file).also { require(it.isFile) { "missing ${it.name} in files/lab" } }.absolutePath else ""
-            val recognizer = Pipeline.recognizer(v, model, lid, hotwords)
+            val recognizer = Pipeline.recognizer(v, model, hotwords)
             out.put("coldLoadMs", SystemClock.elapsedRealtime() - t0).put("pssAfterLoadKb", pssKb())
             recognizer.transcribe(FloatArray(rate))
 
