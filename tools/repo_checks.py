@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-VENDORED = ('.agents/skills/', '.claude/skills/', '.claude/agents/', 'licenses/')
+VENDORED = ('.agents/skills/', '.claude/skills/', '.claude/agents/', 'app/licenses/')
 LINK = re.compile(r'!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
 FENCE = re.compile(r'^\s*(```|~~~)')
 CODE_SPAN = re.compile(r'`[^`\n]*`')

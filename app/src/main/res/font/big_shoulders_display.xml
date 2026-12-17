@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Big Shoulders Display (SIL OFL 1.1, licenses/OFL-BigShouldersDisplay.txt): static 700 and 800
+<!-- Big Shoulders Display (SIL OFL 1.1, app/licenses/OFL-BigShouldersDisplay.txt): static 700 and 800
      instances of the google/fonts variable font, subset to Latin. Titles, status, headers, times, counts. -->
 <font-family xmlns:android="http://schemas.android.com/apk/res/android">
     <font android:font="@font/big_shoulders_display_bold" android:fontStyle="normal" android:fontWeight="700" />

@@ -138,7 +138,7 @@ Tertiary roles follow secondary so no Material lavender appears. Elevation overl
 
 ## Typography
 
-Bundled in `res/font` (SIL OFL 1.1, `licenses/`): **Big Shoulders Display** 700/800 and **Public Sans** 400/600, static instances subset to Latin. Public Sans has no capital ẞ; Android falls back to the system face for that one glyph.
+Bundled in `res/font` (SIL OFL 1.1, `app/licenses/`): **Big Shoulders Display** 700/800 and **Public Sans** 400/600, static instances subset to Latin. Public Sans has no capital ẞ; Android falls back to the system face for that one glyph.
 
 | Role | Where | Face |
 |---|---|---|

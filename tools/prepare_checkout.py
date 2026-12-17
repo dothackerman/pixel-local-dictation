@@ -31,9 +31,9 @@ GRADLE_HOME = Path('.gradle/home')
 SHARED = Path('.gradle/ro-dep-cache')
 UNLOCKED = shutil.ignore_patterns('*.lock', '*.lck', 'gc.properties')
 INPUTS = {
-    'local.properties': 'tools/set-signing-password.sh',
-    'app/libs': 'tools/assets/fetch-assets.sh',
-    'app/src/main/assets': 'tools/assets/fetch-assets.sh',
+    'local.properties': 'app/set-signing-password.sh',
+    'app/libs': 'app/assets/fetch-assets.sh',
+    'app/src/main/assets': 'app/assets/fetch-assets.sh',
 }
 SIGNING_KEYS = ('dictation.keystore', 'dictation.keyAlias', 'dictation.keystorePassword')
 ROBOLECTRIC_RELEASE = '16'

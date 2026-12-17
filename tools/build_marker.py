@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'ch.og.dictation.build'
 FORMAT = re.compile(r'layout=(owner|test);(commit=[0-9a-f]{40};hash=[0-9a-f]{64})')
-INPUTS = ('app', 'gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'assets.lock',
+INPUTS = ('app', 'gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties',
           'tools/build_marker.py')
 BINARIES = ('app/libs', 'app/src/main/assets')
 SOURCE_MANIFESTS = ('app/src/main/AndroidManifest.xml', 'app/src/androidTest/AndroidManifest.xml')

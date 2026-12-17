@@ -116,7 +116,7 @@ def source_identity(root=ROOT):
         paths += [p for p in (root / folder).rglob("*")
                   if p.is_file() and p.suffix in (".py", ".kt", ".java", ".xml", ".cc", ".h")]
     paths += [p for p in (root / "app/build.gradle.kts", root / "build.gradle.kts",
-                         root / "assets.lock", root / "tools/phone") if p.is_file()]
+                         root / "app/assets.lock", root / "tools/phone") if p.is_file()]
     return {str(p.relative_to(root)): identity.sha(p) for p in sorted(paths)}
 
 

@@ -96,11 +96,11 @@ class PrepareCheckoutTests(unittest.TestCase):
         for path in (self.fixture.main / 'app/src/main/assets').rglob('*'):
             if path.is_file():
                 path.unlink()
-        self.assert_refused('app/src/main/assets', 'tools/assets/fetch-assets.sh')
+        self.assert_refused('app/src/main/assets', 'app/assets/fetch-assets.sh')
 
     def test_incomplete_signing_names_the_missing_key_never_the_password(self):
         write(self.fixture.main / 'local.properties', 'dictation.keystorePassword=' + PASSWORD + '\n')
-        self.assert_refused('dictation.keyAlias', 'tools/set-signing-password.sh')
+        self.assert_refused('dictation.keyAlias', 'app/set-signing-password.sh')
 
     def test_a_real_file_in_the_worktree_is_never_replaced(self):
         own = write(self.fixture.root / 'local.properties', 'sdk.dir=/own\n')

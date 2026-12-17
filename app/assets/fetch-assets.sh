@@ -4,7 +4,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEST="$ROOT/models"
 mkdir -p "$DEST" "$ROOT/app/libs"
 
-grep -v '^#' "$ROOT/assets.lock" | while read -r sha bytes file url; do
+grep -v '^#' "$ROOT/app/assets.lock" | while read -r sha bytes file url; do
   [ -n "$sha" ] || continue
   out="$DEST/$file"
   if [ ! -f "$out" ] || [ "$(sha256sum "$out" | cut -d' ' -f1)" != "$sha" ]; then
@@ -19,12 +19,10 @@ grep -v '^#' "$ROOT/assets.lock" | while read -r sha bytes file url; do
 done
 
 cp "$DEST"/sherpa-onnx-*.aar "$ROOT/app/libs/"
-MODEL="sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-[ -d "$DEST/$MODEL" ] || tar -xjf "$DEST/$MODEL.tar.bz2" -C "$DEST"
 BUILT="$DEST/parakeet-v3-matmul8"
-WANT="$(grep '^#built ' "$ROOT/assets.lock" | cut -d' ' -f2)"
-[ -f "$BUILT/encoder.int8.onnx" ] || { echo "missing $BUILT: run tools/assets/export-fp32.sh, then
-  models/export/venv/bin/python tools/assets/quant_variant.py models/parakeet-v3-fp32 $BUILT MatMul
+WANT="$(grep '^#built ' "$ROOT/app/assets.lock" | cut -d' ' -f2)"
+[ -f "$BUILT/encoder.int8.onnx" ] || { echo "missing $BUILT: run app/assets/export-fp32.sh, then
+  models/export/venv/bin/python eval/stop_wait_sweep/quant_variant.py models/parakeet-v3-fp32 $BUILT MatMul
   and link decoder.onnx, joiner.onnx, tokens.txt from models/parakeet-v3-fp32 into it" >&2; exit 1; }
 [ "$(sha256sum "$BUILT/encoder.int8.onnx" | cut -d' ' -f1)" = "$WANT" ] || { echo "MISMATCH built encoder, expected $WANT" >&2; exit 1; }
 ASSETS="$ROOT/app/src/main/assets/parakeet-v3"
