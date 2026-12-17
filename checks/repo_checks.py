@@ -127,8 +127,85 @@ def research_problems(root=ROOT, files=None):
             if (root / folder).is_dir()]
 
 
+def kotlin_comments(source):
+    positions = []
+    length = len(source)
+
+    def string(i, delimiter):
+        i += len(delimiter)
+        while i < length:
+            if source.startswith(delimiter, i):
+                return i + len(delimiter)
+            if delimiter == '"' and source[i] == "\\":
+                i += 2
+            elif source.startswith('${', i):
+                i = code(i + 2, True)
+            else:
+                i += 1
+        return i
+
+    def code(i, interpolation=False):
+        depth = 0
+        while i < length:
+            if source.startswith('//', i):
+                positions.append(i)
+                end = source.find('\n', i)
+                i = length if end < 0 else end
+            elif source.startswith('/*', i):
+                positions.append(i)
+                i += 2
+                blocks = 1
+                while i < length and blocks:
+                    if source.startswith('/*', i):
+                        blocks += 1
+                        i += 2
+                    elif source.startswith('*/', i):
+                        blocks -= 1
+                        i += 2
+                    else:
+                        i += 1
+            elif source.startswith('"""', i):
+                i = string(i, '"""')
+            elif source[i] == '"':
+                i = string(i, '"')
+            elif source[i] == "'":
+                i += 1
+                while i < length and source[i] != "'":
+                    i += 2 if source[i] == "\\" else 1
+                i += 1
+            elif interpolation and source[i] == '}':
+                if depth == 0:
+                    return i + 1
+                depth -= 1
+                i += 1
+            elif interpolation and source[i] == '{':
+                depth += 1
+                i += 1
+            else:
+                i += 1
+        return i
+
+    code(0)
+    return positions
+
+
+def kotlin_comment_problems(root=ROOT, files=None):
+    root = Path(root)
+    names = repository_files(root, '*.kt', '*.kts') if files is None else files
+    problems = []
+    for name in sorted(set(names)):
+        path = root / name
+        if not path.is_file():
+            continue
+        source = path.read_text(encoding='utf-8')
+        for position in kotlin_comments(source):
+            line = source.count('\n', 0, position) + 1
+            problems.append(f'{name}:{line}: Kotlin comment')
+    return problems
+
+
 def main():
-    problems = broken_links() + skill_problems() + research_problems()
+    problems = broken_links() + skill_problems() + research_problems() + kotlin_comment_problems()
     print('\n'.join(problems), file=sys.stderr) if problems else None
     return 1 if problems else 0
 

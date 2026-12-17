@@ -5,12 +5,9 @@ import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 
-// Stop pressed right after the last word: speech still in the microphone pipeline or unread in the
-// device buffer must reach the take.
 class StopTailTest {
     private val rate = 16_000
 
-    // Real-time source: sample i becomes readable latencyMs after it was spoken; blocking reads wait for a full buffer.
     private class ClockedMicrophone(private val latencyMs: Long, private val spokenUntil: Int) : Recorder.AudioInput {
         override val bufferSize = 320
         override val capacityBytes = 32_000

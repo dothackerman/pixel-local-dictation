@@ -93,7 +93,7 @@ class RotationContinuityDemoTest {
         val futo = currentIme()
         assertTrue("current keyboard must be FUTO before the demo (${keys.selection()})", isFuto(futo))
         val fixture = SyntheticFixtureAudio.file(context.wiring.storage.labFolder, "continuous")
-        assertTrue("synthetic fixture missing: push lab/issue36-inputs (see #54)", fixture.isFile)
+        assertTrue("synthetic fixture missing: push lab/issue36-inputs", fixture.isFile)
         val audio = SyntheticFixtureAudio.read(fixture)
         val starts = AtomicInteger()
         val wiring = context.overrideWiring { it.with(recorderFactory = { Recorder { FixtureInput(audio, starts) } }) }

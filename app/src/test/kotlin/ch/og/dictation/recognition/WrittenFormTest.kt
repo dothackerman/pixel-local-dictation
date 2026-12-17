@@ -3,7 +3,6 @@ package ch.og.dictation.recognition
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Spoken numbers that Parakeet leaves as words become digits only where the context is clear. */
 class WrittenFormTest {
     private fun same(vararg texts: String) = texts.forEach { assertEquals(it, WrittenForm.of(it)) }
     private fun check(vararg pairs: Pair<String, String>) = pairs.forEach { (said, written) -> assertEquals(said, written, WrittenForm.of(said)) }

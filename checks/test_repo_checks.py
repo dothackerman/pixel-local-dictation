@@ -15,6 +15,26 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual([], repo_checks.research_problems())
 
 
+class KotlinCommentTests(unittest.TestCase):
+    def test_comments_and_literals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'sample.kt').write_text('val s = "https://x/*x*/"\nval r = """// raw /* raw */"""\n// line\n/* block */\n/** doc */\n')
+            self.assertEqual(['sample.kt:3: Kotlin comment', 'sample.kt:4: Kotlin comment',
+                              'sample.kt:5: Kotlin comment'],
+                             repo_checks.kotlin_comment_problems(root, ['sample.kt']))
+
+    def test_interpolation_contains_code_and_nested_strings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'build.gradle.kts').write_text('val x = "${f("// literal", /* comment */ 1)}"\n')
+            self.assertEqual(['build.gradle.kts:1: Kotlin comment'],
+                             repo_checks.kotlin_comment_problems(root, ['build.gradle.kts']))
+
+    def test_repository_has_no_kotlin_comments(self):
+        self.assertEqual([], repo_checks.kotlin_comment_problems())
+
+
 class LinkCheckTests(unittest.TestCase):
     def test_reports_missing_target_and_ignores_code_urls_and_anchors(self):
         with tempfile.TemporaryDirectory() as directory:

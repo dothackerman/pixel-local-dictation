@@ -7,8 +7,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.io.ByteArrayOutputStream
 
-// Stop keeps reading this long, then drains what the device still holds: words said just before
-// Stop are still in the microphone pipeline or unread in the buffer.
 internal const val STOP_TAIL_MS = 300L
 private const val STOP_GRACE_MS = 500L
 
@@ -90,7 +88,7 @@ class Recorder internal constructor(private val stopTailMs: Long = 0, private va
         try {
             while (capturing) {
                 if (System.nanoTime() >= finishAtNs) {
-                    // Bounded by the device buffer, so a reader slower than real time still ends.
+
                     repeat(rec.capacityBytes / bytes.size + 1) {
                         val n = rec.readAvailable(chunk)
                         if (n <= 0) return@Thread
