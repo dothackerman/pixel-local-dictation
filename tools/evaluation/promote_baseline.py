@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Stage accepted Candidate A inside the private corpus; never edits frozen evidence.
-
-The owner acceptance waives only the historical Stop-wait rejection. Meaning,
-live safety and phone approval remain separate requirements.
-"""
+DESCRIPTION = 'Stage accepted Candidate A inside the private corpus; never edits frozen evidence.\n\nThe owner acceptance waives only the historical Stop-wait rejection. Meaning,\nlive safety and phone approval remain separate requirements.\n'
 import argparse
 import json
 from pathlib import Path
@@ -98,7 +94,7 @@ def stage(root, folder, apk, record_path=RECORD):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('folder', type=Path)
     parser.add_argument('apk', type=Path)

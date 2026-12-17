@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""ADR-026 word scoring. Historical score.py/evaluate.py remain unchanged.
-
-Formatting-only token boundaries have zero cost. Other edits cost one word;
-number, listed-term and other counts partition that same alignment.
-"""
+DESCRIPTION = 'ADR-026 word scoring. Historical score.py/evaluate.py remain unchanged.\n\nFormatting-only token boundaries have zero cost. Other edits cost one word;\nnumber, listed-term and other counts partition that same alignment.\n'
 import re
 from collections import Counter
 from decimal import Decimal
@@ -307,7 +303,7 @@ def main():
     import json
     from pathlib import Path
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     commands = parser.add_subparsers(dest='command', required=True)
     scoring = commands.add_parser('report', help='Score a pipeline report; write one CSV row per language/feed')
     scoring.add_argument('report')

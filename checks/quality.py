@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Host-only quality gate: Python regressions (host checks included), Kotlin unit tests for the lab
-build and release, Android lint and the build markers of the merged manifests.
-
---staged requires tracked worktree/index parity and staged source/test inputs.
-It tests this checkout; stage relevant files first. No instrumentation runs.
-"""
+DESCRIPTION = 'Host-only quality gate: Python regressions (host checks included), Kotlin unit tests for the lab\nbuild and release, Android lint and the build markers of the merged manifests.\n\n--staged requires tracked worktree/index parity and staged source/test inputs.\nIt tests this checkout; stage relevant files first. No instrumentation runs.\n'
 import argparse
 import os
 from pathlib import Path
@@ -81,7 +76,7 @@ def gradle(command, root, environment):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--staged', action='store_true')
     args = parser.parse_args()
     environment = gradle_environment(ROOT, os.environ.copy())

@@ -35,6 +35,28 @@ class KotlinCommentTests(unittest.TestCase):
         self.assertEqual([], repo_checks.kotlin_comment_problems())
 
 
+class PythonCommentTests(unittest.TestCase):
+    def test_repository_has_no_python_comments_or_docstrings(self):
+        self.assertEqual([], repo_checks.python_comment_problems())
+
+    def test_comments_docstrings_and_literals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'sample.py').write_text(
+                '#!/usr/bin/env python3\n"module doc"\nx = "# literal"  # comment\n'
+                'class C:\n    "class doc"\n    def f(self):\n        "function doc"\n        return "value"\n')
+            self.assertEqual(['sample.py:2: Python docstring', 'sample.py:3: Python comment',
+                              'sample.py:5: Python docstring', 'sample.py:7: Python docstring'],
+                             repo_checks.python_comment_problems(root, ['sample.py']))
+
+    def test_extensionless_python_and_async_docstring(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'phone').write_text('#!/usr/bin/env -S python3 -I\nasync def run():\n    "doc"\n')
+            self.assertEqual(['phone:3: Python docstring'],
+                             repo_checks.python_comment_problems(root, ['phone']))
+
+
 class LinkCheckTests(unittest.TestCase):
     def test_reports_missing_target_and_ignores_code_urls_and_anchors(self):
         with tempfile.TemporaryDirectory() as directory:

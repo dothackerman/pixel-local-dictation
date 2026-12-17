@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
+import ast
+import io
 import json
+import tokenize
 import re
 import subprocess
 import sys
@@ -204,8 +207,29 @@ def kotlin_comment_problems(root=ROOT, files=None):
     return problems
 
 
+def python_comment_problems(root=ROOT, files=None):
+    root = Path(root)
+    names = repository_files(root) if files is None else files
+    problems = []
+    for name in sorted(set(names)):
+        path = root / name
+        if name.startswith((*VENDORED, '.claude/hooks/')) or not path.is_file():
+            continue
+        if path.suffix != '.py' and not (path.suffix == '' and re.match(rb'#![^\n]*\bpython[0-9.]*\b', path.read_bytes()[:256])):
+            continue
+        source = path.read_text(encoding='utf-8')
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.COMMENT and not (token.start == (1, 0) and token.string.startswith('#!')):
+                problems.append((name, token.start[0], 'comment'))
+        tree = ast.parse(source, filename=name)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node, clean=False) is not None:
+                problems.append((name, node.body[0].lineno, 'docstring'))
+    return [f'{name}:{line}: Python {kind}' for name, line, kind in sorted(problems)]
+
+
 def main():
-    problems = broken_links() + skill_problems() + research_problems() + kotlin_comment_problems()
+    problems = broken_links() + skill_problems() + research_problems() + kotlin_comment_problems() + python_comment_problems()
     print('\n'.join(problems), file=sys.stderr) if problems else None
     return 1 if problems else 0
 

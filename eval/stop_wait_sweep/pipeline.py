@@ -4,8 +4,8 @@ import numpy as np
 import sherpa_onnx
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from stop_wait_sweep.runtime_config import provider  # noqa: E402
-from stop_wait_sweep import variant as variant_mod  # noqa: E402
+from stop_wait_sweep.runtime_config import provider
+from stop_wait_sweep import variant as variant_mod
 
 RATE = 16000
 FEEDS = (640, 512, 800)

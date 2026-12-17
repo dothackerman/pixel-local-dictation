@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Shared Claude/Codex PreToolUse fast-fail (ADR-024). The sandbox is the boundary.
 
-Three rules only:
-1. Shell: deny a command that *invokes* adb or fastboot (directly, via sh -c,
-   $(...), backticks, xargs, env/timeout/nice, or a Gradle device task).
-   The command is tokenized like a shell, so the words inside quotes, greps,
-   docs and heredoc bodies never count.
-2. Shell: `git` runs outside the sandbox (excludedCommands; the sandbox pins
-   .git read-only), so deny git invocations that could carry a program along:
-   `-c`/`--config-env`/`--exec-path`/`--git-dir`/`--work-tree` global options
-   (before the subcommand) and `GIT_*` environment assignments in front of git.
-3. Edits: deny writes to the hook and harness configuration and AGENTS/CLAUDE.md.
-"""
 import json
 import re
 import shlex
@@ -24,10 +12,10 @@ PROTECTED = ('.claude/hooks', '.claude/settings.json', '.codex', '.git', 'checks
 TOOLS = {'adb', 'fastboot'}
 SHELLS = {'sh', 'bash', 'zsh', 'dash', 'ksh'}
 SKIP = {'env', 'command', 'exec', 'nohup', 'time', 'builtin', 'sudo', 'doas'}
-SKIP_ONE = {'timeout', 'stdbuf', 'nice', 'ionice', 'chrt'}  # wrapper plus one argument (or -flag value)
+SKIP_ONE = {'timeout', 'stdbuf', 'nice', 'ionice', 'chrt'}
 SEPARATORS = {';', '&&', '||', '|', '|&', '&', '(', ')', ';;', '\n'}
 GRADLE_TASK = re.compile(r'(?i)(install|connected|uninstall|device)')
-GIT_VALUE = ('--attr-source', '--super-prefix')  # harmless global options whose value is the next word
+GIT_VALUE = ('--attr-source', '--super-prefix')
 GIT_SMUGGLE = re.compile(r'^(?:-c|-C|--config-env(?:=.*)?|--exec-path(?:=.*)?|--git-dir(?:=.*)?|--work-tree(?:=.*)?|--namespace(?:=.*)?)$')
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?\n)?\2[ \t]*(?=\n|$)", re.S)
 
@@ -38,7 +26,7 @@ def deny(reason):
 
 
 def simple_commands(command):
-    """Split a shell command line into its simple commands (lists of words)."""
+
     command = HEREDOC.sub('', command)
     lexer = shlex.shlex(command, posix=True, punctuation_chars=';&|()')
     lexer.whitespace = ' \t\r'
@@ -47,7 +35,7 @@ def simple_commands(command):
     try:
         tokens = list(lexer)
     except ValueError:
-        # Unbalanced quoting: fall back to whitespace words so a stray adb still shows.
+
         tokens = re.split(r'[\s;&|()]+', command)
     current = []
     for token in tokens:
@@ -56,7 +44,7 @@ def simple_commands(command):
                 yield current
             current = []
             continue
-        for index, part in enumerate(token.split('\n')):  # a newline inside a token ends the command
+        for index, part in enumerate(token.split('\n')):
             if index and current:
                 yield current
                 current = []
@@ -67,7 +55,7 @@ def simple_commands(command):
 
 
 def head(words):
-    """Strip env assignments and transparent wrappers; return the command word and its arguments."""
+
     words = list(words)
     while words:
         first = words[0].lstrip('`$').strip()
@@ -91,7 +79,7 @@ def head(words):
 
 
 def git_globals(words):
-    """Git's global options: the words before the subcommand (`git switch -c` is not `git -c`)."""
+
     options = []
     while words and words[0].startswith('-'):
         options.append(words[0])

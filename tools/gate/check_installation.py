@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only installation validation. This does not prove a harness can sandbox.
 
-After applying the gate, run this in a fresh agent session without escalation.
-Successful sandbox launch and the host checks are separate from these file checks.
-"""
 import json
 from pathlib import Path
 import sys
@@ -11,7 +7,7 @@ import tomllib
 
 
 def codex_config(root):
-    """Render checkout protections without projecting them into auxiliary roots."""
+
     root = Path(root).resolve()
     template = (root / 'tools/gate/config.toml').read_text()
     table = '[permissions.dictation.filesystem.":workspace_roots"]'

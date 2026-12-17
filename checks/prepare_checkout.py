@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Make this checkout pass `python3 checks/quality.py` inside the agent sandbox, offline.
-
-In a linked worktree, links the main checkout's gitignored build inputs (signing in
-local.properties, app/libs, app/src/main/assets); links, never copies; never replaces a
-real file. In any checkout, links the cached Robolectric Android jar into
-.gradle/robolectric, which quality.py hands to Robolectric's offline mode, and seeds this
-checkout's own Gradle home (ADR-028) with the wrapper distribution. Downloads come from
-the shared read-only copy, built from ~/.gradle when missing or on --refresh. Downloads
-nothing, except --fill. Every check runs before any write to the checkout. Gate
-installation (ADR-024) is reported, never done.
-"""
+DESCRIPTION = "Make this checkout pass `python3 checks/quality.py` inside the agent sandbox, offline.\n\nIn a linked worktree, links the main checkout's gitignored build inputs (signing in\nlocal.properties, app/libs, app/src/main/assets); links, never copies; never replaces a\nreal file. In any checkout, links the cached Robolectric Android jar into\n.gradle/robolectric, which quality.py hands to Robolectric's offline mode, and seeds this\ncheckout's own Gradle home (ADR-028) with the wrapper distribution. Downloads come from\nthe shared read-only copy, built from ~/.gradle when missing or on --refresh. Downloads\nnothing, except --fill. Every check runs before any write to the checkout. Gate\ninstallation (ADR-024) is reported, never done.\n"
 import argparse
 import os
 from pathlib import Path
@@ -22,7 +12,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/gate'))
-from check_installation import errors as gate_installation_errors  # noqa: E402
+from check_installation import errors as gate_installation_errors
 FILL_CACHES = 'in the main checkout, outside the sandbox: python3 checks/prepare_checkout.py --fill'
 GATE_TASKS = ('testBenchmarkUnitTest', 'testReleaseUnitTest', 'compileBenchmarkAndroidTestKotlin', 'lintBenchmark',
               'processReleaseManifest', 'processBenchmarkManifest', 'processBenchmarkAndroidTestManifest')
@@ -189,7 +179,7 @@ def prepare(root, main, gradle_home, shared, m2, out):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument('--refresh', action='store_true',
                         help='rebuild the read-only copy from ~/.gradle; safe while checkouts build, '
                              'but only while no Gradle uses ~/.gradle itself')

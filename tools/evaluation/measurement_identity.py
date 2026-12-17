@@ -1,4 +1,4 @@
-"""Content identities for setup manifests and measured reports (no inference)."""
+
 import hashlib
 import csv
 import json

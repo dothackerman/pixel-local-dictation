@@ -1,8 +1,4 @@
-"""Phone wrapper behaviour through its adapter seam; never contacts a phone.
 
-FakeDevice stands in for the adb adapter. ArgvDevice drives the real adapter
-with a scripted `runner` to check the exact adb argv it builds.
-"""
 from contextlib import redirect_stdout
 import hashlib
 import importlib.machinery
@@ -24,7 +20,7 @@ phone = importlib.util.module_from_spec(spec)
 loader.exec_module(phone)
 
 RELEASE, APP, TEST = phone.PKG, phone.LAB_APP, phone.TEST
-NS = phone.PKG  # the code namespace, which class names keep
+NS = phone.PKG
 BUILD = 'commit=' + '1' * 40 + ';hash=' + '2' * 64
 LAB, OWNER = 'layout=test;' + BUILD, 'layout=owner;' + BUILD
 OTHER_LAB = 'layout=test;commit=' + '3' * 40 + ';hash=' + '4' * 64
@@ -53,14 +49,11 @@ def tar_bytes(files):
 
 
 class FakeDevice:
-    """In-memory phone: app data as {relpath: bytes} per app, installed APKs as bytes.
 
-    `data` is the lab app's data, `release_data` release's. Like the phone, it refuses `run-as`
-    when the app is not installed or not debuggable."""
 
     def __init__(self):
-        self.builds = {}  # sha256 of APK bytes -> what the build tools report for it
-        self.contents = {}  # package -> installed APK bytes
+        self.builds = {}
+        self.contents = {}
         self.packages = {RELEASE: {'installed': False, 'versionCode': 12, 'versionName': '1',
                                    'apk_path': '/data/app/r/base.apk', 'uid': 10100,
                                    'granted': ['android.permission.RECORD_AUDIO'], 'pid': None,
@@ -77,8 +70,8 @@ class FakeDevice:
                      'no_backup/history/1.json': b'{"text":"lab"}', 'files/dictionary/revision.json': b'[]'}
         self.release_data = {'files/lab/encoder.onnx': b'onnx', 'files/dictionary/revision.json': b'["Oriol"]',
                              'no_backup/history/1.json': b'{"text":"owner"}', 'shared_prefs/settings.xml': b'<s/>'}
-        self.fail = set()  # the adapter calls that fail, as a broken transport would
-        self.ime_state = {'enabled': True, 'selected': False, 'bound': False, 'input_shown': False}  # the lab keyboard
+        self.fail = set()
+        self.ime_state = {'enabled': True, 'selected': False, 'bound': False, 'input_shown': False}
         self.release_ime = {'enabled': True, 'selected': False, 'bound': False, 'input_shown': False}
         self.calls = []
         self.during_run = lambda: None
@@ -88,14 +81,14 @@ class FakeDevice:
         self.place(self.build(TEST, LAB, True, b'lab tests'))
 
     def build(self, package, marker, debuggable, content, signer='s'):
-        """An APK the build tools can read; returns its bytes."""
+
         self.builds[sha(content)] = {'package': package, 'versionCode': 0 if package == TEST else 12,
                                      'sha256': sha(content), 'signer': signer, 'permissions': [],
                                      'debuggable': debuggable, 'marker': marker}
         return content
 
     def place(self, content):
-        """As if installed earlier, by whatever means."""
+
         package = self.builds[sha(content)]['package']
         self.contents[package] = content
         self.packages[package].update(installed=True, sha256=sha(content))
@@ -157,7 +150,7 @@ class FakeDevice:
         self.calls.append(('install', package))
         if package == RELEASE:
             self.packages[RELEASE]['last_update'] = '2026-11-25 12:00:00'
-        if package in (RELEASE, APP):  # what Android and androidx write on every update
+        if package in (RELEASE, APP):
             self.of(package).update({'code_cache/startup': sha(content).encode(), 'files/profileInstalled': b'1'})
 
     def uninstall(self, pkg):
@@ -165,7 +158,7 @@ class FakeDevice:
         self.packages[pkg].pop('sha256', None)
         self.calls.append(('uninstall', pkg))
         if pkg == APP:
-            self.data = {}  # Android removes the app's data with it
+            self.data = {}
 
     def stop(self):
         self.calls.append(('stop',))
@@ -206,7 +199,7 @@ class PhoneCase(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.device = FakeDevice()
         self.phone = phone.Phone(self.device, self.root / 'lab')
-        self.model = self.root / 'lab/model'  # the kept model copy: its files are the speech-model files
+        self.model = self.root / 'lab/model'
         self.model.mkdir(parents=True)
         (self.model / 'encoder.onnx').write_bytes(b'onnx')
 
@@ -233,21 +226,21 @@ class PhoneCase(unittest.TestCase):
         return self.apk(tag + '.apk', RELEASE, OWNER, False)
 
     def with_release_installed(self, tag='release'):
-        """Release installed and known to the wrapper."""
+
         path = self.release_apk(tag)
         self.device.place(Path(path).read_bytes())
-        self.phone.remember([self.device.builds[sha(Path(path).read_bytes())]])  # as its own install recorded it
+        self.phone.remember([self.device.builds[sha(Path(path).read_bytes())]])
         self.device.calls.clear()
         return path
 
     def without_lab_app(self):
-        """No lab app installed; what lies in `data` stands for what a fresh lab app finds."""
+
         for package in (APP, TEST):
             self.device.packages[package]['installed'] = False
             self.device.packages[package].pop('sha256', None)
 
     def lab_beside_release(self):
-        """Release installed, then the lab app beside it."""
+
         self.with_release_installed()
         self.without_lab_app()
         self.call('install', *self.lab_apks())
@@ -292,13 +285,13 @@ class PhoneTests(PhoneCase):
         result = self.call('push', str(source))
         self.assertEqual((result['outcome'], result['files'], result['sent'], result['removed']), ('pushed', 3, 2, 1))
         self.assertEqual(set(self.device.inventory('files/lab')), {'fixtures/continuous.wav', 'encoder-probe.json', 'encoder.onnx'})
-        # Unchanged directory: nothing is sent. One edited file: only that file travels.
+
         self.assertEqual(self.call('push', str(source))['outcome'], 'unchanged')
         (source / 'encoder-probe.json').write_text('{"v":2}')
         again = self.call('push', str(source))
         self.assertEqual((again['outcome'], again['sent'], again['removed']), ('pushed', 1, 0))
         self.assertEqual(self.did('push')[-1], ('push', ('encoder-probe.json',), ()))
-        with self.assertRaises(phone.Refused):  # the lab folder is the only target
+        with self.assertRaises(phone.Refused):
             self.call('push', str(source), '../shared_prefs')
         with self.assertRaises(phone.Refused):
             self.call('push', str(source), 'dictionary')
@@ -381,9 +374,9 @@ class PhoneTests(PhoneCase):
 
 
 class MarkerTests(PhoneCase):
-    """ADR-029: debuggable <=> test layout, non-debuggable <=> owner layout, test APK marker = app marker."""
 
-    REFUSED = {  # case -> (package, app marker, app debuggable, test APK marker or ... for no test APK)
+
+    REFUSED = {
         'a debuggable build with the owner layout': (RELEASE, OWNER, True, ...),
         'a release build with the test layout': (APP, LAB, False, ...),
         'a 0.2.5-like build: debuggable, no marker': (RELEASE, None, True, None),
@@ -392,7 +385,7 @@ class MarkerTests(PhoneCase):
         'a test APK without a marker': (APP, LAB, True, None),
         'a test APK from another build': (APP, LAB, True, OTHER_LAB),
         'a test APK beside a release build': (RELEASE, OWNER, False, LAB),
-        'a lab build under the release package (#98)': (RELEASE, LAB, True, LAB),
+        'a lab build under the release package': (RELEASE, LAB, True, LAB),
         'a release build under the lab app package': (APP, OWNER, False, ...),
     }
 
@@ -434,7 +427,7 @@ class MarkerTests(PhoneCase):
 
 
 class LabBuildGuardTests(PhoneCase):
-    """`run`, `push`, `measure` only on an installed lab build whose markers agree."""
+
 
     def verbs(self):
         folder = self.root / 'push-source'
@@ -509,8 +502,7 @@ class LabBuildGuardTests(PhoneCase):
 
 
 class MeasureTests(PhoneCase):
-    """`measure` runs Lab run classes only, on what `push` put in the lab folder; it reports completed
-    or incomplete, never passed or failed."""
+
 
     def test_measure_refuses_classes_outside_the_lab_run_package(self):
         for classes in (NS + '.NormalBaselineTest', LAB_RUN_CLASS + ',' + NS + '.HistoryProcessTest#x',
@@ -591,8 +583,7 @@ class MeasureTests(PhoneCase):
 
 
 class CallerTests(PhoneCase):
-    """State and lock are the corpus/lab of the main checkout the shim names (--home); the caller's
-    directory and git play no part."""
+
 
     def setUp(self):
         super().setUp()
@@ -689,7 +680,7 @@ class CallerTests(PhoneCase):
 
 
 class ScriptedRunner:
-    """Scripted subprocess.run replacement; records every argv."""
+
 
     def __init__(self, answers):
         self.answers = answers
@@ -866,7 +857,7 @@ class AdapterArgvTests(unittest.TestCase):
 
 
 class LabInstallTests(PhoneCase):
-    """Installing the lab app beside release: release is never touched (#98)."""
+
 
     def setUp(self):
         super().setUp()
@@ -929,7 +920,7 @@ class LabInstallTests(PhoneCase):
 
 
 class ReleaseUpdateTests(PhoneCase):
-    """Release goes on as an update of release; the lab app and its Visit play no part (#98)."""
+
 
     FACTS = {'uid': 10100, 'first_install': '2026-10-01 08:00:00', 'microphone_granted': True,
              'keyboard_enabled': True, 'keyboard_selected': False}
@@ -979,7 +970,7 @@ class ReleaseUpdateTests(PhoneCase):
 
     def test_a_release_update_is_refused_while_the_dictation_keyboard_is_in_use(self):
         self.with_release_installed()
-        self.device.ime_state['bound'] = True  # the lab keyboard does not count
+        self.device.ime_state['bound'] = True
         self.device.release_ime['bound'] = True
         self.refused('dictation keyboard is in use', 'install', self.release_apk('release-2'), '--promote')
         self.device.release_ime['bound'] = False
@@ -987,7 +978,7 @@ class ReleaseUpdateTests(PhoneCase):
 
 
 class ReleaseInstalledTests(PhoneCase):
-    """Lab operations leave release and its data alone."""
+
 
     def setUp(self):
         super().setUp()
@@ -1054,7 +1045,7 @@ class ReleaseInstalledTests(PhoneCase):
 
 
 class ModelSafePushTests(PhoneCase):
-    """`push` writes the lab folder only and leaves speech-model files alone without --model."""
+
 
     def setUp(self):
         super().setUp()
@@ -1092,7 +1083,7 @@ class ModelSafePushTests(PhoneCase):
         self.assertEqual(self.push('--model')['model_files_kept'], 0)
         self.assertNotIn('files/lab/encoder.onnx', self.device.data)
         (self.source / 'encoder.onnx').write_bytes(b'onnx')
-        self.refused('--model', 'push', str(self.source))  # putting it back is a model write too
+        self.refused('--model', 'push', str(self.source))
         self.push('--model')
         self.assertEqual(self.device.data['files/lab/encoder.onnx'], b'onnx')
 

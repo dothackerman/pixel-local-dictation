@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
-"""BEFORE/AFTER images of the recording panel, Settings and History, in one checkout (#73, #77, #79, ADR-029).
-
-  before   render the gallery and store it as BEFORE; at a ticket's start
-  compare  render it again and compare with BEFORE byte for byte
-
-The render is the host tests PanelGalleryTest (every panel state in every look, to GALLERY/after/states),
-SettingsHistoryScreenshotTest (Settings and History screens, to GALLERY/after/screens) and
-PanelFrameSequenceTest (golden frame sequences; a scenario that differs leaves every frame of its
-golden and of its new sequence in GALLERY/before|after/sequences). compare fails on any changed, added
-or removed image and on any differing sequence, puts the pairs into GALLERY/pairs as
-<image>.BEFORE.png and <image>.AFTER.png with list.txt, and prints the rule. --no-render compares
-what GALLERY/after holds, for example right after the quality gate. A failed render leaves the
-stored BEFORE intact and compare still pairs the images it can use.
-
-GALLERY is app/build/panel-gallery, a gitignored build folder: a Gradle clean deletes BEFORE with it.
-"""
+DESCRIPTION = "BEFORE/AFTER images of the recording panel, Settings and History, in one checkout (#73, #77, #79, ADR-029).\n\n  before   render the gallery and store it as BEFORE; at a ticket's start\n  compare  render it again and compare with BEFORE byte for byte\n\nThe render is the host tests PanelGalleryTest (every panel state in every look, to GALLERY/after/states),\nSettingsHistoryScreenshotTest (Settings and History screens, to GALLERY/after/screens) and\nPanelFrameSequenceTest (golden frame sequences; a scenario that differs leaves every frame of its\ngolden and of its new sequence in GALLERY/before|after/sequences). compare fails on any changed, added\nor removed image and on any differing sequence, puts the pairs into GALLERY/pairs as\n<image>.BEFORE.png and <image>.AFTER.png with list.txt, and prints the rule. --no-render compares\nwhat GALLERY/after holds, for example right after the quality gate. A failed render leaves the\nstored BEFORE intact and compare still pairs the images it can use.\n\nGALLERY is app/build/panel-gallery, a gitignored build folder: a Gradle clean deletes BEFORE with it.\n"
 import argparse
 import os
 from pathlib import Path
@@ -125,7 +110,7 @@ def run(verb, gallery=GALLERY, out=sys.stdout, render=gradle_render):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('verb', choices=('before', 'compare'))
     parser.add_argument('--no-render', action='store_true', help='use the images GALLERY/after holds')
     args = parser.parse_args()
