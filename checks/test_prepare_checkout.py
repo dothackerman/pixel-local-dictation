@@ -109,12 +109,12 @@ class PrepareCheckoutTests(unittest.TestCase):
 
     def test_missing_robolectric_android_jar_names_the_cache_and_how_to_fill_it(self):
         (self.fixture.m2 / 'org/robolectric/android-all-instrumented/16-robolectric-13921718-i7' / JAR).unlink()
-        self.assert_refused('Maven cache', 'android-all-instrumented', 'python3 tools/prepare_checkout.py --fill')
+        self.assert_refused('Maven cache', 'android-all-instrumented', 'python3 checks/prepare_checkout.py --fill')
 
     def test_missing_gradle_distribution_names_it_and_how_to_fill_it(self):
         dist = self.fixture.shared / 'wrapper/dists/gradle-9.8.1-bin'
         os.rename(dist, dist.with_name('gone'))
-        self.assert_refused('gradle-9.8.1-bin', 'outside the sandbox', 'python3 tools/prepare_checkout.py --fill')
+        self.assert_refused('gradle-9.8.1-bin', 'outside the sandbox', 'python3 checks/prepare_checkout.py --fill')
 
     def test_fresh_home_gets_the_distribution_linked_from_the_read_only_copy_without_its_lock(self):
         code, output = self.fixture.prepare()
@@ -231,7 +231,7 @@ class RefreshTests(unittest.TestCase):
         out = io.StringIO()
         before = self.fixture.shared.resolve()
         self.assertEqual(refresh(self.fixture.source / 'absent', self.fixture.shared, out), 1)
-        self.assertIn('python3 tools/prepare_checkout.py --fill', out.getvalue())
+        self.assertIn('python3 checks/prepare_checkout.py --fill', out.getvalue())
         self.assertEqual(self.fixture.shared.resolve(), before)
 
 

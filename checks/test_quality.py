@@ -60,11 +60,11 @@ class PreparationTests(unittest.TestCase):
             (main / '.gradle/home').mkdir(parents=True)
             self.assertIsNone(preparation_problem(main))
             (worktree / '.gradle/home').mkdir(parents=True)
-            self.assertIn('python3 tools/prepare_checkout.py', preparation_problem(worktree))
+            self.assertIn('python3 checks/prepare_checkout.py', preparation_problem(worktree))
             for name in ('local.properties', 'app/libs', 'app/src/main/assets'):
                 (worktree / name).parent.mkdir(parents=True, exist_ok=True)
                 (worktree / name).symlink_to(main / name)
-            self.assertIn('python3 tools/prepare_checkout.py', preparation_problem(worktree), 'jars still missing')
+            self.assertIn('python3 checks/prepare_checkout.py', preparation_problem(worktree), 'jars still missing')
             (worktree / '.gradle/robolectric').mkdir(parents=True)
             self.assertIsNone(preparation_problem(worktree))
 
@@ -88,7 +88,7 @@ class OfflineMissTests(unittest.TestCase):
         code, out, err = self.run_gradle('echo "No cached version available for offline mode"; exit 1')
         self.assertEqual(code, 1)
         self.assertIn('No cached version', out, 'Gradle output still shown')
-        self.assertIn('python3 tools/prepare_checkout.py --fill', err)
+        self.assertIn('python3 checks/prepare_checkout.py --fill', err)
 
     def test_other_failures_add_nothing(self):
         self.assertEqual(self.run_gradle('echo compile error; exit 1')[1:], ('compile error\n', ''))

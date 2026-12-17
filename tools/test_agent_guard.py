@@ -88,7 +88,7 @@ class EditRuleTests(unittest.TestCase):
 
     def test_harness_files_are_read_only_and_the_wrapper_is_not(self):
         for path in ['.claude/hooks/phone', '.claude/hooks/phone_guard.py', '.claude/settings.json', '.codex/config.toml',
-                     '.codex/hooks/phone-guard.sh', 'tools/git-hooks/pre-commit', 'AGENTS.md', 'CLAUDE.md', '.git/config']:
+                     '.codex/hooks/phone-guard.sh', 'checks/git-hooks/pre-commit', 'AGENTS.md', 'CLAUDE.md', '.git/config']:
             with self.subTest(path=path):
                 self.assertEqual(self.edit(path), 2)
                 self.assertEqual(self.edit(str(ROOT / path), 'Write'), 2)

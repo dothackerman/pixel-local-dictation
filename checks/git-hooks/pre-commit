@@ -9,4 +9,4 @@ if [ -n "$bad" ]; then
 fi
 
 # Test the staged checkout only when its tracked worktree matches the index.
-python3 "$(git rev-parse --show-toplevel)/tools/quality.py" --staged
+python3 "$(git rev-parse --show-toplevel)/checks/quality.py" --staged

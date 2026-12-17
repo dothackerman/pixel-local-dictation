@@ -10,7 +10,7 @@
       "Edit(/.claude/settings.json)",
       "Edit(/.codex/**)",
       "Edit(/.git/**)",
-      "Edit(/tools/git-hooks/**)",
+      "Edit(/checks/git-hooks/**)",
       "Edit(/AGENTS.md)",
       "Edit(/CLAUDE.md)"
     ],
@@ -59,7 +59,7 @@
       ],
       "denyWrite": [
         "./.codex",
-        "./tools/git-hooks",
+        "./checks/git-hooks",
         "./AGENTS.md",
         "./CLAUDE.md"
       ],

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROTECTED = ('.claude/hooks', '.claude/settings.json', '.codex', '.git', 'tools/git-hooks',
+PROTECTED = ('.claude/hooks', '.claude/settings.json', '.codex', '.git', 'checks/git-hooks',
              'AGENTS.md', 'CLAUDE.md')
 TOOLS = {'adb', 'fastboot'}
 SHELLS = {'sh', 'bash', 'zsh', 'dash', 'ksh'}

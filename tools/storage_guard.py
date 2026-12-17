@@ -12,6 +12,7 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'checks'))
 from kotlin_source import code
 
 ROOT = Path(__file__).resolve().parents[1]

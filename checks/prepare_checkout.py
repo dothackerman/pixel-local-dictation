@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make this checkout pass `python3 tools/quality.py` inside the agent sandbox, offline.
+"""Make this checkout pass `python3 checks/quality.py` inside the agent sandbox, offline.
 
 In a linked worktree, links the main checkout's gitignored build inputs (signing in
 local.properties, app/libs, app/src/main/assets); links, never copies; never replaces a
@@ -23,7 +23,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/gate'))
 from check_installation import errors as gate_installation_errors  # noqa: E402
-FILL_CACHES = 'in the main checkout, outside the sandbox: python3 tools/prepare_checkout.py --fill'
+FILL_CACHES = 'in the main checkout, outside the sandbox: python3 checks/prepare_checkout.py --fill'
 GATE_TASKS = ('testBenchmarkUnitTest', 'testReleaseUnitTest', 'compileBenchmarkAndroidTestKotlin', 'lintBenchmark',
               'processReleaseManifest', 'processBenchmarkManifest', 'processBenchmarkAndroidTestManifest')
 FILL_TASKS = GATE_TASKS + ('assembleRelease', 'assembleBenchmark', 'assembleBenchmarkAndroidTest')

@@ -50,10 +50,16 @@ Personal recordings, transcripts, dictionaries, signing credentials and evaluati
 
 Read [AGENTS.md](AGENTS.md) before agent-assisted work. [ADRs](docs/adr/) record the decisions and their evidence.
 
+In a fresh clone, or after upgrading from `tools/git-hooks`, install the pre-commit hook from the checkout root:
+
+```sh
+git config core.hooksPath checks/git-hooks
+```
+
 Run host checks with:
 
 ```sh
-python3 tools/quality.py
+python3 checks/quality.py
 ```
 
 This runs Python regression tests, Kotlin benchmark unit tests, instrumentation compilation and Android lint offline—not device tests. The pre-commit hook runs the staged version of this gate. Phone validation uses the protected workflow in [AGENTS.md](AGENTS.md); host checks alone do not establish recognition quality or keyboard usability.
