@@ -37,12 +37,6 @@
       "skillPath": "skills/productivity/grilling/SKILL.md",
       "computedHash": "c71ca127ec7eb7187e792a38199bbe2d1c18374bb7e5ae786a675c2757f87386"
     },
-    "impeccable": {
-      "source": "pbakaus/impeccable",
-      "sourceType": "github",
-      "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "1e9298f6a2f5408f88342f34a3a2785088476a39ad48732074a9c1c181add594"
-    },
     "implement": {
       "source": "mattpocock/skills",
       "sourceType": "github",

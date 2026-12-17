@@ -56,12 +56,41 @@ class SkillCheckTests(unittest.TestCase):
         (root / '.agents/skills/tdd/agents/openai.yaml').write_text('policy:\n  allow_implicit_invocation: false\n')
         (root / '.claude/skills').mkdir(parents=True)
         (root / '.claude/skills/tdd').symlink_to('../../.agents/skills/tdd')
+        codex = root / '.agents/skills/impeccable'
+        (codex / 'agents').mkdir(parents=True)
+        (codex / 'SKILL.md').write_text('---\nname: impeccable\nmetadata:\n  version: 4.8.0\n---\n')
+        (codex / 'agents/openai.yaml').write_text('policy:\n  allow_implicit_invocation: false\n')
+        claude = root / '.claude/skills/impeccable'
+        claude.mkdir()
+        (claude / 'SKILL.md').write_text('---\nname: impeccable\ndisable-model-invocation: true\nversion: 4.8.0\n---\n')
         (root / 'skills-lock.json').write_text(json.dumps({'skills': {'tdd': {}}}))
 
     def test_valid_layout_passes(self):
         with tempfile.TemporaryDirectory() as directory:
             self.layout(Path(directory))
             self.assertEqual([], repo_checks.skill_problems(directory))
+
+    def test_impeccable_requires_its_own_claude_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
+            claude = root / '.claude/skills/impeccable'
+            shutil.rmtree(claude)
+            claude.symlink_to('../../.agents/skills/impeccable')
+            self.assertIn('.claude/skills/impeccable: missing separate installer copy',
+                          repo_checks.skill_problems(root))
+
+    def test_impeccable_policies_are_checked_in_their_respective_installs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.layout(root)
+            (root / '.claude/skills/impeccable/SKILL.md').write_text('---\nname: impeccable\nversion: 4.8.0\n---\n')
+            (root / '.agents/skills/impeccable/agents/openai.yaml').write_text(
+                'policy:\n  allow_implicit_invocation: true\n')
+            self.assertEqual([
+                '.claude/skills/impeccable/SKILL.md: set disable-model-invocation: true',
+                '.agents/skills/impeccable/agents/openai.yaml: set policy.allow_implicit_invocation: false',
+            ], repo_checks.skill_problems(root))
 
     def test_shared_skill_missing_from_lock_fails(self):
         with tempfile.TemporaryDirectory() as directory:
