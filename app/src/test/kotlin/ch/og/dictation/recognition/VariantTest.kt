@@ -38,10 +38,12 @@ class VariantTest {
     }
 
     @org.junit.Test fun allocationSettingsAreExplicitAndStrict() {
-        val v = Variant.parse("""{"schema":4,"runtime":{"model_arena":false,"lid_pattern":false}}""")
+        val v = Variant.parse("""{"schema":4,"runtime":{"model_arena":false,"lid_pattern":true}}""")
         assertEquals(false, v.runtime.modelArena)
         assertEquals(true, v.runtime.modelPattern)
-        assertEquals(false, v.runtime.lidPattern)
+        assertThrows(IllegalArgumentException::class.java) {
+            Variant.parse("""{"runtime":{"lid_pattern":false}}""")
+        }
         assertThrows(IllegalArgumentException::class.java) {
             Variant.parse("""{"runtime":{"model_arena":"false"}}""")
         }

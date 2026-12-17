@@ -21,9 +21,7 @@ done
 cp "$DEST"/sherpa-onnx-*.aar "$ROOT/app/libs/"
 BUILT="$DEST/parakeet-v3-matmul8"
 WANT="$(grep '^#built ' "$ROOT/app/assets.lock" | cut -d' ' -f2)"
-[ -f "$BUILT/encoder.int8.onnx" ] || { echo "missing $BUILT: run app/assets/export-fp32.sh, then
-  models/export/venv/bin/python eval/stop_wait_sweep/quant_variant.py models/parakeet-v3-fp32 $BUILT MatMul
-  and link decoder.onnx, joiner.onnx, tokens.txt from models/parakeet-v3-fp32 into it" >&2; exit 1; }
+[ -f "$BUILT/encoder.int8.onnx" ] || { echo "missing built encoder: see the README Build section" >&2; exit 1; }
 [ "$(sha256sum "$BUILT/encoder.int8.onnx" | cut -d' ' -f1)" = "$WANT" ] || { echo "MISMATCH built encoder, expected $WANT" >&2; exit 1; }
 ASSETS="$ROOT/app/src/main/assets/parakeet-v3"
 mkdir -p "$ASSETS"

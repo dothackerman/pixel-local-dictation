@@ -14,8 +14,7 @@ data class Variant(
     val cutting: Cutting = Cutting(),
     val post: Post = Post(),
 ) {
-    data class Runtime(val modelArena: Boolean = true, val modelPattern: Boolean = true,
-        val lidArena: Boolean = true, val lidPattern: Boolean = true, val profile: Boolean = false)
+    data class Runtime(val modelArena: Boolean = true, val modelPattern: Boolean = true)
     data class Decoding(val method: String = "greedy_search", val maxActivePaths: Int = 4, val blankPenalty: Float = 0f)
     data class Hotwords(val file: String = "", val score: Float = 1.5f)
     data class Cutting(
@@ -73,6 +72,9 @@ data class Variant(
                 require(rt.get(key) is Boolean) { "runtime.$key must be boolean" }
                 return rt.getBoolean(key)
             }
+            for (key in listOf("lid_arena", "lid_pattern", "profile")) {
+                require(runtimeBool(key) == (key != "profile")) { "runtime.$key is a retired setting" }
+            }
             val d = o.optJSONObject("decoding") ?: JSONObject()
             val h = o.optJSONObject("hotwords") ?: JSONObject()
             val c = o.optJSONObject("cutting") ?: JSONObject()
@@ -86,8 +88,7 @@ data class Variant(
                 description = o.optString("description", def.description),
                 family = family,
                 model = o.optString("model", def.model),
-                runtime = Runtime(runtimeBool("model_arena"), runtimeBool("model_pattern"),
-                    runtimeBool("lid_arena"), runtimeBool("lid_pattern"), runtimeBool("profile")),
+                runtime = Runtime(runtimeBool("model_arena"), runtimeBool("model_pattern")),
                 threads = o.optInt("threads", def.threads),
                 decoding = Decoding(d.optString("method", def.decoding.method), d.optInt("max_active_paths", def.decoding.maxActivePaths),
                     d.f("blank_penalty", def.decoding.blankPenalty)),

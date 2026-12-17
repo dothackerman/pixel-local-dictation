@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 
-import json, os, re, sys, unicodedata
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BASELINE_REFERENCE_PATH = "corpus/references/baseline-v1.json"
+import re, unicodedata
 
 NUM = {
     "de": dict(zwei=2, drei=3, vier=4, fünf=5, sechs=6, sieben=7, acht=8, neun=9, zehn=10, elf=11,
@@ -15,10 +12,6 @@ NUM = {
                nineteen=19, twenty=20, first=1, second=2, third=3, fourth=4, fifth=5, sixth=6,
                seventh=7, eighth=8, ninth=9, tenth=10, eleventh=11, twelfth=12),
 }
-
-NAMES = {"de": ["zürich", "keller", "tensor", "winterthur"], "en": ["zurich", "mrskeller", "tensor", "winterthur"]}
-NUMBERS = {"de": ["halb 3", "3 oktober", "12 november", "16 gb", "gleis 4", "vor 9"],
-           "en": ["half past 2", "3 of october", "12 of november", "16 gb", "platform 4", "before 9"]}
 
 
 def _german_numbers():

@@ -138,6 +138,9 @@ def kotlin_comments(source):
         i += len(delimiter)
         while i < length:
             if source.startswith(delimiter, i):
+                if delimiter == '"""':
+                    while i + 3 < length and source[i + 3] == '"':
+                        i += 1
                 return i + len(delimiter)
             if delimiter == '"' and source[i] == "\\":
                 i += 2
@@ -176,6 +179,9 @@ def kotlin_comments(source):
                 while i < length and source[i] != "'":
                     i += 2 if source[i] == "\\" else 1
                 i += 1
+            elif source[i] == '`':
+                end = source.find('`', i + 1)
+                i = length if end < 0 else end + 1
             elif interpolation and source[i] == '}':
                 if depth == 0:
                     return i + 1
@@ -188,7 +194,8 @@ def kotlin_comments(source):
                 i += 1
         return i
 
-    code(0)
+    start = source.find('\n') if source.startswith('#!') else 0
+    code(length if start < 0 else start)
     return positions
 
 
@@ -215,9 +222,14 @@ def python_comment_problems(root=ROOT, files=None):
         path = root / name
         if name.startswith((*VENDORED, '.claude/hooks/')) or not path.is_file():
             continue
-        if path.suffix != '.py' and not (path.suffix == '' and re.match(rb'#![^\n]*\bpython[0-9.]*\b', path.read_bytes()[:256])):
-            continue
-        source = path.read_text(encoding='utf-8')
+        if path.suffix != '.py':
+            if path.suffix:
+                continue
+            with path.open('rb') as stream:
+                if not re.match(rb'#![^\n]*\bpython[0-9.]*\b', stream.read(256)):
+                    continue
+        with tokenize.open(path) as stream:
+            source = stream.read()
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
             if token.type == tokenize.COMMENT and not (token.start == (1, 0) and token.string.startswith('#!')):
                 problems.append((name, token.start[0], 'comment'))

@@ -11,6 +11,13 @@ from accuracy_score import score as dictionary_score
 
 
 class DictionaryScoringTests(unittest.TestCase):
+    def test_cli_does_not_print_private_paths_on_file_error(self):
+        result = subprocess.run([sys.executable, '-m', 'accuracy_score.score', 'dictionary',
+                                 'private-take-name', 'output'], capture_output=True, text=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn('private-take-name', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+
     def test_guard_detects_replacing_one_false_accepted_term_with_another(self):
         result = dictionary_score.score_guard('Go home', 'Go Birch', 'Go Aster',
                                               'en', ['Aster', 'Birch'])

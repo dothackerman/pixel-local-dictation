@@ -16,6 +16,13 @@ class RepositoryTests(unittest.TestCase):
 
 
 class KotlinCommentTests(unittest.TestCase):
+    def test_raw_quote_run_identifier_and_script_shebang(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'sample.kts').write_text('#!/usr/bin/env -S kotlin "arg"\nval text = """one quote"""" // comment\nval `quote " inside identifier` = 1 // comment\n')
+            self.assertEqual(['sample.kts:2: Kotlin comment', 'sample.kts:3: Kotlin comment'],
+                             repo_checks.kotlin_comment_problems(root, ['sample.kts']))
+
     def test_comments_and_literals(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -36,6 +43,12 @@ class KotlinCommentTests(unittest.TestCase):
 
 
 class PythonCommentTests(unittest.TestCase):
+    def test_utf8_bom_and_second_line_shebang(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'sample.py').write_bytes(b'\xef\xbb\xbfx = 1\n#! comment\n')
+            self.assertEqual(['sample.py:2: Python comment'], repo_checks.python_comment_problems(root, ['sample.py']))
+
     def test_repository_has_no_python_comments_or_docstrings(self):
         self.assertEqual([], repo_checks.python_comment_problems())
 

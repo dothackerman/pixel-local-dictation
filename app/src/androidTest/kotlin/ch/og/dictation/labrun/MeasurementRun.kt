@@ -82,6 +82,9 @@ class MeasurementRun(private val context: Context, private val lab: File) {
     }
 
     fun run() {
+        require(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("nativeRoleProfiler") != "true") {
+            "nativeRoleProfiler is retired"
+        }
         val manifest = JSONObject(File(lab, "measurement.json").readText())
         require(manifest.getJSONObject("provenance").getString("timing_protocol") == "dictation-session-replay-v1") {
             "use a new manifest for the shared session protocol; historical timings stay unchanged"

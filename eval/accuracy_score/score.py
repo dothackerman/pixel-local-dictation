@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-DESCRIPTION = 'ADR-026 word scoring. Historical score.py/evaluate.py remain unchanged.\n\nFormatting-only token boundaries have zero cost. Other edits cost one word;\nnumber, listed-term and other counts partition that same alignment.\n'
+DESCRIPTION = 'Formatting-only token boundaries have zero cost. Other edits cost one word; number, listed-term and other counts partition that same alignment.'
+import csv
 import re
 from collections import Counter
 from decimal import Decimal
@@ -7,7 +8,7 @@ from decimal import Decimal
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from accuracy_score import normalization as historical
+from accuracy_score import normalization
 from stop_wait_sweep import variant as variant_mod
 
 REVISION = 'dictionary-words-v3'
@@ -29,8 +30,8 @@ def normalise(text, language):
     text = re.sub(r'(?<=\d)[\u2019\x27](?=\d)', '', text)
     text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
     text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
-    text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + historical.CURRENCY[m[1]], text)
-    words = [protected.get(word, word) for word in historical.normalise(text, language)]
+    text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + normalization.CURRENCY[m[1]], text)
+    words = [protected.get(word, word) for word in normalization.normalise(text, language)]
     result, i = [], 0
     while i < len(words):
         if (i + 2 < len(words) and words[i].isdigit()
@@ -211,6 +212,11 @@ def same_pipeline(left, right, dictionary_twin=False):
     return a == b
 
 
+def add_counts(row, scored):
+    for field in COUNTS:
+        row[field] += scored[field]
+
+
 def score_report(report, references, dictionary=(), *, run_id, control=None, control_run_id=None):
     if not run_id:
         raise ValueError('run identity is required')
@@ -234,8 +240,7 @@ def score_report(report, references, dictionary=(), *, run_id, control=None, con
         row = totals.setdefault((language, feed), dict(common, language=language, feed=feed, takes=0,
                                                        **dict.fromkeys(COUNTS, 0)))
         row['takes'] += 1
-        for field in COUNTS:
-            row[field] += scored[field]
+        add_counts(row, scored)
     return [totals[key] for key in sorted(totals)]
 
 
@@ -276,8 +281,7 @@ def score_guard_report(report, references, dictionary=(), control=None):
         scored = score_text(reference, hypotheses[key], language, dictionary)
         row = totals.setdefault(language, dict(language=language, clips=0, **dict.fromkeys(COUNTS, 0)))
         row['clips'] += 1
-        for field in COUNTS:
-            row[field] += scored[field]
+        add_counts(row, scored)
         if controls is not None:
             comparison = score_guard(reference, hypotheses[key], controls[key], language, dictionary)
             for field in ('introduced_dictionary_false_accepts', 'strict_introduced_dictionary_false_accepts'):
@@ -299,7 +303,6 @@ def prepare_dictionary(terms, *, names=()):
 
 def main():
     import argparse
-    import csv
     import json
     from pathlib import Path
 
@@ -330,18 +333,17 @@ def main():
                                      names=Path(args.names).read_text().splitlines() if args.names else ())
         Path(args.output).write_text('\n'.join(entries) + '\n')
     else:
+        report = json.loads(Path(args.report).read_text())
+        terms = Path(args.dictionary).read_text().splitlines() if args.dictionary else ()
+        control = json.loads(Path(args.control).read_text()) if args.control else None
         if args.command == 'guard':
             with open(args.references, newline='', encoding='utf-8') as source:
                 refs = {row['id']: (row['lang'], row['reference']) for row in csv.DictReader(source, delimiter='\t')}
-            rows = score_guard_report(json.loads(Path(args.report).read_text()), refs,
-                                      Path(args.dictionary).read_text().splitlines() if args.dictionary else (),
-                                      json.loads(Path(args.control).read_text()) if args.control else None)
+            rows = score_guard_report(report, refs, terms, control)
         else:
-            rows = score_report(json.loads(Path(args.report).read_text()),
+            rows = score_report(report,
                                 scripted_references(args.references) if args.corpus else json.loads(Path(args.references).read_text()),
-                                Path(args.dictionary).read_text().splitlines() if args.dictionary else (),
-                                run_id=args.run_id,
-                                control=json.loads(Path(args.control).read_text()) if args.control else None,
+                                terms, run_id=args.run_id, control=control,
                                 control_run_id=args.control_run_id)
         with open(args.output, 'w', newline='') as destination:
             writer = csv.DictWriter(destination, fieldnames=list(rows[0]))
@@ -350,4 +352,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, csv.Error):
+        raise SystemExit('Scoring failed: invalid or inaccessible input.') from None
