@@ -6,15 +6,18 @@ This is an experimental Android app developed for one device and workflow, not a
 
 ## Build
 
-Build from source with an Android SDK configured. Model assets and signing material are not included in Git.
+Build from source with an Android SDK, curl, `uv`, and sufficient disk space for the model export. Model assets and signing material are not included in Git. Export and quantize into an empty destination first: the quantization script deletes existing files in its destination.
 
-```sh
+```bash
+app/assets/export-fp32.sh
+mkdir models/parakeet-v3-matmul8 && models/export/venv/bin/python eval/stop_wait_sweep/quant_variant.py models/parakeet-v3-fp32 models/parakeet-v3-matmul8 MatMul
+ln -f models/parakeet-v3-fp32/{decoder.onnx,joiner.onnx,tokens.txt} models/parakeet-v3-matmul8/
 app/assets/fetch-assets.sh
 app/set-signing-password.sh
 ANDROID_HOME=~/Android/Sdk ./gradlew :app:assembleRelease
 ```
 
-[assets.lock](app/assets.lock) pins downloaded assets. The selected FP32 baseline requires additional local model and dictionary provisioning; building the APK alone does not reproduce the installed baseline.
+[assets.lock](app/assets.lock) pins downloaded assets and the built encoder checksum. The signing script requires the release keystore at `~/.keys/pixel-dictation/release.jks`, alias `dictation`, and writes its password to gitignored `local.properties`. The selected FP32 baseline requires additional local model and dictionary provisioning; building the APK alone does not reproduce the installed baseline.
 
 ## Use
 
@@ -50,7 +53,7 @@ Personal recordings, transcripts, dictionaries, signing credentials and evaluati
 
 Read [AGENTS.md](AGENTS.md) before agent-assisted work. [ADRs](docs/adr/) record the decisions and their evidence.
 
-In a fresh clone, or after upgrading from `tools/git-hooks`, install the pre-commit hook from the checkout root:
+In a fresh clone, install the pre-commit hook from the checkout root:
 
 ```sh
 git config core.hooksPath checks/git-hooks

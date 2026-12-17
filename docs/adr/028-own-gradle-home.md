@@ -1,6 +1,6 @@
 # ADR-028 — Each checkout's Gradle has its own home
 
-2026-11-26 · Implementation for #106.
+2026-11-26 · Accepted.
 
 ## Context
 
