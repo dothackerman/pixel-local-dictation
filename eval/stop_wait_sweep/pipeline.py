@@ -4,8 +4,8 @@ import numpy as np
 import sherpa_onnx
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from experiments.runtime_config import provider  # noqa: E402
-from experiments import variant as variant_mod  # noqa: E402
+from stop_wait_sweep.runtime_config import provider  # noqa: E402
+from stop_wait_sweep import variant as variant_mod  # noqa: E402
 
 RATE = 16000
 FEEDS = (640, 512, 800)
@@ -56,109 +56,10 @@ class Transducer:
         return s.result.text.strip()
 
 
-class Whisper:
-    def __init__(self, v, model_dir):
-        w = v["whisper"]
-        self.rec = sherpa_onnx.OfflineRecognizer.from_whisper(
-            encoder=one(model_dir, "encoder"), decoder=one(model_dir, "decoder"), tokens=tokens(model_dir),
-            language=w["language"], task="transcribe", num_threads=v["threads"], provider=provider(v), tail_paddings=w["tail_paddings"])
-
-    def begin_take(self, first_chunk):
-        return ""
-
-    def transcribe(self, samples):
-        s = self.rec.create_stream(); s.accept_waveform(RATE, samples); self.rec.decode_stream(s)
-        return s.result.text.strip()
-
-
-class LanguageSwitched:
-    def __init__(self, v, model_dir, lid_dir, build, per_stream=False):
-        self.per_stream = per_stream
-        self.recs = {"de": build("de")} if per_stream else {lang: build(lang) for lang in ("de", "en")}
-        self.recs = {"de": self.recs["de"], "en": self.recs["de"]} if per_stream else self.recs
-        cfg = sherpa_onnx.SpokenLanguageIdentificationConfig(
-            whisper=sherpa_onnx.SpokenLanguageIdentificationWhisperConfig(
-                encoder=one(lid_dir, "encoder"), decoder=one(lid_dir, "decoder")),
-            num_threads=v["threads"], provider=provider(v, "lid"))
-        self.lid = sherpa_onnx.SpokenLanguageIdentification(cfg)
-        self.probe = v["lid"]["probe_seconds"]
-        self.fallback = v["lid"]["fallback"]
-        self.lang = self.fallback
-
-    def begin_take(self, first_chunk):
-        x = first_chunk if self.probe <= 0 else first_chunk[: int(self.probe * RATE)]
-        s = self.lid.create_stream(); s.accept_waveform(RATE, x)
-        detected = self.lid.compute(s)
-        self.lang = detected if detected in self.recs else self.fallback
-        return detected
-
-    def transcribe(self, samples):
-        rec = self.recs[self.lang]
-        s = rec.create_stream()
-        if self.per_stream:
-            s.set_option("language", self.lang)
-        s.accept_waveform(RATE, samples); rec.decode_stream(s)
-        return s.result.text.strip()
-
-
-class Qwen3:
-    def __init__(self, v, model_dir, hotwords_path=""):
-        words = ""
-        if hotwords_path:
-            words = ",".join(l.strip() for l in open(hotwords_path, encoding="utf-8") if l.strip())
-        self.qwen3 = v["qwen3"]
-        self.max_chunk_s = v["cutting"]["max_chunk_s"]
-        variant_mod.qwen3_check_budget(self.qwen3, self.max_chunk_s, words)
-        self.rec = sherpa_onnx.OfflineRecognizer.from_qwen3_asr(
-            conv_frontend=one(model_dir, "conv_frontend"), encoder=one(model_dir, "encoder"), decoder=one(model_dir, "decoder"),
-            tokenizer=os.path.join(model_dir, "tokenizer") if os.path.isdir(os.path.join(model_dir, "tokenizer")) else model_dir,
-            num_threads=v["threads"], provider=provider(v), hotwords=words,
-            max_total_len=self.qwen3["max_total_len"], max_new_tokens=self.qwen3["max_new_tokens"])
-
-    def begin_take(self, first_chunk):
-        return ""
-
-    def transcribe(self, samples):
-        if len(samples) > round(self.max_chunk_s * RATE):
-            raise ValueError("qwen3: input exceeds validated chunk duration")
-        s = self.rec.create_stream(); s.accept_waveform(RATE, samples); self.rec.decode_stream(s)
-        if len(s.result.tokens) >= self.qwen3["max_new_tokens"] - 16:
-            raise ValueError("qwen3: result approaches generation limit; increase budget or shorten chunks")
-        return s.result.text.strip()
-
-
-class Cohere:
-    def __init__(self, v, model_dir, language=None):
-        c = v["cohere"]
-        self.rec = sherpa_onnx.OfflineRecognizer.from_cohere_transcribe(
-            encoder=one(model_dir, "encoder"), decoder=one(model_dir, "decoder"), tokens=tokens(model_dir),
-            num_threads=v["threads"], provider=provider(v), language=c["language"] if language is None else language,
-            use_punct=c["use_punct"], use_itn=c["use_itn"])
-
-    def begin_take(self, first_chunk):
-        return ""
-
-    def transcribe(self, samples):
-        s = self.rec.create_stream(); s.accept_waveform(RATE, samples); self.rec.decode_stream(s)
-        return s.result.text.strip()
-
-
 def recognizer(v, models_root, hotwords_path=""):
-    model_dir = os.path.join(models_root, v["model"])
-    if v["family"] == "parakeet":
-        return Transducer(v, model_dir, hotwords_path)
-    if v["family"] == "whisper":
-        return Whisper(v, model_dir)
-    if v["family"] == "qwen3":
-        return Qwen3(v, model_dir, hotwords_path)
-    lid_dir = os.path.join(models_root, v["lid"]["model"]) if v["lid"]["model"] else ""
-    if v["family"] == "cohere":
-        if not lid_dir:
-            return Cohere(v, model_dir)
-        return LanguageSwitched(v, model_dir, lid_dir, lambda lang: Cohere(v, model_dir, lang).rec, per_stream=True)
-    return LanguageSwitched(v, model_dir, lid_dir, lambda lang: sherpa_onnx.OfflineRecognizer.from_nemo_canary(
-        encoder=one(model_dir, "encoder"), decoder=one(model_dir, "decoder"), tokens=tokens(model_dir),
-        src_lang=lang, tgt_lang=lang, num_threads=v["threads"], provider=provider(v)))
+    if v["family"] != "parakeet":
+        raise ValueError("only parakeet is supported")
+    return Transducer(v, os.path.join(models_root, v["model"]), hotwords_path)
 
 
 class Chunker:
@@ -307,7 +208,7 @@ def main():
     p.add_argument("--hotwords-dir", default="corpus/lab", help="where hotwords.file is read from")
     a = p.parse_args()
     v = variant_mod.load(a.variant)
-    from experiments.runtime_config import set_profile_directory
+    from stop_wait_sweep.runtime_config import set_profile_directory
     set_profile_directory(os.path.abspath(a.out) + ".profiles")
     hot = os.path.join(a.hotwords_dir, v["hotwords"]["file"]) if v["hotwords"]["file"] else ""
     if hot:

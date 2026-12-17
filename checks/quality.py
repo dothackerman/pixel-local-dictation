@@ -21,7 +21,7 @@ def staged_errors(root=ROOT):
     if subprocess.run(['git', 'diff', '--quiet'], cwd=root).returncode:
         errors.append('tracked working-tree changes differ from the index; stage or stash them')
     untracked = subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard'], cwd=root, text=True).splitlines()
-    if any(p.startswith(('tools/', 'checks/', 'app/src/', 'gradle/')) or p.endswith(('.gradle.kts', '.gradle')) for p in untracked):
+    if any(p.startswith(('tools/', 'checks/', 'eval/', 'app/src/', 'gradle/')) or p.endswith(('.gradle.kts', '.gradle')) for p in untracked):
         errors.append('untracked source/test/build inputs must be staged or removed')
     return errors
 
@@ -98,6 +98,10 @@ def main():
         tests = [sys.executable, '-W', 'ignore::ResourceWarning', '-m', 'unittest', 'discover', '-s', directory, '-p', 'test_*.py']
         if code := subprocess.run(tests, cwd=ROOT, env=environment).returncode:
             return code
+    eval_environment = {**environment, 'PYTHONPATH': str(ROOT / 'eval')}
+    tests = [sys.executable, '-m', 'unittest', 'discover', '-s', 'eval', '-p', 'test_*.py']
+    if code := subprocess.run(tests, cwd=ROOT, env=eval_environment).returncode:
+        return code
     if code := gradle([str(ROOT / 'gradlew'), '--offline', *GATE_TASKS], ROOT, environment):
         return code
     marker = [sys.executable, str(ROOT / 'tools/build_marker.py'), '--check']

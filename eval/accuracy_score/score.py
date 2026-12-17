@@ -11,7 +11,8 @@ from decimal import Decimal
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from evaluation import score as historical
+from accuracy_score import normalization as historical
+from stop_wait_sweep import variant as variant_mod
 
 REVISION = 'dictionary-words-v3'
 
@@ -200,8 +201,21 @@ def _runs(report, references):
     return rows
 
 
+def same_pipeline(left, right, dictionary_twin=False):
+    try:
+        a, b = variant_mod.validate(left), variant_mod.validate(right)
+    except (variant_mod.VariantError, TypeError):
+        return False
+    for v in (a, b):
+        v.pop("name"); v.pop("description")
+    if dictionary_twin:
+        if b["hotwords"]["file"]:
+            return False
+        a.pop("hotwords"); b.pop("hotwords")
+    return a == b
+
+
 def score_report(report, references, dictionary=(), *, run_id, control=None, control_run_id=None):
-    from evaluation import evaluate
     if not run_id:
         raise ValueError('run identity is required')
     candidate = bool(report.get('variant', {}).get('hotwords', {}).get('file'))
@@ -209,7 +223,7 @@ def score_report(report, references, dictionary=(), *, run_id, control=None, con
     if candidate:
         if control is None or not control_run_id:
             raise ValueError('dictionary run requires an identified no-dictionary control')
-        if not evaluate.same_pipeline(report.get('variant'), control.get('variant'), dictionary_twin=True):
+        if not same_pipeline(report.get('variant'), control.get('variant'), dictionary_twin=True):
             raise ValueError('control must use the same pipeline without dictionary')
         if set(_runs(control, references)) != set(runs):
             raise ValueError('control take/feed coverage differs')
@@ -222,13 +236,56 @@ def score_report(report, references, dictionary=(), *, run_id, control=None, con
         language, reference = references[name]
         scored = score_text(reference, text, language, dictionary)
         row = totals.setdefault((language, feed), dict(common, language=language, feed=feed, takes=0,
-                                                       old_errors=0, **dict.fromkeys(COUNTS, 0)))
+                                                       **dict.fromkeys(COUNTS, 0)))
         row['takes'] += 1
         for field in COUNTS:
             row[field] += scored[field]
-        row['old_errors'] += historical.errors(historical.normalise(reference, language),
-                                               historical.normalise(text, language))
-        row['scoring_delta'] = row['errors'] - row['old_errors']
+    return [totals[key] for key in sorted(totals)]
+
+
+def scripted_references(root):
+    import json
+    root = Path(root)
+    takes = json.loads((root / 'takes.json').read_text(encoding='utf-8'))
+    baseline = json.loads((root / 'references/baseline-v1.json').read_text(encoding='utf-8'))
+    if baseline.get('schema_version') != 1:
+        raise ValueError('unsupported baseline reference schema')
+    result = {}
+    for name, script in takes.items():
+        if script in baseline['references']:
+            result[name] = tuple(baseline['references'][script])
+        else:
+            result[name] = (script[:2], (root / 'scripts' / (script + '.txt')).read_text(encoding='utf-8').strip())
+    return result
+
+
+def score_guard_report(report, references, dictionary=(), control=None):
+    def rows(source):
+        result = {}
+        for row in source['guard']:
+            key = row['id']
+            if key in result or key not in references or row['lang'] != references[key][0] or not isinstance(row.get('text'), str):
+                raise ValueError('invalid guard row: ' + key)
+            result[key] = row['text']
+        if set(result) != set(references):
+            raise ValueError('incomplete guard coverage')
+        return result
+    hypotheses = rows(report)
+    if control is not None and (not report.get('variant', {}).get('hotwords', {}).get('file')
+                                or not same_pipeline(report.get('variant'), control.get('variant'), dictionary_twin=True)):
+        raise ValueError('control must use the same pipeline without dictionary')
+    controls = rows(control) if control is not None else None
+    totals = {}
+    for key, (language, reference) in references.items():
+        scored = score_text(reference, hypotheses[key], language, dictionary)
+        row = totals.setdefault(language, dict(language=language, clips=0, **dict.fromkeys(COUNTS, 0)))
+        row['clips'] += 1
+        for field in COUNTS:
+            row[field] += scored[field]
+        if controls is not None:
+            comparison = score_guard(reference, hypotheses[key], controls[key], language, dictionary)
+            for field in ('introduced_dictionary_false_accepts', 'strict_introduced_dictionary_false_accepts'):
+                row[field] = row.get(field, 0) + comparison[field]
     return [totals[key] for key in sorted(totals)]
 
 
@@ -256,10 +313,17 @@ def main():
     scoring.add_argument('report')
     scoring.add_argument('references', help='JSON mapping take filenames to [language, reference text]')
     scoring.add_argument('output')
+    scoring.add_argument('--corpus', action='store_true', help='references argument is the scripted corpus directory')
     scoring.add_argument('--dictionary')
     scoring.add_argument('--run-id', required=True)
     scoring.add_argument('--control')
     scoring.add_argument('--control-run-id')
+    guard = commands.add_parser('guard', help='Score public clips against refs.tsv')
+    guard.add_argument('report')
+    guard.add_argument('references')
+    guard.add_argument('output')
+    guard.add_argument('--dictionary')
+    guard.add_argument('--control')
     dictionary = commands.add_parser('dictionary', help='Prepare plain bilingual dictionary entries')
     dictionary.add_argument('terms')
     dictionary.add_argument('output')
@@ -270,12 +334,19 @@ def main():
                                      names=Path(args.names).read_text().splitlines() if args.names else ())
         Path(args.output).write_text('\n'.join(entries) + '\n')
     else:
-        rows = score_report(json.loads(Path(args.report).read_text()),
-                            json.loads(Path(args.references).read_text()),
-                            Path(args.dictionary).read_text().splitlines() if args.dictionary else (),
-                            run_id=args.run_id,
-                            control=json.loads(Path(args.control).read_text()) if args.control else None,
-                            control_run_id=args.control_run_id)
+        if args.command == 'guard':
+            with open(args.references, newline='', encoding='utf-8') as source:
+                refs = {row['id']: (row['lang'], row['reference']) for row in csv.DictReader(source, delimiter='\t')}
+            rows = score_guard_report(json.loads(Path(args.report).read_text()), refs,
+                                      Path(args.dictionary).read_text().splitlines() if args.dictionary else (),
+                                      json.loads(Path(args.control).read_text()) if args.control else None)
+        else:
+            rows = score_report(json.loads(Path(args.report).read_text()),
+                                scripted_references(args.references) if args.corpus else json.loads(Path(args.references).read_text()),
+                                Path(args.dictionary).read_text().splitlines() if args.dictionary else (),
+                                run_id=args.run_id,
+                                control=json.loads(Path(args.control).read_text()) if args.control else None,
+                                control_run_id=args.control_run_id)
         with open(args.output, 'w', newline='') as destination:
             writer = csv.DictWriter(destination, fieldnames=list(rows[0]))
             writer.writeheader()

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 import json
-import math
 
 SCHEMA = 4
-FAMILIES = ("parakeet", "whisper", "canary", "qwen3", "cohere")
+FAMILIES = ("parakeet",)
 
 DEFAULT = {
     "schema": SCHEMA,
@@ -26,8 +25,6 @@ DEFAULT = {
 
 _TYPES = {
     "runtime.model_arena": bool, "runtime.model_pattern": bool, "runtime.lid_arena": bool, "runtime.lid_pattern": bool, "runtime.profile": bool,
-    "runtime.encoder_provider": str,
-    "runtime.placement_log": bool,
     "schema": int, "name": str, "description": str, "family": str, "model": str, "threads": int,
     "decoding.method": str, "decoding.max_active_paths": int, "decoding.blank_penalty": float,
     "whisper.language": str, "whisper.tail_paddings": int,
@@ -80,8 +77,6 @@ def validate(v):
         (out[section] if section else out)[leaf] = val
     if out["schema"] not in (1, 2, 3, SCHEMA):
         raise VariantError(f"schema {out['schema']} not supported, this runner knows {SCHEMA}")
-    if out["schema"] < 3 and out["family"] == "qwen3" and out["cutting"]["max_chunk_s"] == 0:
-        out["cutting"]["max_chunk_s"] = 40.0
     out["schema"] = SCHEMA
     if out["family"] not in FAMILIES:
         raise VariantError(f"family must be one of {FAMILIES}")
@@ -89,13 +84,9 @@ def validate(v):
         raise VariantError("name must be a single token without spaces or slashes")
     if not 1 <= out["threads"] <= 8:
         raise VariantError("threads must be 1..8")
-    encoder = out["runtime"].get("encoder_provider", "cpu")
-    if encoder not in ("cpu", "webgpu"):
-        raise VariantError("runtime.encoder_provider must be cpu or webgpu")
-    if encoder == "webgpu" and out["family"] != "parakeet":
-        raise VariantError("runtime.encoder_provider webgpu is parakeet only")
-    if out["runtime"].get("placement_log") and encoder != "webgpu":
-        raise VariantError("runtime.placement_log needs runtime.encoder_provider webgpu")
+    for section in ("whisper", "qwen3", "cohere", "lid"):
+        if out[section] != DEFAULT[section]:
+            raise VariantError(f"{section}: only historical defaults are supported")
     d = out["decoding"]
     if d["method"] not in ("greedy_search", "modified_beam_search"):
         raise VariantError("decoding.method must be greedy_search or modified_beam_search")
@@ -108,52 +99,15 @@ def validate(v):
     if c["max_chunk_s"] and c["max_chunk_s"] < c["min_chunk_s"]:
         raise VariantError("cutting.max_chunk_s must be 0 or at least min_chunk_s")
     fam = out["family"]
-    if fam == "qwen3":
-        q = out["qwen3"]
-        if not 512 <= q["max_total_len"] <= 8192 or not 256 <= q["max_new_tokens"] <= 2048:
-            raise VariantError("qwen3 budgets: max_total_len must be 512..8192, max_new_tokens 256..2048")
-        if not (0 < c["max_chunk_s"] <= 40):
-            raise VariantError("qwen3: cutting.max_chunk_s must be set and at most 40")
-        qwen3_check_budget(q, c["max_chunk_s"])
-    if fam == "whisper":
-        if not (0 < c["max_chunk_s"] <= 28):
-            raise VariantError("whisper: cutting.max_chunk_s must be set and at most 28 (runtime drops audio beyond 30 s)")
-        if out["whisper"]["language"] not in ("", "de", "en"):
-            raise VariantError("whisper.language must be '', 'de' or 'en'")
-    if fam == "canary":
-        if not out["lid"]["model"]:
-            raise VariantError("canary: lid.model is required (the model needs the language as input)")
-        if out["lid"]["fallback"] not in ("de", "en"):
-            raise VariantError("lid.fallback must be de or en")
-        if c["max_chunk_s"] and c["max_chunk_s"] > 40:
-            raise VariantError("canary: keep chunks at most 40 s")
-    if fam == "cohere":
-        if out["cohere"]["language"] not in ("", "de", "en"):
-            raise VariantError("cohere.language must be '', 'de' or 'en'")
-        if out["cohere"]["language"] == "" and not out["lid"]["model"]:
-            raise VariantError("cohere needs the language: set cohere.language or lid.model (the model decodes nothing without one)")
-        if out["lid"]["fallback"] not in ("de", "en"):
-            raise VariantError("lid.fallback must be de or en")
-    if fam not in ("canary", "cohere") and out["lid"]["model"]:
-        raise VariantError("lid is only used with canary and cohere")
     h = out["hotwords"]
     if h["file"]:
         if any(ch in h["file"] for ch in "/\\") or not h["file"].endswith(".txt"):
             raise VariantError("hotwords.file is a plain file name ending in .txt, read from corpus/lab/ and files/lab/")
         if fam == "parakeet" and d["method"] != "modified_beam_search":
             raise VariantError("parakeet hotwords need decoding.method modified_beam_search")
-        if fam not in ("parakeet", "qwen3"):
-            raise VariantError("hotwords are supported for parakeet and qwen3 only")
         if not 0 < h["score"] <= 10:
             raise VariantError("hotwords.score must be in (0, 10]")
     return out
-
-
-def qwen3_check_budget(q, seconds, hotwords=""):
-    required = math.ceil(seconds * 13) + 64 + len(hotwords.encode("utf-8")) + q["max_new_tokens"]
-    if required > q["max_total_len"]:
-        raise VariantError("qwen3: audio, hotword prompt and generation reserve exceed max_total_len; "
-                           "increase the constructor budget, shorten chunks or reduce hotwords")
 
 
 def strings(v):

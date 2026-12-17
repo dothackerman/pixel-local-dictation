@@ -4,7 +4,7 @@ import csv
 import json
 from pathlib import Path
 
-from evaluation.score import BASELINE_REFERENCE_PATH
+BASELINE_REFERENCE_PATH = "corpus/references/baseline-v1.json"
 
 
 def sha(path):

@@ -2,14 +2,14 @@
 """Build the public regression guard once, on the laptop (setup step, not part of the loop).
 
 Picks a fixed sample of read-speech clips, 5-20 s long, from two public test sets that were
-downloaded once and pinned in experiments.lock:
+downloaded once and pinned in eval/experiments.lock:
   German:  Multilingual LibriSpeech, test split (CC BY 4.0), models/guard-src/mls-german-test.parquet
   English: LibriSpeech test-clean (CC BY 4.0), models/guard-src/test-clean.tar.gz
 Writes models/guard/<lang>/<id>.wav (16 kHz mono PCM) and models/guard/refs.tsv
 (id, lang, seconds, reference). The sample is deterministic (seed below), so the manifest
-checksum in experiments.lock identifies the guard exactly.
+checksum in eval/experiments.lock identifies the guard exactly.
 
-Usage: models/venv/bin/python tools/evaluation/build-guard.py [--per-lang 150]
+Usage: models/venv/bin/python eval/accuracy_score/build-guard.py [--per-lang 150]
 """
 import argparse, io, os, random, subprocess, sys, tarfile, wave
 import numpy as np

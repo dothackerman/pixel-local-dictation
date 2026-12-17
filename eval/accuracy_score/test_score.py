@@ -1,7 +1,13 @@
 import copy
+import json
+import tempfile
+import subprocess
+import sys
+import csv
+from pathlib import Path
 import unittest
 
-from evaluation import dictionary_score
+from accuracy_score import score as dictionary_score
 
 
 class DictionaryScoringTests(unittest.TestCase):
@@ -140,6 +146,48 @@ class DictionaryScoringTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'same pipeline'):
             dictionary_score.score_report(candidate, refs, ['Aster'], run_id='candidate-1',
                                           control=wrong, control_run_id='wrong')
+
+    def test_existing_scripted_references_are_resolved_by_take(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            (root / 'references').mkdir()
+            (root / 'takes.json').write_text(json.dumps({'a.wav': 'en-1', 'b.wav': 'D6'}))
+            (root / 'scripts/en-1.txt').write_text('Hello there')
+            (root / 'references/baseline-v1.json').write_text(json.dumps(
+                {'schema_version': 1, 'references': {'D6': ['de', 'Guten Tag']}}))
+            self.assertEqual(dictionary_score.scripted_references(root),
+                             {'a.wav': ('en', 'Hello there'), 'b.wav': ('de', 'Guten Tag')})
+
+    def test_guard_cli_reads_guard_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'report.json').write_text(json.dumps({'guard': [{'id': 'x', 'lang': 'en', 'text': 'hello'}]}))
+            (root / 'refs.tsv').write_text('id\tlang\tseconds\treference\nx\ten\t1.0\thello world\n')
+            subprocess.run([sys.executable, str(Path(dictionary_score.__file__)), 'guard',
+                            str(root / 'report.json'), str(root / 'refs.tsv'), str(root / 'scores.csv')], check=True)
+            with (root / 'scores.csv').open() as source:
+                rows = list(csv.DictReader(source))
+            self.assertEqual((rows[0]['language'], rows[0]['errors']), ('en', '1'))
+
+    def test_guard_report_scores_every_public_clip_and_rejects_missing(self):
+        report = {'guard': [{'id': 'a', 'lang': 'en', 'text': 'one wrong'},
+                            {'id': 'b', 'lang': 'de', 'text': 'zwei'}]}
+        refs = {'a': ('en', 'one right'), 'b': ('de', 'zwei')}
+        rows = dictionary_score.score_guard_report(report, refs)
+        self.assertEqual([(r['language'], r['errors']) for r in rows], [('de', 0), ('en', 1)])
+        with self.assertRaisesRegex(ValueError, 'coverage'):
+            dictionary_score.score_guard_report({'guard': report['guard'][:1]}, refs)
+
+    def test_guard_control_must_be_the_same_pipeline_without_dictionary(self):
+        candidate = {'variant': {'hotwords': {'file': 'dictionary.txt'},
+                                 'decoding': {'method': 'modified_beam_search'}},
+                     'guard': [{'id': 'a', 'lang': 'en', 'text': 'hello'}]}
+        control = copy.deepcopy(candidate)
+        control['variant']['hotwords']['file'] = ''
+        control['variant']['threads'] = 8
+        with self.assertRaisesRegex(ValueError, 'same pipeline'):
+            dictionary_score.score_guard_report(candidate, {'a': ('en', 'hello')}, control=control)
 
     def test_dictionary_keeps_currency_after_price_and_explicit_name_components(self):
         entries = dictionary_score.prepare_dictionary(
