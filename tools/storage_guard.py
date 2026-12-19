@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
-"""Host check (ADR-029, slimmed by #100): only Storage writes the clipboard; nothing runs a shell.
 
-Both survive the lab app's own package (#98): the system clipboard is one for all apps, and a shell in
-the lab app's instrumentation can act on release (`pm clear ch.og.dictation`). Checked: app, lab-build
-and device-test sources. Only the clipboard rule exempts `ch/og/dictation/storage/` in the app's
-source sets. A banned call needs a named exception. EXCEPTIONS is empty; unused exceptions fail.
-
-python3 tools/storage_guard.py   prints each problem; exit 1 when any exists.
-"""
 import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'checks'))
 from kotlin_source import code
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +18,7 @@ RULES = {name: re.compile(pattern) for name, pattern in {
                               r'\bgrantRuntimePermission\b|\brevokeRuntimePermission\b'),
 }.items()}
 
-# path -> {banned kind: why it is still needed}. A new entry needs a reason that survives review.
+
 EXCEPTIONS = {}
 
 

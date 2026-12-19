@@ -14,7 +14,7 @@ extends = ":workspace"
 ".claude/hooks" = "read"
 ".claude/settings.json" = "read"
 ".codex" = "read"
-"tools/git-hooks" = "read"
+"checks/git-hooks" = "read"
 "AGENTS.md" = "read"
 "CLAUDE.md" = "read"
 

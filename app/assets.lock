@@ -1,0 +1,9 @@
+# Pinned third-party binaries. Fetched to the laptop only by
+# app/assets/fetch-assets.sh; the phone never downloads anything. Columns: sha256 bytes file url.
+# Checksums are the digests GitHub publishes for the release assets, read 2026-10-10.
+633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96 50129134 sherpa-onnx-1.13.8.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 643854 silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+# Built on the laptop, not downloaded: encoder.int8.onnx of the shipped model (ADR-003), 879747733 bytes.
+# Repeating the quantisation step on the same fp32 export gave this checksum again (2026-10-10);
+# repeating the fp32 export itself has not been tested.
+#built d5be30ebe93c940eddfeb5c6ce2bf67cdbe5d80b2c5a0256a1bbd6c1f6d27da6

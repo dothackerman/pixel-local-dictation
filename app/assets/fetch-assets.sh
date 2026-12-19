@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DEST="$ROOT/models"
+mkdir -p "$DEST" "$ROOT/app/libs"
+
+grep -v '^#' "$ROOT/app/assets.lock" | while read -r sha bytes file url; do
+  [ -n "$sha" ] || continue
+  out="$DEST/$file"
+  if [ ! -f "$out" ] || [ "$(sha256sum "$out" | cut -d' ' -f1)" != "$sha" ]; then
+    echo "fetching $file"
+    curl --fail --location --proto '=https' --tlsv1.2 --output "$out.part" "$url"
+    mv "$out.part" "$out"
+  fi
+  got="$(sha256sum "$out" | cut -d' ' -f1)"
+  size="$(stat -c %s "$out")"
+  [ "$got" = "$sha" ] && [ "$size" = "$bytes" ] || { echo "MISMATCH $file: sha256 $got, $size bytes" >&2; exit 1; }
+  echo "ok $file"
+done
+
+cp "$DEST"/sherpa-onnx-*.aar "$ROOT/app/libs/"
+BUILT="$DEST/parakeet-v3-matmul8"
+WANT="$(grep '^#built ' "$ROOT/app/assets.lock" | cut -d' ' -f2)"
+[ -f "$BUILT/encoder.int8.onnx" ] || { echo "missing built encoder: see the README Build section" >&2; exit 1; }
+[ "$(sha256sum "$BUILT/encoder.int8.onnx" | cut -d' ' -f1)" = "$WANT" ] || { echo "MISMATCH built encoder, expected $WANT" >&2; exit 1; }
+ASSETS="$ROOT/app/src/main/assets/parakeet-v3"
+mkdir -p "$ASSETS"
+for f in encoder.int8.onnx decoder.onnx joiner.onnx tokens.txt; do ln -f "$BUILT/$f" "$ASSETS/$f"; done
+ln -f "$DEST/silero_vad.onnx" "$ASSETS/silero_vad.onnx"
+echo "done: $DEST, $ASSETS"

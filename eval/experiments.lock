@@ -1,0 +1,5 @@
+# Public regression guard sources, CC BY 4.0: LibriSpeech test-clean and Multilingual LibriSpeech German test.
+# Guard refs.tsv SHA-256: 08522f9152a1c60691627776fdb5e1bf8570e895f097a8570c9fa0fe73aefbb4
+# Hotword bpe.vocab comes from the FP32 export and is hard-linked into Parakeet model directories.
+39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23 346663984 guard-src/test-clean.tar.gz https://www.openslr.org/resources/12/test-clean.tar.gz
+2453b62d4a506015678f7f6252680621e880aac0d9038ae7bd08e4df26e7efe5 224781063 guard-src/mls-german-test.parquet https://huggingface.co/datasets/facebook/multilingual_librispeech/resolve/main/german/test-00000-of-00001.parquet

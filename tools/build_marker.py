@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Build marker (ADR-029): which storage layout an APK has and which build it comes from.
-
-Manifest entry `ch.og.dictation.build` in app and test APK, value
-`layout=<owner|test>;commit=<40 hex>;hash=<64 hex>`. Gradle adds the layout per build type and
-takes the rest from this tool; the hash covers the build's inputs, so a dirty tree differs from
-the clean build of its commit.
-
-python3 tools/build_marker.py            prints commit=…;hash=… for this checkout
-python3 tools/build_marker.py --runtime-aar PATH    includes the selected runtime override
-python3 tools/build_marker.py --native-abis ABIS    includes the effective comma-separated ABI filters
-python3 tools/build_marker.py --check    checks the source manifests' entry and compares the merged manifests
-                                         the gate built; exit 1 on a problem
-"""
+DESCRIPTION = "Build marker (ADR-029): which storage layout an APK has and which build it comes from.\n\nManifest entry `ch.og.dictation.build` in app and test APK, value\n`layout=<owner|test>;commit=<40 hex>;hash=<64 hex>`. Gradle adds the layout per build type and\ntakes the rest from this tool; the hash covers the build's inputs, so a dirty tree differs from\nthe clean build of its commit.\n\npython3 tools/build_marker.py            prints commit=…;hash=… for this checkout\npython3 tools/build_marker.py --runtime-aar PATH    includes the selected runtime override\npython3 tools/build_marker.py --native-abis ABIS    includes the effective comma-separated ABI filters\npython3 tools/build_marker.py --check    checks the source manifests' entry and compares the merged manifests\n                                         the gate built; exit 1 on a problem\n"
 import argparse
 import hashlib
 import re
@@ -23,7 +11,7 @@ import xml.etree.ElementTree as ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'ch.og.dictation.build'
 FORMAT = re.compile(r'layout=(owner|test);(commit=[0-9a-f]{40};hash=[0-9a-f]{64})')
-INPUTS = ('app', 'gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'assets.lock',
+INPUTS = ('app', 'gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties',
           'tools/build_marker.py')
 BINARIES = ('app/libs', 'app/src/main/assets')
 SOURCE_MANIFESTS = ('app/src/main/AndroidManifest.xml', 'app/src/androidTest/AndroidManifest.xml')
@@ -104,7 +92,7 @@ def built_manifests(root=ROOT):
 
 
 def main(arguments):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--runtime-aar', type=Path)

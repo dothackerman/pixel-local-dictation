@@ -1,17 +1,5 @@
 package ch.og.dictation.recognition
 
-/**
- * Take text in the owner's written form: spoken numbers that the recognizer left as words become
- * digits where the context makes the number clear, in Swiss style for German (docs/research/number-itn.md).
- * A wrong digit is worse than a word, so every rule needs context:
- * - cardinals from 13 always; 0 to 12 only before a unit or duration (8 Minuten), currency or %, or after a counter noun
- *   (Gleis, Seite, platform…); ein/eine/einen, lone eins/one and bare hundert/hundred never;
- * - times: German "<h> Uhr [<m>]" → 12.46 Uhr, English "<h> [<m>] AM/PM" → 12:46 p.m.;
- * - dates: an ordinal only next to a month (5. Juni, June 5, the 3rd of October);
- * - money: "vier Franken achtzig" → 4.80 Franken, "four pounds eighty" → £4.80 but "ten pounds" → 10 pounds (weight?); decimals with Komma/point;
- * - Swiss format for digits the recognizer already wrote: 9:20 Uhr → 9.20 Uhr, 4,80 Franken → 4.80 Franken.
- * Pure and idempotent; runs on the joined take text, so preview, insertion and History agree.
- */
 object WrittenForm {
     fun of(text: String): String {
         if (text.isEmpty()) return text
@@ -41,7 +29,7 @@ object WrittenForm {
 
     private class Rules(val raw: String, val items: List<Item>, val german: Boolean) {
         fun key(i: Int) = items.getOrNull(i)?.key
-        /** Item [i] follows item i-1 within one spoken phrase: a single space or hyphen between. */
+
         fun joined(i: Int, hyphen: Boolean = false): Boolean {
             if (i <= 0 || i >= items.size) return false
             val gap = raw.substring(items[i - 1].end, items[i].start)
@@ -52,7 +40,7 @@ object WrittenForm {
         fun match(i: Int, end: Int, text: String) = Match(end, items[end - 1].end, text)
 
         fun at(i: Int): Match? {
-            // A run of German number words that does not parse whole stays as said, all of it.
+
             if (isDeNum(i)) { val r = runEnd(i); if (r - i >= 2 && parseRun(i, r) == null) return unchanged(i, r) }
             return germanTime(i) ?: englishTime(i) ?: germanDate(i) ?: englishDate(i) ?: money(i) ?: decimal(i) ?: cardinal(i)
         }
@@ -64,9 +52,9 @@ object WrittenForm {
             return items[i].digits == null && (de(k) != null || k == "ein" || k == "eine" || k == "million" || k == "millionen" ||
                 k.endsWith("hundert") || k.endsWith("tausend"))
         }
-        /** End (exclusive) of the chain of single-space-separated German number words starting at item i. */
+
         private fun runEnd(i: Int): Int { var j = i + 1; while (joined(j) && isDeNum(j)) j++; return j }
-        /** Value of the run [i, end) when every word fits below the last place filled; null leaves it as words. */
+
         private fun parseRun(i: Int, end: Int): Int? {
             var total = 0; var limit = Int.MAX_VALUE
             for (j in i until end) {
@@ -151,7 +139,7 @@ object WrittenForm {
             }
             if (cents == null && items[i].digits != null) return null
             val amount = if (cents == null) group(n, symbol != null) else "$n.${cents.toString().padStart(2, '0')}"
-            // "ten pounds" may be weight: only pounds with pence get the £ sign.
+
             val text = if (symbol != null && !(symbol == "£" && cents == null)) "$symbol$amount" else "$amount ${items[c].text}"
             return match(i, end, text)
         }
@@ -181,9 +169,9 @@ object WrittenForm {
             if (items[i].digits != null) return null
             val english = en(i)
             val (n, len) = english ?: deRun(i) ?: return null
-            // Two English numbers in a row (years, codes) are left as said.
+
             if (english != null && (joined(i + len) && en(i + len) != null || joined(i) && en(i - 1) != null)) return null
-            // "two thousand, twenty eight": a comma inside one spoken number; both parts stay words.
+
             if (gap(i + len) == ", ") {
                 val last = key(i + len - 1)!!
                 if (english != null && last in BARE) en(i + len)?.let { return unchanged(i, i + len + it.second) }
@@ -200,9 +188,8 @@ object WrittenForm {
         }
         private fun number(i: Int): Pair<Int, Int>? = items[i].digits?.let { it to 1 } ?: en(i) ?: deRun(i)
 
-        /** English cardinal starting at item i: value and item count. Hyphens and "and" after hundred/thousand join. */
         fun en(i: Int): Pair<Int, Int>? {
-            var total = 0; var seg = 0; var last = 0 // 0 none, 1 unit/teen, 2 tens, 3 tens+unit, 4 hundred, 5 thousand
+            var total = 0; var seg = 0; var last = 0
             var j = i
             while (j < items.size && (j == i || joined(j, hyphen = true))) {
                 val k = key(j)!!
@@ -231,7 +218,6 @@ object WrittenForm {
 
     private fun suffix(n: Int) = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
 
-    /** Groups of three from 10 000: non-breaking space in German (Schreibweisungen), comma in English. */
     private fun group(n: Int, english: Boolean): String {
         val s = n.toString()
         if (s.length < 5) return s
@@ -239,9 +225,6 @@ object WrittenForm {
         return s.reversed().chunked(3).joinToString(sep).reversed()
     }
 
-    // ------------------------------------------------------------- German number words
-
-    /** German cardinal written as one word (dreiundzwanzig, zweihundertfünfzig, tausendzweihundert). */
     private fun de(word: String?): Int? {
         if (word == null || word == "ein" || word == "eine" || word == "einen") return null
         return deThousands(word)
@@ -292,8 +275,6 @@ object WrittenForm {
         return de > en
     }
 
-    // ------------------------------------------------------------- format of digits already written
-
     private val SWISS_TIME = Regex("""\b(\d{1,2}):(\d{2})(\s+Uhr\b)""")
     private val SWISS_MONEY_AFTER = Regex("""\b(\d+),(\d{2})(\s+(?:Franken|Rappen|CHF|Euro|EUR)\b)""")
     private val SWISS_MONEY_BEFORE = Regex("""(\b(?:Fr\.|CHF)\s)(\d+),(\d{2})\b""")
@@ -308,8 +289,6 @@ object WrittenForm {
             if (h.toInt() !in 1..12) it.value
             else h + (if (m.isEmpty()) "" else ":$m") + if (mark[0].lowercaseChar() == 'a') " a.m." else " p.m."
         }
-
-    // ------------------------------------------------------------- lexicon
 
     private val ITEM = Regex("""\p{L}+(?:['’]\p{L}+)*|\d+""")
     private val MERIDIEM = Regex("""^\s*(?:AM|PM|[ap]\.m\.?)(?!\p{L})""")
@@ -343,10 +322,9 @@ object WrittenForm {
         "euro" to "€", "euros" to "€")
     private val DE_CURRENCY = setOf("franken", "euro", "rappen", "dollar")
 
-    /** Never a number on their own: articles and words that are mostly not counting. */
     private val NEVER_ALONE = setOf("ein", "eine", "einen", "eins", "one", "null", "zero")
     private val BARE = setOf("hundert", "tausend", "hundred", "thousand")
-    /** Number words that are also words of the other language. */
+
     private val AMBIGUOUS = setOf("elf", "null")
 
     private val UNITS = setOf(
@@ -358,7 +336,7 @@ object WrittenForm {
         "liters", "millilitre", "millilitres", "milliliters", "mile", "miles", "degree", "degrees", "percent",
         "dollars", "euros", "franc", "francs", "pence", "cent", "cents", "gigabytes", "megabytes", "terabytes",
         "volts", "watts", "bytes",
-        // Durations: small numbers before them read better as digits (owner choice, 2026-11-24).
+
         "minute", "minuten", "minutes", "sekunde", "sekunden", "second", "seconds", "stunde", "stunden", "hour", "hours", "foot", "feet", "inch", "inches", "yards",
     )
     private val COUNTERS = setOf("gleis", "perron", "nummer", "nr", "seite", "kapitel", "zimmer",

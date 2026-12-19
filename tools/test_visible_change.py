@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -85,6 +86,11 @@ class VisibleChangeTests(unittest.TestCase):
         self.assertEqual(['sequences/back/portrait-light/01.AFTER.png',
                           'sequences/back/portrait-light/01.BEFORE.png'], self.pairs())
         self.assertIn(visible_change.RULE, output)
+
+    def test_the_command_loads_in_its_own_process(self):
+        command = [sys.executable, '-E', str(visible_change.ROOT / 'tools/visible_change.py'), '--help']
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_the_gradle_process_exit_status_reaches_the_tool(self):
         with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 7)):

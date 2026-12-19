@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Summarize metadata-only recovery receipts; never reads audio or transcript content."""
 from __future__ import annotations
+DESCRIPTION = 'Summarize metadata-only recovery receipts; never reads audio or transcript content.'
 import argparse
 import json
 import statistics
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from lab_receipts import generations  # noqa: E402
+from lab_receipts import generations
 
 SAMPLE_RATE = 16_000
 FORBIDDEN = {"text", "transcript", "audio", "pcm", "editor", "editorinfo", "content"}
@@ -162,7 +162,7 @@ def analyze(path: Path) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("receipts", type=Path, help="metadata-only recovery-timing.jsonl; a pulled recovery-timing.prev.jsonl beside it is read first")
     args = parser.parse_args()
     print(json.dumps(analyze(args.receipts), indent=2, sort_keys=True))

@@ -1,18 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""App-scoped phone access for ch.og.dictation and its lab app ch.og.dictation.lab (ADR-024).
 
-Runs through `.claude/hooks/phone`, which executes the copy of this file the
-user installed with `tools/gate/apply.sh`. Every device command is built from fixed templates with the
-package constants; caller strings reach the device only as validated names.
-
-The lab app is its own package beside release (#98). Every verb that accesses app data, runs
-instrumentation or stops an app acts on the lab app, whose data is test data.
-The wrapper identifies APKs by their build marker (ADR-029). The shim names the main checkout, whose
-corpus/lab lock serializes calls from any checkout or worktree.
-
-Exit 0: success, one JSON object on stdout.
-Exit 3: `refused: <reason>` (policy).  Exit 1: `failed: <reason>` (device/transport).
-"""
 import hashlib
 import io
 import json
@@ -29,8 +16,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
-PKG = 'ch.og.dictation'  # release, the owner's app; also the code namespace
-LAB_APP = PKG + '.lab'  # the lab app beside release (#98)
+PKG = 'ch.og.dictation'
+LAB_APP = PKG + '.lab'
 TEST = LAB_APP + '.test'
 RUNNER = TEST + '/androidx.test.runner.AndroidJUnitRunner'
 MODEL = 'Pixel 10 Pro XL'
@@ -42,28 +29,28 @@ PROPS = ('ro.product.model', 'ro.build.version.release', 'ro.build.version.sdk',
 DRIVER_LIBS = re.compile(r'^(libOpenCL.*|libedgetpu.*|vulkan\..*|libGLES.*|libllvm-glnext.*)\.so$')
 PERMISSIONS = {PKG: {'android.permission.RECORD_AUDIO', 'android.permission.WAKE_LOCK'}}
 PERMISSIONS[LAB_APP] = PERMISSIONS[PKG]
-PERMISSIONS[TEST] = PERMISSIONS[PKG] | {'android.permission.REORDER_TASKS'}  # androidx test runner
-LAYOUT_PACKAGE = {'owner': PKG, 'test': LAB_APP}  # a build's marker names the package it may have
+PERMISSIONS[TEST] = PERMISSIONS[PKG] | {'android.permission.REORDER_TASKS'}
+LAYOUT_PACKAGE = {'owner': PKG, 'test': LAB_APP}
 NETWORK = {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE',
            'android.permission.QUERY_ALL_PACKAGES'}
 NAME = re.compile(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*')
 HELP_VERBS = ('help', '-h', '--help')
-HOST_VERBS = HELP_VERBS + ('check',)  # no device, no lock, no state
-MARKER_GUARD = 1  # tools/gate/apply.sh refuses to install a wrapper without this line
+HOST_VERBS = HELP_VERBS + ('check',)
+MARKER_GUARD = 1
 MARKER_NAME = PKG + '.build'
 MARKER = re.compile(r'layout=(owner|test);commit=[0-9a-f]{40};hash=[0-9a-f]{64}')
 LAB_FOLDER = 'files/lab'
-# Read-only: test output and recordings, of the lab app.
+
 PULL_ROOTS = (LAB_FOLDER, 'files/benchmark')
 MICROPHONE = 'android.permission.RECORD_AUDIO'
-LAB_RUN = PKG + '.labrun'  # Lab run classes live here; `run` refuses them, `measure` runs nothing else
-# Where the Lab run harness reads its inputs: pushed from the laptop as DIR/labrun-inputs/.
-# tools/device_classes.py fails when the harness reads another folder.
+LAB_RUN = PKG + '.labrun'
+
+
 LAB_RUN_INPUTS = LAB_FOLDER + '/labrun-inputs'
-# One line per Lab run in the instrumentation output, written by the harness (labrun/LabRun.kt).
+
 LAB_RUN_COMPLETED, LAB_RUN_INCOMPLETE = 'LAB RUN completed', 'LAB RUN incomplete'
 CLASSES = re.compile(r'[A-Za-z0-9_.]+(?:#[A-Za-z0-9_]+)?(?:,[A-Za-z0-9_.]+(?:#[A-Za-z0-9_]+)?)*')
-# AndroidJUnitRunner settings that can change which tests run or how they are dispatched.
+
 RUNNER_EXTRAS = frozenset('class classpathToScan notClass size log annotation notAnnotation numShards shardIndex '
                           'suiteAssignment listener filter runnerBuilder package notPackage testFile notTestFile '
                           'appListener classLoader remoteMethod targetProcess orchestratorService listTestsForOrchestrator '
@@ -71,15 +58,15 @@ RUNNER_EXTRAS = frozenset('class classpathToScan notClass size log annotation no
 
 
 class Refused(Exception):
-    """Policy refusal; retrying the same call will not help."""
+    pass
 
 
 class Failed(Exception):
-    """Device or transport failure; the call may be retried."""
+    pass
 
 
 def lab_run_receipts(classes, output):
-    """Associate each harness receipt with the JUnit method that emitted it."""
+
     selected = set(classes.split(','))
     statuses, started, finished = {}, set(), set()
     active, receipt = None, None
@@ -149,7 +136,7 @@ def under(path, roots):
 
 
 def marker_layout(app, test=None):
-    """The storage layout of an APK pair whose markers and debuggability agree; else refuse."""
+
     match = MARKER.fullmatch(app['marker'] or '')
     if not match:
         raise Refused('app APK has no build marker: a build from before ADR-029 reaches owner data'
@@ -167,7 +154,7 @@ def marker_layout(app, test=None):
 
 
 class Device:
-    """The adb adapter. All argv are assembled here, nowhere else."""
+
 
     def __init__(self, sdk, runner=subprocess.run):
         self.sdk = Path(sdk)
@@ -214,10 +201,10 @@ class Device:
         return self.run('shell', code, **kw)
 
     def private(self, code, **kw):
-        """Run a shell command as the lab app."""
+
         return self.shell('run-as %s sh -c %s' % (LAB_APP, shlex.quote(code)), **kw)
 
-    # --- read-only -------------------------------------------------------
+
     def props(self):
         return {p: self.shell('getprop ' + p).strip() for p in PROPS}
 
@@ -233,7 +220,7 @@ class Device:
     def package(self, pkg):
         if pkg not in (PKG, LAB_APP, TEST) + FUTO:
             raise Refused('package outside scope')
-        # pm exits 1 for a package that is not installed; that is an answer, not a failure.
+
         paths = [l[8:] for l in self.shell('pm path ' + pkg, check=False).splitlines() if l.startswith('package:')]
         if not paths:
             return {'installed': False}
@@ -261,7 +248,7 @@ class Device:
         return info
 
     def ime(self, of=LAB_APP):
-        """Booleans about one of our two keyboards only; nothing about other keyboards."""
+
         if of not in (PKG, LAB_APP):
             raise Refused('package outside scope')
         dump = self.shell('dumpsys input_method')
@@ -310,7 +297,7 @@ class Device:
     def device_time(self):
         return self.shell("date '+%m-%d %H:%M:%S.000'").strip()
 
-    # --- host-side APK inspection ---------------------------------------
+
     def tool(self, binary):
         found = sorted((self.sdk / 'build-tools').glob('*/' + binary))
         if not found:
@@ -351,7 +338,7 @@ class Device:
                 'debuggable': bool(re.search(r'^application-debuggable\b', badging, re.M)),
                 'marker': marker.group(1) if marker else None}
 
-    # --- mutations --------------------------------------------------------
+
     def install(self, path):
         self.connect()
         self.run('install', '-r', str(path), timeout=600)
@@ -366,7 +353,7 @@ class Device:
         self.shell('am force-stop ' + LAB_APP)
 
     def push(self, directory, changed, removed):
-        """Into the lab folder only: send the `changed` files of the host directory, delete `removed`."""
+
         directory = validate_directory(directory)
         quoted_rel = shlex.quote(LAB_FOLDER)
         if removed:
@@ -378,7 +365,7 @@ class Device:
         self.shell('mkdir ' + tmp)
         try:
             with tempfile.TemporaryDirectory() as staging:
-                for item in sorted(changed):  # same layout, only the files that differ
+                for item in sorted(changed):
                     target = Path(staging) / item
                     target.parent.mkdir(parents=True, exist_ok=True)
                     try:
@@ -410,7 +397,7 @@ class Device:
 
 
 def validate_directory(directory):
-    """Only regular files and directories with safe names may leave the host."""
+
     directory = Path(directory)
     if not directory.is_dir():
         raise Refused('push needs a directory')
@@ -423,7 +410,7 @@ def validate_directory(directory):
 
 
 def members(payload, inside):
-    """Yield regular files in the requested paths of a phone tar, rejecting unsafe entries."""
+
     if not payload:
         return
     with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
@@ -445,16 +432,16 @@ def validate_tar(payload, inside):
 
 
 class Phone:
-    """The command layer. `state` is corpus/lab of the main checkout; None for host-only verbs."""
+
 
     def __init__(self, device, state):
         self.device = device
         self.state = Path(state) if state is not None else None
-        self.read = {}  # sha256 -> facts of an installed APK pulled during this call
+        self.read = {}
 
-    # --- helpers ---------------------------------------------------------
+
     def app(self):
-        """The lab app: every verb that reads or writes app data, runs or stops acts on it."""
+
         return self.device.package(LAB_APP)
 
     def identity(self):
@@ -464,9 +451,7 @@ class Phone:
                 'lab_sha256': sha(json.dumps(lab, sort_keys=True).encode()) if lab is not None else None}
 
     def release_mark(self):
-        """What the package manager says about release, which the lab app coming and going leaves as it is:
-        the installed APK's sha256 (its bytes, signature included), version code and last update time.
-        A mark that cannot be read fails; it never passes as unchanged."""
+
         release = self.device.package(PKG)
         if not release['installed']:
             return {'installed': False}
@@ -497,7 +482,7 @@ class Phone:
         self.not_live(verb, of=PKG)
 
     def markers(self):
-        """sha256 -> marker of every APK `install` accepted or a later verb read from the phone."""
+
         path = self.state / 'markers.json'
         return json.loads(path.read_text()) if path.is_file() else {}
 
@@ -507,8 +492,7 @@ class Phone:
         (self.state / 'markers.json').write_text(json.dumps(known, indent=1, sort_keys=True))
 
     def installed_apk(self, package):
-        """Marker and debuggability of an installed APK: as recorded for its hash, else read from the
-        pulled APK. Never `run-as`, so it answers for release too."""
+
         marker = self.markers().get(package['sha256'])
         if marker is not None:
             return {'sha256': package['sha256'], 'marker': marker, 'debuggable': marker.startswith('layout=test;')}
@@ -523,11 +507,11 @@ class Phone:
         return self.read[package['sha256']]
 
     def readable(self, app):
-        """Whether `run-as` reaches app data: only on a debuggable build, so never on release."""
+
         return bool(app['installed'] and self.installed_apk(app)['debuggable'])
 
     def layout(self, app):
-        """What is installed: None, 'owner' (release), or 'test' (lab build)."""
+
         if not app['installed']:
             return None
         facts = self.installed_apk(app)
@@ -537,7 +521,7 @@ class Phone:
             raise Refused('installed %s' % error) from None
 
     def lab_build(self, verb):
-        """The installed lab app and test package when they are one lab build; else refuse."""
+
         app, test = self.app(), self.device.package(TEST)
         if not app['installed']:
             raise Refused(verb + ' refused: the lab app is not installed; use install APP.apk TEST.apk')
@@ -556,8 +540,7 @@ class Phone:
         return app, test
 
     def kept_model(self):
-        """Lab-folder paths of the speech-model files: the files of the kept model copy, corpus/lab/model.
-        Everything else in the lab folder is test output. The wrapper knows no model by name."""
+
         folder = self.state / 'model'
         if not folder.is_dir():
             raise Refused('no kept model copy at %s: put the speech-model files there as they lie in files/lab '
@@ -566,7 +549,7 @@ class Phone:
         return sorted(path.relative_to(folder).as_posix() for path in folder.rglob('*') if path.is_file())
 
     def facts(self):
-        """What a release update must leave alone; nothing else can be read once release is installed."""
+
         release, ime = self.device.package(PKG), self.device.ime(PKG)
         return {'uid': release.get('uid'), 'first_install': release.get('first_install'),
                 'microphone_granted': MICROPHONE in release.get('granted', []),
@@ -583,7 +566,7 @@ class Phone:
             raise Refused('another phone command is running') from None
         return handle
 
-    # --- verbs -----------------------------------------------------------
+
     def status(self):
         try:
             self.device.connect()
@@ -607,7 +590,7 @@ class Phone:
         return info
 
     def check(self, app_apk, test_apk=None):
-        """Host-only APK acceptance check; run it in the build step, before the phone stage."""
+
         infos = [self.device.apk_info(app_apk)] + ([self.device.apk_info(test_apk)] if test_apk else [])
         if infos[0]['package'] not in LAYOUT_PACKAGE.values() or (test_apk and infos[1]['package'] != TEST):
             raise Refused('arguments are APP.apk then TEST.apk')
@@ -620,9 +603,9 @@ class Phone:
         return infos
 
     def install(self, app_apk, test_apk=None, promote=False):
-        """Install the lab APK pair beside release or update release in place."""
+
         infos = self.check(app_apk, test_apk)
-        # Signer continuity against the installed app is enforced by Android itself.
+
         if marker_layout(*infos) == 'owner':
             self.not_live('install', of=PKG)
             release = self.device.package(PKG)
@@ -648,7 +631,7 @@ class Phone:
             raise Refused('install refused: %s' % error) from None
 
     def put(self, apks, infos):
-        self.remember(infos)  # known by hash before it is installed: no later verb pulls it to read its marker
+        self.remember(infos)
         for apk in apks:
             self.device.install(apk)
         if any(self.device.package(info['package']).get('sha256') != info['sha256'] for info in infos):
@@ -656,7 +639,7 @@ class Phone:
         return self.identity()
 
     def install_release(self, app_apk, info, release, current, promote):
-        """Update release in place and report which package facts changed."""
+
         if current == 'test':
             raise Refused('install refused: the release package holds a build with the test layout')
         promoted = info['sha256'] != release.get('sha256')
@@ -671,9 +654,7 @@ class Phone:
                 'meta': str(folder / 'meta.json')}
 
     def push(self, directory, model=False):
-        """Make the lab folder hold DIR. A speech-model file (a path of the kept model copy) is left alone:
-        kept when DIR lacks it, refused when DIR would add or change it; `model` lifts both. The lab app
-        starts without a model, so its first model push takes `model` too (#98)."""
+
         directory = validate_directory(directory)
         self.lab_build('push')
         expected = {p.relative_to(directory).as_posix(): sha_file(p) for p in directory.rglob('*') if p.is_file()}
@@ -697,7 +678,7 @@ class Phone:
                 'meta': str(folder / 'meta.json')}
 
     def pull(self, paths, to=None):
-        """Pull the requested paths from the lab app."""
+
         rels = [name(p, PULL_ROOTS) for p in paths]
         if not self.readable(self.app()):
             raise Refused('pull refused: the lab app is not installed')
@@ -727,7 +708,7 @@ class Phone:
         return pairs
 
     def instrumented(self, verb, classes, pairs, timeout, **record):
-        """Keep instrumentation output as it arrives, including on timeout or interruption."""
+
         folder = self.meta(verb, classes=classes, extras=pairs, **record)
         since = self.device.device_time()
         uid = self.app()['uid']
@@ -764,14 +745,13 @@ class Phone:
                 'lab': self.device.inventory(LAB_FOLDER)}
 
     def measure(self, classes, arguments, timeout=7200):
-        """A Lab run: only classes of the Lab run package, on what `push` put in the lab folder.
-        Completed or incomplete, never passed or failed."""
+
         if not CLASSES.fullmatch(classes):
             raise Refused('unsupported class list')
         if not all(item.startswith(LAB_RUN + '.') for item in classes.split(',')):
             raise Refused('measure refused: it runs only Lab run classes, those under %s; tests go through run' % LAB_RUN)
         if any(item.startswith('inputs=') for item in arguments):
-            raise Refused('measure refused: inputs= is gone (#99); push the inputs under DIR/labrun-inputs/')
+            raise Refused('measure refused: inputs= is gone; push the inputs under DIR/labrun-inputs/')
         pairs = self.extras(arguments)
         self.lab_build('measure')
         self.require_idle_keyboards('measure')
@@ -809,7 +789,7 @@ class Phone:
         return {'outcome': 'stopped'}
 
     def uninstall(self):
-        """Remove the lab app and its test package."""
+
         self.not_live('uninstall')
         before = self.release_mark()
         self.meta('uninstall')
@@ -877,7 +857,7 @@ pull NAME.jsonl and NAME.prev.jsonl right after measuring."""
 
 
 def flag(args, word):
-    """(whether `word` is among the arguments, the arguments without it)."""
+
     return word in args, [arg for arg in args if arg != word]
 
 
@@ -919,7 +899,7 @@ def dispatch(argv, phone):
 
 
 def home_checkout(path):
-    """The main checkout the shim named; never the caller's directory or GIT_* variables."""
+
     home = Path(path)
     if not home.is_absolute() or not (home / '.git').is_dir():
         raise Refused('--home must be the absolute path of a main checkout (a folder holding .git)')
@@ -928,7 +908,7 @@ def home_checkout(path):
 
 def main(argv):
     home = None
-    if argv[:1] == ['--home']:  # passed by the shim, first; a later one is just an unknown verb
+    if argv[:1] == ['--home']:
         if len(argv) < 2:
             raise Refused('--home needs a directory')
         home, argv = argv[1], argv[2:]
@@ -951,7 +931,7 @@ def main(argv):
         try:
             with receipt:
                 receipt.write(text)
-            # The shim must run alone. Readers can open last.json at any time.
+
             os.replace(receipt.name, state / 'last.json')
         finally:
             Path(receipt.name).unlink(missing_ok=True)

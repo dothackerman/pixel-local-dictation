@@ -142,7 +142,7 @@ class GateInstallationTests(unittest.TestCase):
                 self.assertEqual(codex['permissions']['dictation']['extends'], ':workspace')
                 paths = filesystem[str(root.resolve())]
                 for name in ('.claude/hooks', '.claude/settings.json', '.codex',
-                             'tools/git-hooks', 'AGENTS.md', 'CLAUDE.md'):
+                             'checks/git-hooks', 'AGENTS.md', 'CLAUDE.md'):
                     self.assertEqual(paths[name], 'read', name)
                 claude = json.loads((root / '.claude/settings.json').read_text())
                 self.assertEqual(claude['sandbox']['filesystem']['allowWrite'], ['~/.gradle'])

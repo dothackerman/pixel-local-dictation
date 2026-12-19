@@ -47,4 +47,5 @@ chmod 0755 tools/phone
 python3 "$gate/check_installation.py"
 git add -A .claude/hooks .claude/settings.json .codex AGENTS.md CLAUDE.md tools/phone
 echo "installed $(sha256sum "$store/phone" | cut -c1-12)… to $store/phone; harness files staged. Commit when ready."
-echo "Next: in a fresh agent session, run python3 tools/gate/check_installation.py and python3 tools/quality.py without escalation."
+echo "Set the pre-commit hook in this repository: git config core.hooksPath checks/git-hooks"
+echo "Next: in a fresh agent session, run python3 tools/gate/check_installation.py and python3 checks/quality.py without escalation."

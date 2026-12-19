@@ -25,7 +25,7 @@
   },
   "retired": {
     "ch.og.dictation.ReplayTest": "the ADR-003 replay spike: decided long ago, and it wrote its results into the owner's recordings folder",
-    "ch.og.dictation.SelfRotationProbeTest": "what a self-rotating editor does to a take is decided by the take controller and tested on the host (TakeControllerTest, #90); the Lab run labrun.SelfRotationTrace still measures the trace"
+    "ch.og.dictation.SelfRotationProbeTest": "what a self-rotating editor does to a take is decided by the take controller and tested on the host (TakeControllerTest); the Lab run labrun.SelfRotationTrace still measures the trace"
   },
   "phoneBatch": {
     "batch": {

@@ -126,7 +126,7 @@ private class AppRuntimes(private val app: Context, private val labFolder: File)
     override fun build(dictionary: DictionarySnapshot): Pair<DictationRuntime, ProvisionalBaseline?> {
         val normal = ProvisionalBaseline.load(labFolder, acceptance(), dictionary)
             ?: return ModelFiles.asset(app, ASSET_MODEL).let { files ->
-                Pipeline.runtime(Variant.HISTORICAL_INT8, files, null, files, decodeQueue, written = WrittenForm::of) } to null
+                Pipeline.runtime(Variant.HISTORICAL_INT8, files, files, decodeQueue, written = WrittenForm::of) } to null
         return DictationRuntime(normal.variant, decodeQueue, {
             val lease = dictionaryModels.acquire(normal, dictionary, File(app.applicationInfo.sourceDir)) {
                 SherpaRecognizer.parakeet(normal.variant, ModelFiles.dir(normal.modelDirectory), perStreamDictionary = true)

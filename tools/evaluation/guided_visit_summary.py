@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from lab_receipts import generations  # noqa: E402
+from lab_receipts import generations
 
 ROTATION_STEPS = {'A2', 'A3'}
 

@@ -152,12 +152,13 @@ class DictationImeService : InputMethodService() {
     }
 
     override fun onCreate() {
-        val createdNs = System.nanoTime()
-        val createdUptimeMs = SystemClock.uptimeMillis()
+        val tracing = resources.getBoolean(R.bool.benchmark_receipts)
+        val createdNs = if (tracing) System.nanoTime() else 0L
+        val createdUptimeMs = if (tracing) SystemClock.uptimeMillis() else 0L
         super.onCreate()
-        val superReturnedNs = System.nanoTime()
-        val superReturnedUptimeMs = SystemClock.uptimeMillis()
-        if (resources.getBoolean(R.bool.benchmark_receipts)) {
+        val superReturnedNs = if (tracing) System.nanoTime() else 0L
+        val superReturnedUptimeMs = if (tracing) SystemClock.uptimeMillis() else 0L
+        if (tracing) {
             if (RotationTrace.probeActive()) {
                 lastConfiguration = Configuration(resources.configuration)
                 attachProbeTrace(RotationEvent.SERVICE_CREATE)
@@ -177,9 +178,11 @@ class DictationImeService : InputMethodService() {
         val engine = wiring.engine
         val ready = engine.warmUp()
         startup?.event("warmUpReturned")
-        ready.whenComplete { _, failure ->
-            startup?.event(if (failure == null) "modelReady" else "modelFailed",
-                ns = engine.modelReadyNs ?: System.nanoTime())
+        startup?.let { trace ->
+            ready.whenComplete { _, failure ->
+                trace.event(if (failure == null) "modelReady" else "modelFailed",
+                    ns = engine.modelReadyNs ?: System.nanoTime())
+            }
         }
         startup?.event("serviceCreateEnd")
     }

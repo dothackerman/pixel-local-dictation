@@ -1,6 +1,5 @@
 package ch.og.dictation.labrun
 
-import ch.og.dictation.diagnostics.NativeRoleProfiler
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.ModelFiles
 import ch.og.dictation.recognition.Pipeline
@@ -83,11 +82,8 @@ class MeasurementRun(private val context: Context, private val lab: File) {
     }
 
     fun run() {
-        val nativeRoleProfiling = when (val argument = androidx.test.platform.app.InstrumentationRegistry
-            .getArguments().getString("nativeRoleProfiler")) {
-            null -> false
-            "true" -> true
-            else -> error("unsupported nativeRoleProfiler argument: $argument")
+        require(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("nativeRoleProfiler") != "true") {
+            "nativeRoleProfiler is retired"
         }
         val manifest = JSONObject(File(lab, "measurement.json").readText())
         require(manifest.getJSONObject("provenance").getString("timing_protocol") == "dictation-session-replay-v1") {
@@ -123,8 +119,6 @@ class MeasurementRun(private val context: Context, private val lab: File) {
                 digest.digest().joinToString("") { "%02x".format(it) }
             }
         }
-        require(!variant.runtime.placementLog) { "placement_log is diagnostic only; timed runs stay unlogged" }
-        require(variant.runtime.encoderProvider != "webgpu") { "WebGPU encoder runs are retired (archive/encoder-campaign-2026-10)" }
         val testBuildSha = instrumentationSha()
         require(buildSha == expectedProvenance.getString("build_sha256"))
         require(testBuildSha == expectedProvenance.getString("test_build_sha256"))
@@ -156,26 +150,13 @@ class MeasurementRun(private val context: Context, private val lab: File) {
             .put("buildSha256", buildSha).put("testBuildSha256", testBuildSha)
             .put("runId", runId).put("processStartId", processStart)
             .put("sessionProtocol", "dictation-session-replay-v1")
-            .put("execution", JSONObject().put("encoder", "onnx-${variant.runtime.encoderProvider}").put("fallback", false)
+            .put("execution", JSONObject().put("encoder", "onnx-cpu").put("fallback", false)
                 .put("runtime_core_sha256", runtimeCore))
             .put("device", JSONObject().put("model", android.os.Build.MODEL).put("osBuild", android.os.Build.FINGERPRINT))
         val events = JSONArray()
         var droppedEvents = 0
         val timelineReport = JSONObject().put("clock", "CLOCK_MONOTONIC").put("events", events).put("eventLimit", 65536)
             .put("nativeAttribution", "absent").put("nativeClockAlignment", "unverified")
-            .put("nativeRoleProfilerRequested", nativeRoleProfiling)
-        val nativeClockSamples = JSONArray()
-        timelineReport.put("nativeClockSamples", nativeClockSamples)
-        var nativeClockAligned = true
-        fun sampleNativeClock(phase: String) {
-            val before = System.nanoTime()
-            val native = NativeRoleProfiler.clockNs()
-            val after = System.nanoTime()
-            val valid = after >= before && native in before..after
-            nativeClockAligned = nativeClockAligned && valid
-            nativeClockSamples.put(JSONObject().put("phase", phase).put("beforeNs", before)
-                .put("nativeNs", native).put("afterNs", after).put("valid", valid))
-        }
         report.put("timeline", timelineReport)
         fun record(event: TimelineEvent, input: Int? = null, repetition: Int? = null) = synchronized(events) {
             if (events.length() == 65536) { droppedEvents++; return@synchronized }
@@ -199,16 +180,8 @@ class MeasurementRun(private val context: Context, private val lab: File) {
         wakeLock.acquire(60 * 60 * 1000L)
         val queue = Executors.newSingleThreadExecutor()
         var runtime: DictationRuntime? = null
-        var nativeStarted = false
-        val profileFile = File(lab, "profile.json")
         File(lab, "result.json").writeText(result.toString(1))
         try {
-            if (nativeRoleProfiling) {
-                require(!profileFile.exists()) { "profile output already exists; stage a fresh lab" }
-                check(NativeRoleProfiler.start(variant.runtime.profile)) { "native collector was already active" }
-                nativeStarted = true
-                sampleNativeClock("beforeModelConstruction")
-            }
             memory("before-load")
             val started = SystemClock.elapsedRealtime()
             val modelDirectory = File(lab, manifest.optString("modelDirectory", "model")).canonicalFile
@@ -216,10 +189,9 @@ class MeasurementRun(private val context: Context, private val lab: File) {
                 "modelDirectory must remain inside the staged lab"
             }
             val model = ModelFiles.dir(modelDirectory)
-            val lid = File(lab, "lid").takeIf { it.isDirectory }?.let { ModelFiles.dir(it) }
             timeline.record(TimelineEvent("modelConstructionStart"))
             try {
-                runtime = Pipeline.runtime(variant, model, lid, ModelFiles.dir(lab), queue,
+                runtime = Pipeline.runtime(variant, model, ModelFiles.dir(lab), queue,
                     if (variant.isDictionary) File(lab, variant.hotwords.file).absolutePath else "", timeline)
                 runtime.warmUp().get(10, TimeUnit.MINUTES)
             } finally { timeline.record(TimelineEvent("modelConstructionEnd")) }
@@ -259,32 +231,6 @@ class MeasurementRun(private val context: Context, private val lab: File) {
                 result.put("outcome", "failed")
                 result.put("cleanupFailure", cleanup.toString())
             } finally {
-                if (nativeStarted) {
-                    try {
-                        timeline.record(TimelineEvent("profileFlushStart"))
-                        sampleNativeClock("beforeNativeFlush")
-                        val complete = NativeRoleProfiler.finish(profileFile.absolutePath)
-                        sampleNativeClock("afterNativeFlush")
-                        timelineReport.put("nativeProfile", JSONObject().put("path", "profile.json")
-                            .put("enabled", variant.runtime.profile).put("complete", complete)
-                            .put("byteLimit", 64L * 1024 * 1024))
-                        check(complete) { "native collector reported incomplete or invalid spans" }
-                        check(profileFile.isFile && profileFile.length() <= 64L * 1024 * 1024) {
-                            "native profile missing or exceeds its byte limit"
-                        }
-                        timelineReport.getJSONObject("nativeProfile").put("bytes", profileFile.length())
-                            .put("sha256", sha(profileFile))
-                        check(nativeClockAligned) { "native clock is outside monotonic brackets" }
-                        timelineReport.put("nativeAttribution", if (variant.runtime.profile) "actual-ort-session-run" else "disabled-control")
-                            .put("nativeClockAlignment", "verified-brackets")
-                        memory("profile-flushed")
-                    } catch (profileFailure: Throwable) {
-                        result.put("outcome", "failed").put("nativeFailure", profileFailure.toString())
-                        timelineReport.put("nativeClockAlignment", if (nativeClockAligned) "unverified" else "invalid-brackets")
-                    } finally {
-                        timeline.record(TimelineEvent("profileFlushEnd"))
-                    }
-                }
                 timelineReport.put("valid", droppedEvents == 0).put("droppedEvents", droppedEvents)
                 if (droppedEvents > 0 && result.getString("outcome") == "complete") result.put("outcome", "invalid-timeline")
                 File(lab, "result.json").writeText(result.toString(1))

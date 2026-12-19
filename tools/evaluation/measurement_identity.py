@@ -1,10 +1,10 @@
-"""Content identities for setup manifests and measured reports (no inference)."""
+
 import hashlib
 import csv
 import json
 from pathlib import Path
 
-from evaluation.score import BASELINE_REFERENCE_PATH
+BASELINE_REFERENCE_PATH = "corpus/references/baseline-v1.json"
 
 
 def sha(path):
