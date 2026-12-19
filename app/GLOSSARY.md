@@ -20,6 +20,9 @@ _Avoid_: grace period, decision window
 A part of a **Take**, cut at a pause, decoded alone while recording continues.
 _Avoid_: segment, window
 
+**Held text**:
+A **Take**'s text that could not be inserted, or whose insertion could not be confirmed, kept until the owner copies or discards it or it is cleared for safety.
+
 ## Recognition models
 
 **Encoder**:

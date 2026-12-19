@@ -5,8 +5,6 @@ import java.io.File
 import org.robolectric.RuntimeEnvironment
 
 object GoldenFrames {
-    const val RULE = "A differing frame or image stops the work: the owner decides from the BEFORE/AFTER pairs; " +
-        "text alone is not accepted."
     private fun images(side: String, scenario: String) = File(PanelImages.GALLERY, "$side/sequences/$scenario")
 
     fun check(scenario: String, lines: List<String>) {
@@ -30,7 +28,6 @@ object GoldenFrames {
             if (rendered == null) appendLine("frames as images: ${images("before", scenario).absolutePath} and ${images("after", scenario).absolutePath}; " +
                 "pairs and list: python3 tools/visible_change.py compare")
             else appendLine("frames could not be rendered: $rendered")
-            append(RULE)
         })
     }
 
