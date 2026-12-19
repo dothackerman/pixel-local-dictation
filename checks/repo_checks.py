@@ -13,7 +13,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 DESCRIPTION = ('Repository checks: broken relative Markdown links, skill layout, research report folders, and\n'
                'comments in Kotlin or Python.')
-EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr; 2 wrong usage.'
+EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
 INSTRUCTION_SOURCE = 'tools/gate/AGENTS.md'
 VENDORED = ('.agents/skills/', '.claude/skills/', '.claude/agents/', 'app/licenses/')
 LINK = re.compile(r'!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
@@ -247,8 +247,10 @@ def python_comment_problems(root=ROOT, files=None):
 
 
 def main():
-    argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    if sys.argv[1:] in (['-h'], ['--help']):
+        argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                formatter_class=argparse.RawDescriptionHelpFormatter).print_help()
+        return 0
     problems = broken_links() + skill_problems() + research_problems() + kotlin_comment_problems() + python_comment_problems()
     if problems:
         print('\n'.join(problems), file=sys.stderr)

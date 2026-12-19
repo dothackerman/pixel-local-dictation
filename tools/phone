@@ -801,7 +801,7 @@ class Phone:
 USAGE = """usage: phone VERB [ARGS] | phone help [VERB|TOPIC]
 Reaches only release (ch.og.dictation) and the lab app (ch.og.dictation.lab).
 Call it alone on its command line, no pipe or redirect (else sandboxed, no adb),
-one call at a time. JSON out, also in the main checkout's corpus/lab/last.json.
+one call at a time. Device JSON also in main checkout's corpus/lab/last.json.
 Verbs (install, stop and uninstall ask once; the rest needs no approval):
   status     phone connected and permitted
   device     hardware, OS, thermal status, driver libs
@@ -821,11 +821,12 @@ Topics:
   guided     guided check
   present    visit with the owner present
   owner      the owner's work
-Exit status: 0 ok, 3 refused (policy), 1 failed (device; retry allowed)."""
+Exit status: 0 ok, 3 refused (policy), 1 failed (retry allowed)."""
 
 VERB_HELP = {
-    'status': """usage: phone status
-Phone connected and the permitted model.""",
+    'status': f"""usage: phone status
+Checks that the GrapheneOS {MODEL} is connected and permitted.
+Use the main checkout's shim from any checkout or worktree.""",
     'device': """usage: phone device
 Allowlisted hardware/OS props, thermal status, GPU/TPU driver libs.""",
     'app': """usage: phone app
@@ -857,7 +858,8 @@ The lab app has its own model: push the main checkout's corpus/lab/model --model
 Needs a lab build installed. Relative paths resolve from your directory.""",
     'pull': """usage: phone pull PATH... [--to DIR]
 Read-only, from the lab app's files/lab or files/benchmark into the main checkout's
-corpus/lab/pull/<ts>/, or into DIR.
+corpus/lab/pull/<ts>/ by default. Keep custom --to destinations under gitignored corpus/.
+Relative destinations resolve from your directory.
 Pull single files, not files/lab: the speech model in files/lab is about 2.4 GB.
 Receipts in files/lab roll over at 2 MiB into NAME.prev.jsonl (one older generation): pull
 NAME.jsonl and NAME.prev.jsonl right after measuring.""",
@@ -885,6 +887,7 @@ lab keyboard is in use.""",
 TOPIC_HELP = {
     'visit': """Lab visit: install APP.apk TEST.apk, push DIR, run, pull. Use the same install command for a later
 lab build. The lab app stays installed until uninstall.
+The main checkout's corpus/lab holds the shared lock, wrapper state and last.json.
 First visit: push the speech model once (phone help push).
 The named phone batch is app/src/androidTest/device-classes.json; python3 tools/device_classes.py
 --batch prints its run arguments: the batched run, then one run per fresh-process class.""",

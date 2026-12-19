@@ -157,6 +157,9 @@ class GateInstallationTests(unittest.TestCase):
                 self.assertIn(shim + ' *', claude['sandbox']['excludedCommands'])
                 self.assertIn('Bash(' + shim + ' help:*)', claude['permissions']['allow'])
                 self.assertNotIn(PLACEHOLDER, (root / '.claude/settings.json').read_text())
+                check = subprocess.run([sys.executable, 'tools/gate/check_installation.py'],
+                                       cwd=root, env=environment, capture_output=True, text=True)
+                self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
                 self.assertEqual(claude['sandbox']['filesystem']['allowWrite'], ['~/.gradle'])
                 self.assertEqual(claude['worktree']['baseRef'], 'head')
                 for name in ('./AGENTS.md', './CLAUDE.md'):

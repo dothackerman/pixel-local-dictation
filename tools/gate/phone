@@ -5,6 +5,15 @@
 set -euo pipefail
 installed="${XDG_DATA_HOME:-$HOME/.local/share}/pixel-phone/phone"
 if [ ! -f "$installed" ]; then
+  if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ] || [ "$1" = help ]; }; then
+    cat <<'HELP'
+usage: phone VERB [ARGS] | phone help [VERB|TOPIC]
+Launch the owner's installed app-scoped phone wrapper. The owner runs
+bash tools/gate/apply.sh in the main checkout to install it and its full help.
+Exit status: 0 ok; 1 failed or wrapper missing; 3 refused (policy).
+HELP
+    exit 0
+  fi
   echo "failed: no installed wrapper at $installed; the owner runs bash tools/gate/apply.sh" >&2
   exit 1
 fi

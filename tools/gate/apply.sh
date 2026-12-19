@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Install the ADR-024 phone gate. The owner runs this from the checkout root:
-#   bash tools/gate/apply.sh
-# Run it again whenever tools/phone or tools/gate/* changed on the branch you
-# trust. Agents cannot write any of the target paths.
-# Only from the main checkout, on any branch, and never a wrapper without the
-# marker guard (ADR-0003): a stale branch must not downgrade the installed one.
+# The marker guard (ADR-0003) prevents a stale branch from downgrading the wrapper.
 set -euo pipefail
 usage='usage: bash tools/gate/apply.sh
 
@@ -13,13 +8,11 @@ instructions, harness settings, hooks and Codex config. Only the owner runs it, 
 branch they trust, after a clone and whenever tools/phone or tools/gate changed. Runs the wrapper and guard
 tests first and stages the installed files.
 
-Exit status: 0 installed; 2 wrong usage; 3 refused (a worktree, or a wrapper without the marker guard);
+Exit status: 0 installed; 3 refused (a worktree, or a wrapper without the marker guard);
 any other: a test or a step failed.'
-if [ "$#" -gt 0 ]; then
-  case "$*" in
-    -h | --help) printf '%s\n' "$usage"; exit 0 ;;
-    *) printf '%s\n' "$usage" >&2; exit 2 ;;
-  esac
+if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then
+  printf '%s\n' "$usage"
+  exit 0
 fi
 root=$(git rev-parse --show-toplevel)
 cd "$root"

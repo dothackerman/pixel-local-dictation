@@ -60,6 +60,14 @@ class ToolHelpTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn('ok', result.stdout)
 
+    def test_the_shim_answers_help_before_installation(self):
+        (self.directory / 'data/pixel-phone/phone').unlink()
+        result = self.run_tool(['bash', str(ROOT / 'tools/gate/phone')], '--help')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('usage:', result.stdout)
+        self.assertIn('Exit status', result.stdout)
+        self.assertIn('bash tools/gate/apply.sh', result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

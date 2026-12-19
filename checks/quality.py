@@ -32,8 +32,10 @@ def preparation_problem(root=ROOT):
         return 'GRADLE_USER_HOME is the shared ~/.gradle; the gate builds only in its own home (ADR-028): unset it'
     needed = [] if home else [str(GRADLE_HOME)]
     if git('--git-dir') != git('--git-common-dir'):
-        needed += ['local.properties', 'app/libs', 'app/src/main/assets', str(ROBOLECTRIC_JARS)]
+        needed += ['local.properties', 'app/libs', 'app/src/main/assets']
     missing = [name for name in needed if not (root / name).exists()]
+    if not any(jar.is_file() for jar in (root / ROBOLECTRIC_JARS).glob('android-all-instrumented-*.jar')):
+        missing.append(str(ROBOLECTRIC_JARS / 'android-all-instrumented-*.jar'))
     return ('unprepared checkout, missing ' + ', '.join(missing)
             + ': run python3 checks/prepare_checkout.py') if missing else None
 
