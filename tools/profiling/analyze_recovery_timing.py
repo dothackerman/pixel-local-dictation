@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 DESCRIPTION = 'Summarize metadata-only recovery receipts; never reads audio or transcript content.'
+EXIT_STATUS = 'Exit status: 0 prints the summary as JSON; 1 unreadable or invalid receipts; 2 wrong usage.'
 import argparse
 import json
 import statistics
@@ -162,7 +163,8 @@ def analyze(path: Path) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=DESCRIPTION)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("receipts", type=Path, help="metadata-only recovery-timing.jsonl; a pulled recovery-timing.prev.jsonl beside it is read first")
     args = parser.parse_args()
     print(json.dumps(analyze(args.receipts), indent=2, sort_keys=True))

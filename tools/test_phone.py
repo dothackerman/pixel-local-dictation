@@ -38,6 +38,11 @@ def junit_method(test_class, method, *receipts):
     return fields + 'INSTRUMENTATION_STATUS_CODE: 1\n' + evidence + fields + 'INSTRUMENTATION_STATUS_CODE: 0\n'
 
 
+VERBS = ('status', 'device', 'app', 'check', 'install', 'push', 'pull', 'run', 'measure', 'logs', 'crash', 'stop',
+         'uninstall')
+TOPICS = ('visit', 'guided', 'present', 'owner')
+
+
 def tar_bytes(files):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode='w') as archive:
@@ -367,12 +372,6 @@ class PhoneTests(PhoneCase):
                 self.call(*argv)
         self.assertIn('usage', self.call('help'))
 
-    def test_help_teaches_the_owner_session_order_and_receipt_rollover(self):
-        usage = self.call('help')['usage']
-        for text in ('PhoneReadyTest', 'one batched run', '.prev.jsonl', 'named phone batch', 'device_classes.py'):
-            self.assertIn(text, usage)
-
-
 class MarkerTests(PhoneCase):
 
 
@@ -670,6 +669,8 @@ class CallerTests(PhoneCase):
                 self.assertEqual(status, 0)
                 self.assertEqual([i['package'] for i in json.loads(output)], [APP, TEST])
                 self.assertIn('status', self.main_call(*home, 'help')[1])
+                self.assertIn('2.4 GB', self.main_call(*home, 'help', 'pull')[1])
+                self.assertIn('deletes test output', self.main_call(*home, 'push', '--help')[1])
         self.assertEqual(self.device.calls, [])
         self.assertFalse((self.main / 'corpus').exists())
 
@@ -1110,31 +1111,78 @@ class ModelSafePushTests(PhoneCase):
 
 
 class UsageTests(PhoneCase):
-    def test_help_omits_the_retired_switch(self):
-        usage = self.call('help')['usage']
-        for gone in ('--switch', 'One-time switch', '0.2.5', 'snapshot', 'restore'):
+    def page(self, *names):
+        return ' '.join(self.call('help', *names)['usage'].split())
+
+    def assert_page_holds(self, name, *texts):
+        for text in texts:
+            with self.subTest(name=name, text=text):
+                self.assertIn(text, self.page(name))
+
+    def test_help_fits_one_screen_and_lists_every_verb_and_topic(self):
+        lines = self.call('help')['usage'].splitlines()
+        self.assertLessEqual(len(lines), 24)
+        self.assertLessEqual(max(map(len, lines)), 80)
+        listed = {line.split()[0] for line in lines if line.startswith('  ')}
+        self.assertEqual(listed, {*VERBS, *TOPICS})
+
+    def test_help_states_usage_the_call_rules_and_the_exit_statuses(self):
+        self.assert_page_holds('help', 'usage: phone', RELEASE, APP, 'alone on its command line',
+                               'no pipe or redirect', 'one call at a time', 'corpus/lab/last.json',
+                               'install, stop and uninstall ask once', 'Exit status: 0', '3 refused', '1 failed')
+
+    def test_every_verb_and_topic_has_its_own_page_of_one_screen(self):
+        pages = [self.call('help', name)['usage'] for name in VERBS + TOPICS]
+        self.assertEqual(len(set(pages)), len(pages))
+        for name, page in zip(VERBS + TOPICS, pages):
+            with self.subTest(name):
+                self.assertLessEqual(len(page.splitlines()), 24)
+                self.assertLessEqual(max(map(len, page.splitlines())), 100)
+        for name, page in zip(VERBS, pages):
+            with self.subTest(name):
+                self.assertTrue(page.startswith(f'usage: phone {name}'), page)
+
+    def test_warnings_sit_at_the_verb_they_concern(self):
+        self.assert_page_holds('push', 'deletes test output in files/lab that DIR lacks', 'pull receipts first',
+                               '--model only to push the kept copy', 'when the owner asked for a model change',
+                               'corpus/lab/model --model once')
+        self.assert_page_holds('pull', 'speech model in files/lab is about 2.4 GB', 'Pull single files',
+                               'corpus/lab/pull/', '.prev.jsonl')
+        self.assert_page_holds('check', 'right after building', 'without a build marker is never installed or run')
+        self.assert_page_holds('measure', 'only when the owner asked for the measurement', 'Reports completed',
+                               'files/lab/labrun-inputs', 'ch.og.dictation.labrun')
+        self.assert_page_holds('install', '--promote', 'release keyboard', 'Asks once')
+        for verb in ('run', 'measure'):
+            self.assert_page_holds(verb, 'while either keyboard is in use')
+
+    def test_each_procedure_and_the_owners_work_is_one_help_call(self):
+        self.assert_page_holds('visit', 'install APP.apk TEST.apk', 'push DIR', 'until uninstall',
+                               'named phone batch', 'device_classes.py')
+        self.assert_page_holds('guided', 'GuidedVisitTest', 'steps=A7', 'steps=A8', 'extended=true')
+        self.assert_page_holds('present', 'PhoneReadyTest', 'one batched run', 'before asking')
+        self.assert_page_holds('owner', 'agents never do', 'Grant the lab app the microphone once',
+                               'For keyboard-handoff tests, keep FUTO selected.',
+                               'Android\'s on-screen keyboard settings, disable "Local dictation" and enable '
+                               '"Local dictation lab"',
+                               'Afterwards, enable "Local dictation" and disable "Local dictation lab"')
+
+    def test_the_help_omits_what_is_retired(self):
+        pages = ' '.join(self.page(name) for name in ('help', *VERBS, *TOPICS))
+        for gone in ('--switch', 'One-time switch', '0.2.5', 'snapshot', 'restore', 'forget', 'allow-uninstall',
+                     'fingerprinted', 'inputs=', 'main checkout only', 'files/NAME', 'timing-receipts', ' user '):
             with self.subTest(gone):
-                self.assertNotIn(gone, usage)
+                self.assertNotIn(gone, pages)
 
-    def test_help_holds_the_visit_steps_and_current_verbs(self):
-        usage = self.call('help')['usage']
-        for text in ('install APP.apk TEST.apk', '--promote', 'push DIR [--model]', 'corpus/lab/model',
-                     'measure CLASS', 'Reports completed', 'files/lab/labrun-inputs',
-                     APP, TEST, 'corpus/lab/model --model once', 'Any checkout or worktree',
-                     'run and measure also refuse while the release keyboard is in use'):
-            self.assertIn(text, usage)
-        for gone in ('forget', 'allow-uninstall', 'fingerprinted', 'inputs=', 'main checkout only', 'files/NAME',
-                     'timing-receipts'):
-            self.assertNotIn(gone, usage)
+    def test_a_verb_answers_help_flags_with_its_page_and_touches_nothing(self):
+        for verb in VERBS:
+            for flag in ('--help', '-h'):
+                with self.subTest(verb=verb, flag=flag):
+                    self.assertEqual(self.call(verb, flag), self.call('help', verb))
+        self.assertEqual(self.device.calls, [])
 
-    def test_help_gives_the_owner_both_keyboard_routes_for_handoffs(self):
-        usage = ' '.join(self.call('help')['usage'].split())
-        for text in ('agents never change phone settings or FUTO', 'Grant the lab app the microphone once',
-                     'For keyboard-handoff tests, keep FUTO selected.',
-                     'Android\'s on-screen keyboard settings, disable "Local dictation" and enable "Local dictation lab"',
-                     'Afterwards, enable "Local dictation" and disable "Local dictation lab"'):
-            with self.subTest(text):
-                self.assertIn(text, usage)
+    def test_an_unknown_help_topic_is_refused(self):
+        self.refused('see phone help', 'help', 'inspect')
+        self.refused('see phone help', 'help', 'push', 'pull')
 
     def test_arguments_of_the_lifecycle_verbs(self):
         for argv in (['install'], ['install', '--promote'], ['install', 'a', 'b', 'c'], ['forget', 'a'],

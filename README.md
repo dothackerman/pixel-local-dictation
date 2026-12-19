@@ -51,7 +51,7 @@ Personal recordings, transcripts, dictionaries, signing credentials and evaluati
 
 ## Contribute
 
-Read [AGENTS.md](AGENTS.md) before agent-assisted work. [ADRs](docs/adr/) record the decisions and their evidence.
+[ADRs](docs/adr/) record the decisions and their evidence.
 
 In a fresh clone, install the pre-commit hook from the checkout root:
 
@@ -65,7 +65,18 @@ Run host checks with:
 python3 checks/quality.py
 ```
 
-This runs Python regression tests, Kotlin benchmark unit tests, instrumentation compilation and Android lint offline—not device tests. The pre-commit hook runs the staged version of this gate. Phone validation uses the protected workflow in [AGENTS.md](AGENTS.md); host checks alone do not establish recognition quality or keyboard usability.
+This runs Python regression tests, Kotlin unit tests, instrumentation compilation and Android lint offline, not device tests. The pre-commit hook runs the staged version of this gate. Host checks alone do not establish recognition quality or keyboard usability.
+
+### Install the gate
+
+The gate is the protected phone wrapper plus the instructions, settings and hooks that coding agents run under. You, the owner, install it from the main checkout (not a worktree):
+
+```sh
+bash tools/gate/apply.sh
+```
+
+Do this after cloning, and after every merge or branch you trust that changed `tools/phone` or `tools/gate/`. Review those changes first. The script stages the installed files; commit them.
+
 ## License
 
 Copyright 2026 dothackerman. [MIT License](LICENSE). Third-party components and model assets retain their respective licenses.

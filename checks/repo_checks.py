@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import ast
 import io
 import json
@@ -10,6 +11,10 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
+DESCRIPTION = ('Repository checks: broken relative Markdown links, skill layout, research report folders, and\n'
+               'comments in Kotlin or Python.')
+EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
+INSTRUCTION_SOURCE = 'tools/gate/AGENTS.md'
 VENDORED = ('.agents/skills/', '.claude/skills/', '.claude/agents/', 'app/licenses/')
 LINK = re.compile(r'!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
 FENCE = re.compile(r'^\s*(```|~~~)')
@@ -64,11 +69,12 @@ def broken_links(root=ROOT, files=None):
     problems = []
     for name in files if files is not None else tracked_markdown(root):
         source = root / name
+        base = root if name == INSTRUCTION_SOURCE else source.parent
         for number, target in link_targets(source.read_text(encoding='utf-8')):
             path = unquote(target.split('#', 1)[0].split('?', 1)[0])
             if not path:
                 continue
-            resolved = (source.parent / path).resolve()
+            resolved = (base / path).resolve()
             if not resolved.exists():
                 problems.append(f'{name}:{number}: broken link {target}')
     return problems
@@ -241,9 +247,16 @@ def python_comment_problems(root=ROOT, files=None):
 
 
 def main():
+    if sys.argv[1:] in (['-h'], ['--help']):
+        argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                formatter_class=argparse.RawDescriptionHelpFormatter).print_help()
+        return 0
     problems = broken_links() + skill_problems() + research_problems() + kotlin_comment_problems() + python_comment_problems()
-    print('\n'.join(problems), file=sys.stderr) if problems else None
-    return 1 if problems else 0
+    if problems:
+        print('\n'.join(problems), file=sys.stderr)
+        return 1
+    print('repo checks: ok')
+    return 0
 
 
 if __name__ == '__main__':

@@ -17,7 +17,16 @@ SEPARATORS = {';', '&&', '||', '|', '|&', '&', '(', ')', ';;', '\n'}
 GRADLE_TASK = re.compile(r'(?i)(install|connected|uninstall|device)')
 GIT_VALUE = ('--attr-source', '--super-prefix')
 GIT_SMUGGLE = re.compile(r'^(?:-c|-C|--config-env(?:=.*)?|--exec-path(?:=.*)?|--git-dir(?:=.*)?|--work-tree(?:=.*)?|--namespace(?:=.*)?)$')
+READ_ONLY = 'harness files are read-only; edit their sources in tools/gate, the owner installs them'
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?\n)?\2[ \t]*(?=\n|$)", re.S)
+
+
+HELP = '''usage: phone-guard.sh < HOOK_EVENT.json
+
+Claude and Codex pre-tool hook: blocks direct adb or fastboot, Gradle device tasks, git options that run
+programs outside the sandbox, and edits of installed harness files.
+
+Exit status: 0 the call may run; 2 blocked, the reason on stderr.'''
 
 
 def deny(reason):
@@ -138,19 +147,22 @@ def check(event):
         path = args.get('file_path', args.get('notebook_path'))
         if not isinstance(path, str) or not path:
             return deny('missing edit path')
-        return deny('harness files are read-only; change them through the user') if protected(path, cwd) else 0
+        return deny(READ_ONLY) if protected(path, cwd) else 0
     if tool == 'apply_patch':
         patch = args.get('command', args.get('patch'))
         if not isinstance(patch, str):
             return deny('missing patch')
         paths = re.findall(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$', patch, re.M)
         if any(protected(p, cwd) for p in paths):
-            return deny('harness files are read-only; change them through the user')
+            return deny(READ_ONLY)
         return 0
     return 0
 
 
 def main():
+    if sys.argv[1:] in (['-h'], ['--help']):
+        print(HELP)
+        return 0
     try:
         event = json.load(sys.stdin)
         return check(event) if isinstance(event, dict) else deny('invalid hook input')
