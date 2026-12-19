@@ -39,6 +39,7 @@ typography:
     fontSize: "15sp"
     lineHeight: "20sp"
     letterSpacing: "0.03em"
+    fontFeature: "tnum"
   label-large:
     fontFamily: "Big Shoulders Display"
     fontWeight: 800
@@ -114,11 +115,20 @@ components:
 
 The marks sheet is labelled "Marks explained". Discard is final at once.
 
-Source of truth: `app/src/main/res/values/{colors,themes,type}.xml`, `res/font/*`, `res/drawable/ic_*.xml`, the layouts named below, `RecordingPanel.kt` (`renderPanel`), `PanelDisclosure.kt`, `RecordingRingView.kt`, `PreparingArcView.kt`, `HistoryRows.kt` (`HistoryMarker`). Frontmatter keeps Android dp/sp.
+**Key Characteristics:**
+
+- One fixed light theme, no dynamic colour
+- Two inks: red-orange primary, rind-green secondary
+- Condensed display face for titles, times and counts
+- Square corners, 2dp rules, 1dp hairlines
+- One mark per History row, one sentence per mark
+- Undo after delete; Discard take final at once
+
+Source of truth: `app/src/main/res/values/{colors,themes,type}.xml`, `app/src/main/res/font/*`, `app/src/main/res/drawable/ic_*.xml`, the layouts named below, `RecordingPanel.kt` (`renderPanel`), `PanelFrame.kt`, `RecordingRingView.kt`, `PreparingArcView.kt`, `HistoryRows.kt` (`HistoryMarker`). Frontmatter keeps Android dp/sp.
 
 ## Colors
 
-`Theme.Dictation` (parent `Theme.Material3.Light.NoActionBar`) is the only application theme. No DayNight, no `values-night`, no dynamic colour. The panel inflates from a `ContextThemeWrapper` with the same theme (the input method service's own theme is the platform's). Hex values live only in `values/colors.xml`; layouts, drawables and Kotlin resolve roles (`?attr/colorPrimary`, `MaterialColors.getColor`).
+`Theme.Dictation` (parent `Theme.Material3.Light.NoActionBar`) is the only application theme. No DayNight, no `values-night`, no dynamic colour. The panel inflates from a `ContextThemeWrapper` with the same theme (the input method service's own theme is the platform's). Hex values live only in `app/src/main/res/values/colors.xml`; layouts, drawables and Kotlin resolve roles (`?attr/colorPrimary`, `MaterialColors.getColor`).
 
 | Role | Used for |
 |---|---|
@@ -138,7 +148,7 @@ Tertiary roles follow secondary so no Material lavender appears. Elevation overl
 
 ## Typography
 
-Bundled in `res/font` (SIL OFL 1.1, `app/licenses/`): **Big Shoulders Display** 700/800 and **Public Sans** 400/600, static instances subset to Latin. Public Sans has no capital ẞ; Android falls back to the system face for that one glyph.
+Bundled in `app/src/main/res/font` (SIL OFL 1.1, `app/licenses/`): **Big Shoulders Display** 700/800 and **Public Sans** 400/600, static instances subset to Latin. Public Sans has no capital ẞ; Android falls back to the system face for that one glyph.
 
 | Role | Where | Face |
 |---|---|---|
@@ -152,11 +162,56 @@ Bundled in `res/font` (SIL OFL 1.1, `app/licenses/`): **Big Shoulders Display** 
 
 **The Display Rule.** Names, times and counts are in the display face; anything the owner reads as prose is Public Sans. Everything is sp and survives font scale 2. Transcripts and the panel status use `breakStrategy="high_quality"` and `hyphenationFrequency="normal"`; the status also `lineBreakWordStyle="phrase"` for German compounds.
 
-## Shape and rules
+## Layout
 
-Corners are 0dp everywhere (`ShapeAppearance.Dictation.Square` on every corner family, buttons, FAB, fields, sheets, dialogs, Snackbars, switch) except the microphone disk and its ring. A 2dp onSurface rule closes every toolbar and the panel's top edge (outline); 1dp hairlines separate rows. Targets are at least 48dp; 56dp on the panel (status row); the paused buttons draw 64×56dp inside 76×68dp targets. The switch is square: a 52×32dp track (layer-sized, `drawable/switch_track.xml`) and a thumb drawn inside a 32dp cell (`switch_thumb.xml`): rind-green track and a white 20dp thumb at the end when on, a surfaceContainerHigh track with an outline edge and a 16dp outline-ink thumb at the start when off (position, size and colour differ). The Settings switch row has 12dp above and below its label.
+Screens and rows sit on a 24dp inset; the recording panel on 12dp, with the private-field line indented 56dp to the status. Targets are at least 48dp; 56dp on the panel (status row); the paused buttons draw 64×56dp inside 76×68dp targets. The Settings switch row has 12dp above and below its label. Portrait and landscape are laid out separately; 600dp of width splits the two landscape panels.
 
-## Glyphs and markers
+## Elevation & Depth
+
+**The Flat Card Rule.** No shadows beyond Material's own sheet/Snackbar scrim; rules and hairlines carry structure. Motion is functional only: the recording ribbon follows loudness, the Preparing arc turns. With animations off both have a still form that reads correctly (static ring; segmented ring).
+
+## Shapes
+
+Corners are 0dp everywhere (`ShapeAppearance.Dictation.Square` on every corner family, buttons, FAB, fields, sheets, dialogs, Snackbars, switch) except the microphone disk and its ring. A 2dp onSurface rule closes every toolbar and the panel's top edge (outline); 1dp hairlines separate rows. The switch is square: a 52×32dp track (layer-sized, `app/src/main/res/drawable/switch_track.xml`) and a thumb drawn inside a 32dp cell (`switch_thumb.xml`): rind-green track and a white 20dp thumb at the end when on, a surfaceContainerHigh track with an outline edge and a 16dp outline-ink thumb at the start when off (position, size and colour differ).
+
+## Components
+
+### Recording panel (`app/src/main/res/layout/ime.xml`, `app/src/main/res/layout-w600dp-land/ime.xml`, `app/src/main/res/layout-land/ime.xml`, `panel_status.xml`, `panel_stage.xml`, `panel_choice.xml`)
+
+Status block (both orientations): Back (48dp, labelled by state), status (titleMedium, polite live region) with its mark slot directly after the words, the private-field line (lock glyph at 16/14 of the label size, so it scales with the font, + labelMedium, plain, no box, indented to the status, 56dp) and below them a blank space three bodyMedium lines high (two beside the private-field line in landscape, so a private field costs the editor no height). The panel never shows a take's words, in any state. The blank space keeps the height: the editor above does not resize and the microphone does not move under the thumb. The panel inflates without AppCompat's view factory, so its layouts use platform `android:tint` and `android:drawableStart`. Portrait: a 200dp stage under it. Landscape: the stage sits under the right thumb (272×148dp on the phone, wide enough for the trio; square 148dp under 600dp); the panel is compact so the editor stays visible; extract mode is never used. The status column keeps 8dp of its own below the blank space.
+
+| State | Status | Stage | Back label |
+|---|---|---|---|
+| Idle | Tap the microphone to record | red-orange 70dp disk, 28dp mic glyph, hairline ring around a pale field | Back to keyboard |
+| Recording | Recording | same disk, Stop square; red-orange soft ink following loudness: it reaches outward unevenly, thickens and drifts in shape (static ring that only thickens with animations off) | Pause and choose |
+| Paused | Paused | three icon buttons in one row at one height, each drawn 64×56dp (26dp glyph) inside a 76×68dp target: Continue (filled, fixed 3dp selected ring 3dp outside the fill, focused), Stop and insert (outlined, 16dp after it), Discard take (dashed error, drawn 72dp from Stop; 52dp in the landscape stage); tooltips and content descriptions carry the words | Continue recording |
+| Preparing text… | Preparing text… | no disk: a 64dp red-orange arc (5dp stroke) on an outline-variant track; with animations off a static segmented ring | Hold text and choose |
+| Still preparing text | Still preparing text | Keep preparing text (filled, `hourglass_top` glyph, not play) and Discard take | Keep preparing text |
+| Unable to insert text | Held text. Status says what to do and whether the text is safe, wrapping to as many lines as it needs: "Unable to insert text. Copy it, or find it in History." (the take's editor keeps History) or "Unable to insert text. Copy it now. It is not saved." (it does not); the `edit_off` mark sits right after the words in every sub-state except the unconfirmed one. A write after a rotation that the read-back could not confirm says "Could not confirm the insert. Check the field, or copy the text." with the Insertion uncertain mark (not `edit_off`; same controls). After a first Back on held text: "Press Back again to discard the text.". The held text itself is not shown | no disk, no ring: two framed icon buttons like the paused choice, each 64×56dp inside a 76×68dp target: Copy text (filled primary like Continue, `content_copy`, focused; copies, drops the text and returns to the previous keyboard at once; no tooltip) and Discard text (dashed error). Narrow landscape (`layout-land`): the two buttons stack in the stage (2×68dp in 148dp), the blank space stays in the column, so the panel keeps the height of the other states | Back to keyboard. Back never writes to the clipboard: on held text the first Back only shows the warning (the arrow then reads "Discard text and go back"), the second discards the text and leaves |
+
+**The One Disk Rule.** The microphone disk is one colour in every state; the glyph and status say what it does. Portrait and the phone's landscape (`layout-w600dp-land`): the choice takes the stage's place, under the thumb that held the microphone; the panel height is unchanged while Stop or Discard is decided. A narrower landscape window (`layout-land`) falls back to the status column, with the stage left empty. Rotation rebuilds the panel from the take's state (choice, Preparing, held text) and never starts, stops, chooses or discards. Held text (plan B, owner 2026-11-13) lives in memory only while the state shows, and only for the app the take started in and the panel still shows in: Discard text, a second Back on uncopied text (or a first Back after a copy), screen off (a lock during a take also refuses to hold its text, after unlock too) and another app's editor clear or refuse it; a rotation, an input restart and a tap on the field keep it, and a rotation cancels the Back warning. Discard text, like Discard take, leaves Idle with the microphone tap needed. The benchmark banner is errorContainer.
+
+**Discard take is final at once** (owner, 2026-11-11). From either choice: nothing inserted, nothing in History, late output ignored; the panel shows Idle at once and a new take needs the microphone tap (a rotation right after never starts one). No Undo in the panel; History's delete keeps its Undo. Lifecycle rule: [insert once, after Stop](docs/adr/0002-insert-once-after-stop.md).
+
+### Settings (`app/src/main/res/layout/settings.xml`)
+
+The shared toolbar structure: MaterialToolbar (64dp, "Dictation", title on the 24dp inset) and its 2dp rule outside the scroll; system bars inset the page. Rows on the 24dp inset, ≥64dp, separated by hairlines: Dictionary (term count) and History (saved count, "N saved", spoken "History · N"), counts in titleSmall before a chevron. A "Benchmark" section header over a 2dp rule, then a MaterialSwitch row, its explanation, "N recordings saved", and "Delete benchmark data" as an underlined error-colour text button with the trash glyph, behind a MaterialAlertDialog with a title.
+
+### Dictionary (`app/src/main/res/layout/dictionary*.xml`)
+
+Same toolbar and rule; explanation, a square search field (surfaceContainerHigh ground, no box mode, so Material never shifts its text at font 1.3× or 2×; magnifier, clear; the hint centred on the magnifier at every scale), count and languages in titleSmall over a 1dp ink rule; these four scroll away with the list and return on the first scroll up (`AppBarLayout`, `scroll|enterAlways`). Rows on the 24dp inset with hairlines and a 48dp trash. Portrait: a square extended Add term FAB filled primary like every other commit. Landscape: Add term is a top-bar `ic_add` action instead, so nothing covers rows or trash buttons. An empty dictionary shows the explanation and its state line only: no search, count, languages or rule. The add/edit bottom sheet (square, `BottomSheetDialog`). Portrait: the title, the commit button (Add / Done, ≥96dp) and Close in its header row over a 2dp rule; only the field and feedback scroll beneath (`NestedScrollView`, weight 1; the header never scrolls away). Landscape (`layout-land`): one compact header row of field (no floating label; "Word or phrase" is the placeholder and the pane title names the sheet), commit and Close, with the field's error directly under it inside the header, so the error shows above the keyboard at font 2×; feedback and the spelling hint scroll beneath the rule. The feedback line ("Only on this device") shares the helper and error inset (40dp) at every font scale: the app keeps Material's helper inset at 16dp and 4dp above from font 1.3× up. Fields set `flagNoExtractUi`. Semantics are unchanged: per-entry save, Undo Snackbar after delete, validation on the field ([PRODUCT.md](PRODUCT.md)).
+
+### History (`app/src/main/res/layout/history*.xml`, `app/src/main/res/menu/history.xml`, `HistoryActivity.kt`, `HistoryRows.kt`)
+
+- **List.** Header item "Audio is not stored." (scrolls away), then day headers (Today, Yesterday, "Mon 9 Nov"; with the year in other years) in titleSmall over a 1dp ink rule. Rows lead with the time (titleSmall), one 24dp mark slot under it, the preview (two lines, bodyLarge), a trailing 48dp trash. No text chips. A row is one accessibility node: "time, preview, mark sentence"; long-click is relabelled "Copy transcript", "Delete transcript" is a named action, the trash ("Delete transcript from <date>: <first words>") is the only nested target. Long-press copies the full transcript. Android confirms the release copy. The lab build shows “Copied to the lab clipboard”. Empty state: left-aligned title and hint, the same pattern as Dictionary's state line.
+- **Overflow menu.** "Marks explained" (info glyph; short enough to fit the popup at font 2×) then "Clear History…" (error colour), which keeps its confirmation dialog: a title, one plain sentence ("Deletes 4 saved transcripts and 1 take in progress. Clipboard copies and benchmark recordings stay.", naming only the parts that are non-zero), an error-coloured "Clear" beside a neutral Cancel, no Undo.
+- **Detail.** Title: the day. Meta "14:05 · 23 words" ("12 words so far" while recording). The mark's sentence is a 48dp button with the glyph and a chevron; it opens the marks sheet at that mark (highlighted, selected). Delete is a 48dp icon action at the end of the top bar, with a content description and tooltip. The transcript is selectable. Copying a selection in the lab also uses the lab clipboard.
+- **Marks sheet.** A square `BottomSheetDialog` on the plain surface: every mark with its glyph, name and one sentence, and "No mark — Finished and inserted." Opened from a detail line, that mark's row is surfaceContainer with a 4dp ink start bar (`app/src/main/res/drawable/mark_highlight.xml`).
+- **Delete model** (unchanged): one transcript, no dialog, the row goes at once, Snackbar Undo for 8 s; storage is touched when the window ends or the page is left.
+- **Status slot** (unchanged behaviour): one slot holds the page's own state as a plain line, else one pending warning as a secondaryContainer row with a 48dp Dismiss. Never two.
+- **Privacy.** Secure window (also the sheet). History keeps transcript text out of logs, intents and saved state. Release copies to the system clipboard as plain text, and lab copies stay in the app.
+
+### Glyphs and markers
 
 Material Symbols Sharp (FILL 0, wght 400, opsz 24; Apache 2.0) as vector drawables, plus two custom glyphs on the same 24dp grid. Actions: `ic_arrow_back`, `ic_mic`, `ic_stop` and `ic_play_arrow` (transport, FILL 1), `ic_delete`, `ic_content_copy`, `ic_history`, `ic_lock`, `ic_info`, `ic_more_vert`, `ic_chevron_right`, `ic_close`, `ic_add`, `ic_search`. No two glyphs share a silhouette; pause, play and stop never appear in a marker slot. Play means only Continue recording: Keep preparing text carries the preparing mark's `hourglass_top`.
 
@@ -170,61 +225,21 @@ Material Symbols Sharp (FILL 0, wght 400, opsz 24; Apache 2.0) as vector drawabl
 
 **The One Mark Rule.** At most one mark per take, by precedence: in progress, cut short, unable to insert, uncertain. A finished, inserted take carries none. Marks are onSurface except the recording mark. On the panel a mark shows only when nothing else shows the state (today: Unable to insert text). The Unable to insert text state is a held-text choice, see the panel table.
 
-## Components
-
-### Recording panel (`layout/ime.xml`, `layout-w600dp-land/ime.xml`, `layout-land/ime.xml`, `panel_status.xml`, `panel_stage.xml`, `panel_choice.xml`)
-
-Status block (both orientations): Back (48dp, labelled by state), status (titleMedium, polite live region) with its mark slot directly after the words, the private-field line (lock glyph at 16/14 of the label size, so it scales with the font, + labelMedium, plain, no box, indented to the status, 56dp) and below them a blank space three bodyMedium lines high (two beside the private-field line in landscape, so a private field costs the editor no height). The panel never shows a take's words, in any state. The blank space keeps the height: the editor above does not resize and the microphone does not move under the thumb. The panel inflates without AppCompat's view factory, so its layouts use platform `android:tint` and `android:drawableStart`. Portrait: a 200dp stage under it. Landscape: the stage sits under the right thumb (272×148dp on the phone, wide enough for the trio; square 148dp under 600dp); the panel is compact so the editor stays visible; extract mode is never used. The status column keeps 8dp of its own below the blank space.
-
-| State | Status | Stage | Back label |
-|---|---|---|---|
-| Idle | Tap the microphone to record | red-orange 70dp disk, 28dp mic glyph, hairline ring around a pale field | Back to keyboard |
-| Recording | Recording | same disk, Stop square; red-orange soft ink following loudness: it reaches outward unevenly, thickens and drifts in shape (static ring that only thickens with animations off) | Pause and choose |
-| Paused | Paused | three icon buttons in one row at one height, each drawn 64×56dp (26dp glyph) inside a 76×68dp target: Continue (filled, fixed 3dp selected ring 3dp outside the fill, focused), Stop and insert (outlined, 16dp after it), Discard take (dashed error, drawn 72dp from Stop; 52dp in the landscape stage); tooltips and content descriptions carry the words | Continue recording |
-| Preparing text… | Preparing text… | no disk: a 64dp red-orange arc (5dp stroke) on an outline-variant track; with animations off a static segmented ring | Hold text and choose |
-| Still preparing text | Still preparing text | Keep preparing text (filled, `hourglass_top` glyph, not play) and Discard take | Keep preparing text |
-| Unable to insert text | Held text. Status says what to do and whether the text is safe, wrapping to as many lines as it needs: "Unable to insert text. Copy it, or find it in History." (the take's editor keeps History) or "Unable to insert text. Copy it now. It is not saved." (it does not); the `edit_off` mark sits right after the words in every sub-state except the unconfirmed one. A write after a rotation that the read-back could not confirm says "Could not confirm the insert. Check the field, or copy the text." with the Insertion uncertain mark (not `edit_off`; same controls). After a first Back on held text: "Press Back again to discard the text.". The held text itself is not shown | no disk, no ring: two framed icon buttons like the paused choice, each 64×56dp inside a 76×68dp target: Copy text (filled primary like Continue, `content_copy`, focused; copies, drops the text and returns to the previous keyboard at once; no tooltip) and Discard text (dashed error). Narrow landscape (`layout-land`): the two buttons stack in the stage (2×68dp in 148dp), the blank space stays in the column, so the panel keeps the height of the other states | Back to keyboard. Back never writes to the clipboard: on held text the first Back only shows the warning (the arrow then reads "Discard text and go back"), the second discards the text and leaves |
-
-The disk is one colour in every state; the glyph and status say what it does. Portrait and the phone's landscape (`layout-w600dp-land`): the choice takes the stage's place, under the thumb that held the microphone; the panel height is unchanged while Stop or Discard is decided. A narrower landscape window (`layout-land`) falls back to the status column, with the stage left empty. Rotation rebuilds the panel from the take's state (choice, Preparing, held text) and never starts, stops, chooses or discards. Held text (plan B, owner 2026-11-13) lives in memory only while the state shows, and only for the app the take started in and the panel still shows in: Discard text, a second Back on uncopied text (or a first Back after a copy), screen off (a lock during a take also refuses to hold its text, after unlock too) and another app's editor clear or refuse it; a rotation, an input restart and a tap on the field keep it, and a rotation cancels the Back warning. Discard text, like Discard take, leaves Idle with the microphone tap needed. The benchmark banner is errorContainer.
-
-**Discard take is final at once** (owner, 2026-11-11). From either choice: nothing inserted, nothing in History, late output ignored; the panel shows Idle at once and a new take needs the microphone tap (a rotation right after never starts one). No Undo in the panel; History's delete keeps its Undo. Lifecycle rule: [insert once, after Stop](docs/adr/0002-insert-once-after-stop.md).
-
-### Settings (`layout/settings.xml`)
-
-The shared toolbar structure: MaterialToolbar (64dp, "Dictation", title on the 24dp inset) and its 2dp rule outside the scroll; system bars inset the page. Rows on the 24dp inset, ≥64dp, separated by hairlines: Dictionary (term count) and History (saved count, "N saved", spoken "History · N"), counts in titleSmall before a chevron. A "Benchmark" section header over a 2dp rule, then a MaterialSwitch row, its explanation, "N recordings saved", and "Delete benchmark data" as an underlined error-colour text button with the trash glyph, behind a MaterialAlertDialog with a title.
-
-### Dictionary (`layout/dictionary*.xml`)
-
-Same toolbar and rule; explanation, a square search field (surfaceContainerHigh ground, no box mode, so Material never shifts its text at font 1.3× or 2×; magnifier, clear; the hint centred on the magnifier at every scale), count and languages in titleSmall over a 1dp ink rule; these four scroll away with the list and return on the first scroll up (`AppBarLayout`, `scroll|enterAlways`). Rows on the 24dp inset with hairlines and a 48dp trash. Portrait: a square extended Add term FAB filled primary like every other commit. Landscape: Add term is a top-bar `ic_add` action instead, so nothing covers rows or trash buttons. An empty dictionary shows the explanation and its state line only: no search, count, languages or rule. The add/edit bottom sheet (square, `BottomSheetDialog`). Portrait: the title, the commit button (Add / Done, ≥96dp) and Close in its header row over a 2dp rule; only the field and feedback scroll beneath (`NestedScrollView`, weight 1; the header never scrolls away). Landscape (`layout-land`): one compact header row of field (no floating label; "Word or phrase" is the placeholder and the pane title names the sheet), commit and Close, with the field's error directly under it inside the header, so the error shows above the keyboard at font 2×; feedback and the spelling hint scroll beneath the rule. The feedback line ("Only on this device") shares the helper and error inset (40dp) at every font scale: the app keeps Material's helper inset at 16dp and 4dp above from font 1.3× up. Fields set `flagNoExtractUi`. Semantics are unchanged: per-entry save, Undo Snackbar after delete, validation on the field ([PRODUCT.md](PRODUCT.md)).
-
-### History (`layout/history*.xml`, `menu/history.xml`, `HistoryActivity.kt`, `HistoryRows.kt`)
-
-- **List.** Header item "Audio is not stored." (scrolls away), then day headers (Today, Yesterday, "Mon 9 Nov"; with the year in other years) in titleSmall over a 1dp ink rule. Rows lead with the time (titleSmall), one 24dp mark slot under it, the preview (two lines, bodyLarge), a trailing 48dp trash. No text chips. A row is one accessibility node: "time, preview, mark sentence"; long-click is relabelled "Copy transcript", "Delete transcript" is a named action, the trash ("Delete transcript from <date>: <first words>") is the only nested target. Long-press copies the full transcript. Android confirms the release copy. The lab build shows “Copied to the lab clipboard”. Empty state: left-aligned title and hint, the same pattern as Dictionary's state line.
-- **Overflow menu.** "Marks explained" (info glyph; short enough to fit the popup at font 2×) then "Clear History…" (error colour), which keeps its confirmation dialog: a title, one plain sentence ("Deletes 4 saved transcripts and 1 take in progress. Clipboard copies and benchmark recordings stay.", naming only the parts that are non-zero), an error-coloured "Clear" beside a neutral Cancel, no Undo.
-- **Detail.** Title: the day. Meta "14:05 · 23 words" ("12 words so far" while recording). The mark's sentence is a 48dp button with the glyph and a chevron; it opens the marks sheet at that mark (highlighted, selected). Delete is a 48dp icon action at the end of the top bar, with a content description and tooltip. The transcript is selectable. Copying a selection in the lab also uses the lab clipboard.
-- **Marks sheet.** A square `BottomSheetDialog` on the plain surface: every mark with its glyph, name and one sentence, and "No mark — Finished and inserted." Opened from a detail line, that mark's row is surfaceContainer with a 4dp ink start bar (`drawable/mark_highlight.xml`).
-- **Delete model** (unchanged): one transcript, no dialog, the row goes at once, Snackbar Undo for 8 s; storage is touched when the window ends or the page is left.
-- **Status slot** (unchanged behaviour): one slot holds the page's own state as a plain line, else one pending warning as a secondaryContainer row with a 48dp Dismiss. Never two.
-- **Privacy.** Secure window (also the sheet). History keeps transcript text out of logs, intents and saved state. Release copies to the system clipboard as plain text, and lab copies stay in the app.
-
-## Elevation and motion
-
-Flat card: no shadows beyond Material's own sheet/Snackbar scrim. Motion is functional only: the recording ribbon follows loudness, the Preparing arc turns. With animations off both have a still form that reads correctly (static ring; segmented ring).
-
 ## Do's and Don'ts
 
 ### Do:
 
-- **Do** resolve theme roles; hex values only in `values/colors.xml`.
+- **Do** resolve theme roles; hex values only in `app/src/main/res/values/colors.xml`.
 - **Do** give every state words: status text, content descriptions and tooltips on icon-only buttons, one sentence per mark.
 - **Do** keep 48dp targets (56dp on the panel) and check font scale 2 in portrait and landscape.
-- **Do** keep Undo after deletion in History and Dictionary. **Don't** add an Undo window to the panel's Discard take (removed by the owner, 2026-11-11).
+- **Do** keep Undo after deletion in History and Dictionary.
 
 ### Don't:
 
 - **Don't** add DayNight resources, dynamic colour or a second theme.
 - **Don't** round corners (except the microphone disk and ring) or add shadows.
 - **Don't** put more than one mark on a row, or put transport glyphs in a mark slot.
+- **Don't** add an Undo window to the panel's Discard take (removed by the owner, 2026-11-11).
 - **Don't** add a global Save step to the per-entry editor or promise accuracy gains for new terms.
 
 Verification: host — `ThemeContrastTest`, `HistoryRowsTest`, `HistoryScreenTest`, `SettingsScreenTest`, `TakeControllerTest` (Discard final at once from both choices and through a rotation), `RenderPanelTest` (every panel state, mark after the status, private-field line in landscape at font 2), `PanelLayoutTest` (choice layout at font 2 portrait/landscape, landscape choice in the stage), `DictationProductionLifecycleTest` (the service: panel recreated on rotation, returned finishing panel); `RecordingPanelTest` and the panel gallery (`PanelGalleryTest`, images in `app/build/panel-gallery`); `SettingsHistoryScreenshotTest` (gallery images in `app/build/panel-gallery/after/screens`, portrait at font 1× and 2×: switch off/on, overflow menu, one detail per mark, marks sheet, clear dialog, warning dismissed through its button), `HistoryLayoutTest` (320dp at font 2×), `RecordingRingViewTest` (soft ink reaches outward and changes shape; stays inside a short stage), `DictionarySettingsTest` in `testBenchmark` (portrait list, search, duplicate error and commit target, in the default look and in light at font 1.3×; no captures), `DictionaryEditorRecoveryTest` (landscape sheet row and error, landscape list header and Add term, search hint and error inset at font 1.3×); device — `DictionarySettingsTest` in `androidTest` (`files/lab/dictionary-settings/phone-land-font2-*`: the add sheet in landscape at 2× with the keyboard's place drawn as a labelled block).
