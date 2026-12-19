@@ -2181,8 +2181,7 @@ class TakeControllerTest {
         await { frame().held }
         assertEquals(emptyList<String>(), back.written)
         assertNothingWritten()
-        controller.onSafeAction()
-        assertEquals(listOf("word word"), host.copied)
+        assertCopyHandsOverTheTextAndLeaves("word word")
     }
 
     @Test fun theTakesFieldReturningDuringTheStopWaitAfterTheHoldSettledInsertsNothingAndTheTextIsHeld() {
@@ -2196,8 +2195,7 @@ class TakeControllerTest {
         await { frame().held }
         assertEquals(emptyList<String>(), back.written)
         assertNothingWritten()
-        controller.onSafeAction()
-        assertEquals(listOf("word"), host.copied)
+        assertCopyHandsOverTheTextAndLeaves()
     }
 
     @Test fun theTakesFieldStartingInputAfterTheTextWasHeldInsertsNothing() {

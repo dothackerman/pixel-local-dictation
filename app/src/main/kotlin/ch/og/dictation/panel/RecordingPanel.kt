@@ -68,10 +68,10 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
 
     if (!overStage && choice is LinearLayout) placeChoice(panel, choice, inStage = held)
     val blank = panel.findViewById<TextView>(R.id.blank_space)
-    val yields = resources.getBoolean(R.bool.panel_blank_yields_to_notice)
+    val blankYieldsToNotice = resources.getBoolean(R.bool.panel_blank_yields_to_notice)
     val lines = when {
-        !overStage -> if (held || (frame.notice != null && yields)) BLANK_LINES - 1 else BLANK_LINES
-        yields -> if (frame.notice != null) BLANK_LINES - 1 else BLANK_LINES
+        !overStage && held || blankYieldsToNotice && frame.notice != null -> BLANK_LINES - 1
+        !overStage || blankYieldsToNotice -> BLANK_LINES
         else -> null
     }
     if (lines != null) blank?.setLines(lines)

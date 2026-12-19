@@ -127,6 +127,19 @@ class RotationProbeCompletionTest {
         } finally { RotationTrace.abortProbe() }
     }
 
+    @Test fun continuityProbeRecordsRecognizedChunkPosition() {
+        val file = Files.createTempDirectory("rotation-recognition").resolve("trace.jsonl").toFile()
+        RotationTrace.beginProbe("demo52-hidden", recordRecognition = true)
+        try {
+            val trace = RotationTrace(file)
+            trace.event(RotationEvent.CHUNK_RECOGNIZED, take = 1, detail = mapOf("sampleStart" to 32_000L))
+            assertTrue(trace.flush())
+            val row = JSONObject(file.readLines().single())
+            assertEquals(RotationEvent.CHUNK_RECOGNIZED.name, row.getString("event"))
+            assertEquals(32_000L, row.getLong("sampleStart"))
+        } finally { RotationTrace.abortProbe() }
+    }
+
     @Test fun rowsIdentifyNamedRunWithoutContentFields() {
         val file = Files.createTempDirectory("rotation-metadata").resolve("trace.jsonl").toFile()
         RotationTrace.beginProbe("app-finishing-rotation", "run-123")

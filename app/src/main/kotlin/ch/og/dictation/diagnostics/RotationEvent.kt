@@ -21,4 +21,5 @@ enum class RotationEvent {
     CAPTURE_RESUMED,
     FIELD_JUDGED,
     COMMIT_VERIFIED,
+    CHUNK_RECOGNIZED,
 }

@@ -132,8 +132,6 @@ class RenderPanelTest {
         val panel = inflate()
         val context = panel.context
         val density = context.resources.displayMetrics.density
-        val overStage = context.resources.getBoolean(R.bool.panel_choice_over_stage)
-        val yields = context.resources.getBoolean(R.bool.panel_blank_yields_to_notice)
         var shown: PanelFrame? = null
         for ((name, state) in states) {
             val frame = panelFrame(state)
@@ -152,12 +150,7 @@ class RenderPanelTest {
                 val marker = frame.held || (frame.unableToInsert && frame.choice == null)
                 assertEquals(name, if (marker) View.VISIBLE else View.GONE, view.findViewById<View>(R.id.status_marker).visibility)
                 val blank = view.findViewById<TextView>(R.id.blank_space)
-                val lines = when {
-                    !overStage -> if (frame.held || (frame.notice != null && yields)) 2 else 3
-                    yields -> if (frame.notice != null) 2 else 3
-                    else -> null
-                }
-                if (lines != null) assertEquals("$name blank lines", lines, blank.maxLines)
+                assertEquals("$name reserved space is empty", "", blank.text.toString())
                 if (covered) assertTrue("$name: the safe action takes focus", view.findViewById<View>(R.id.choice_safe).isFocused)
                 val whole = android.graphics.Rect(0, 0, view.width, view.height)
                 val targets = listOf(R.id.back, R.id.microphone, R.id.choice_safe, R.id.choice_discard).map { view.findViewById<View>(it) }

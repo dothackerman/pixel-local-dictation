@@ -114,6 +114,7 @@ class TakeTranscriber(
                 texts.add(text)
                 val joined = written(joinChunks(texts, post.seamCapitalize))
                 deliver.execute { if (!cancelled && deliveredChunk.getAndUpdate { previous -> maxOf(previous, id) } < id) {
+                    timeline?.emit(TimelineEvent("chunkRecognized", chunkId = id, sampleStart = start))
                     if (!usablePreview) { usablePreview = true; timeline?.emit(TimelineEvent("firstUsablePreview", chunkId = id)) }
                     onPreview(joined)
                     onTimedPreview?.invoke(joined, end)
