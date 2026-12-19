@@ -16,7 +16,7 @@ interface TakeCapture {
 class CaptureReleaseUnconfirmed : Exception()
 
 interface TakeOutput {
-    fun preview(text: String)
+    fun preview(text: String) {}
     fun preview(text: String, sourceEndSample: Long?) = preview(text)
     fun captureReleaseFailed() {}
     fun startHistory(eligible: Boolean) {}

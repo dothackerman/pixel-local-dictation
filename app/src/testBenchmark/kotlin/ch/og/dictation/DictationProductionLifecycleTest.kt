@@ -60,7 +60,6 @@ class DictationProductionLifecycleTest {
     private fun service(info: EditorInfo) = bench.service(info)
     private fun feed(input: FakeMicrophone, sample: Short, count: Int) = bench.feed(input, sample, count)
     private fun editor(privateField: Boolean = false) = bench.editor(privateField)
-    private fun preview(view: View) = view.findViewById<TextView>(R.id.preview).text.toString()
     private fun status(view: View) = view.findViewById<TextView>(R.id.status).text.toString()
     private fun button(view: View) = view.findViewById<ImageButton>(R.id.microphone)
 
@@ -163,12 +162,10 @@ class DictationProductionLifecycleTest {
         val (service, view) = service(editor(privateField = true))
         feed(input, 20000, 1)
         decode.drain(); pump()
-        assertEquals("private speech", preview(view))
 
         val landscape = bench.configure(service, "+land")
         assertNotSame(view, landscape)
         assertEquals(service.getString(R.string.status_recording), status(landscape))
-        assertEquals("private speech", preview(landscape))
         assertTrue(button(landscape).isEnabled)
         assertEquals(service.getString(R.string.stop_recording), button(landscape).contentDescription.toString())
         val notice = landscape.findViewById<TextView>(R.id.retention_notice)
@@ -179,17 +176,46 @@ class DictationProductionLifecycleTest {
 
         feed(input, 20000, 2)
         decode.drain(); pump()
-        assertEquals("private speech private speech", preview(landscape))
         val portrait = bench.configure(service, "+port")
         assertEquals(service.getString(R.string.status_recording), status(portrait))
-        assertEquals("private speech private speech", preview(portrait))
         assertEquals(0, input.releases.get())
         button(portrait).performClick()
         await { input.releases.get() == 1 }
         await { decode.drain(); commits == 1 }
         settleHistory()
+        assertEquals(listOf("private speech private speech"), bench.firstField.getValue(service).inserted)
         assertEquals(1, commits)
         assertEquals(1, input.starts.get())
+    }
+
+    private fun textsOn(view: View): List<String> =
+        listOfNotNull((view as? TextView)?.text?.toString(), view.contentDescription?.toString()) +
+            ((view as? android.view.ViewGroup)?.let { group -> (0 until group.childCount).flatMap { textsOn(group.getChildAt(it)) } }
+                ?: emptyList())
+
+    private fun assertNoWordsOn(panel: View) =
+        assertEquals(emptyList<String>(), textsOn(panel).filter { "speech" in it })
+
+    @Test fun noPanelShowsTheTakesWordsAcrossRotationsOrWithHeldText() {
+        val input = FakeMicrophone()
+        bench.plug(input)
+        val (service, view) = service(editor())
+        feed(input, 20000, 1)
+        decode.drain(); pump()
+        assertNoWordsOn(view)
+        val landscape = bench.configure(service, "+land")
+        assertNoWordsOn(landscape)
+        val portrait = bench.configure(service, "+port")
+        assertNoWordsOn(portrait)
+        bench.accepts = false
+        button(portrait).performClick()
+        await { input.releases.get() == 1 }
+        await { decode.drain(); settleHistory(); portrait.findViewById<View>(R.id.choice).visibility == View.VISIBLE }
+        assertNoWordsOn(portrait)
+        val heldLandscape = bench.configure(service, "+land")
+        assertNoWordsOn(heldLandscape)
+        heldLandscape.findViewById<View>(R.id.choice_safe).performClick()
+        assertEquals("private speech", bench.copied())
     }
 
     @Test fun rotationDuringStopWaitKeepsFinishingAndInsertsOnce() {
@@ -351,7 +377,6 @@ class DictationProductionLifecycleTest {
         val saved = rows().single()
         feed(original, 1000, 2)
         old.onFinishInputView(true)
-        assertEquals("", preview(oldView))
         await { !MicrophoneOwner.state().occupied }
         await { status(oldView).startsWith(old.getString(R.string.status_unable_insert)) }
         bench.destroy(old)
@@ -366,11 +391,9 @@ class DictationProductionLifecycleTest {
         assertEquals("old speech old speech", recovered.text)
         assertEquals(HistoryCompletion.INTERRUPTED, recovered.completion)
         assertEquals(recordingStatus, status(view))
-        assertEquals("", preview(view))
         assertEquals(0, commits)
         feed(next, 20000, 3)
         decode.drain(); settleHistory()
-        assertEquals("private speech", preview(view))
         assertEquals(listOf(saved.id), rows().map { it.id })
         assertEquals(0, commits)
     }

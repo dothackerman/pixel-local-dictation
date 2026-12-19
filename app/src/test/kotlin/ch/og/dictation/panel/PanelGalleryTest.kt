@@ -15,10 +15,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PanelGalleryTest {
-    private val words = PanelPreview.tail("… zwei Hokkaido, eine Zwiebel, ein Stück Ingwer und Kokosmilch. " +
-        "And please bring fresh coriander on Saturday. ".repeat(3).trim())
-    private val states = (PanelStates.all(words, words) +
-        ("recording-banner" to PanelState(PanelPhase.RECORDING, running = true, preview = words, banner = true, ringLive = true)))
+    private val states = (PanelStates.all() +
+        ("recording-banner" to PanelState(PanelPhase.RECORDING, running = true, banner = true, ringLive = true)))
         .map { (name, state) -> name to panelFrame(state) }
 
     @Test fun everyPanelStateInEveryLookIsRenderedToTheGallery() {

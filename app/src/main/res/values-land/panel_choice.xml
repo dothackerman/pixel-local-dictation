@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <bool name="panel_choice_over_stage">false</bool>
-    <bool name="panel_preview_yields_to_notice">true</bool>
+    <bool name="panel_blank_yields_to_notice">true</bool>
     <dimen name="panel_notice_gap">0dp</dimen>
 </resources>

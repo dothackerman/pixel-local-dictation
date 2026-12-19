@@ -16,7 +16,7 @@ import android.widget.TextView
 import androidx.appcompat.widget.TooltipCompat
 import kotlin.math.roundToInt
 
-private const val PREVIEW_LINES = 3
+private const val BLANK_LINES = 3
 
 @Volatile internal var onPanelFrame: ((frame: PanelFrame, fresh: Boolean) -> Unit)? = null
 
@@ -26,11 +26,6 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     if (ring != null && ring.following !== ringTarget) ring.follow(ringTarget)
     if (frame == shown) return frame
     onPanelFrame?.invoke(frame, shown == null)
-    val preview = panel.findViewById<TextView>(R.id.preview)
-    if (shown != null && frame == shown.copy(preview = frame.preview)) {
-        preview?.let { bindPreview(it, frame.preview) }
-        return frame
-    }
     val context = panel.context
     val resources = context.resources
     val open = frame.choice
@@ -41,7 +36,6 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     panel.findViewById<View>(R.id.benchmark_banner)?.visibility = if (frame.banner) View.VISIBLE else View.GONE
     val notice = panel.findViewById<TextView>(R.id.retention_notice)
     notice?.let { bindNotice(it, frame.notice) }
-    preview?.let { bindPreview(it, frame.preview) }
 
     val choice = panel.findViewById<View>(R.id.choice)
     choice?.visibility = if (open != null || held) View.VISIBLE else View.GONE
@@ -73,13 +67,14 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
     }
 
     if (!overStage && choice is LinearLayout) placeChoice(panel, choice, inStage = held)
-    val yields = resources.getBoolean(R.bool.panel_preview_yields_to_notice)
+    val blank = panel.findViewById<TextView>(R.id.blank_space)
+    val blankYieldsToNotice = resources.getBoolean(R.bool.panel_blank_yields_to_notice)
     val lines = when {
-        !overStage -> if (held || (frame.notice != null && yields)) PREVIEW_LINES - 1 else PREVIEW_LINES
-        yields -> if (frame.notice != null) PREVIEW_LINES - 1 else PREVIEW_LINES
+        !overStage && held || blankYieldsToNotice && frame.notice != null -> BLANK_LINES - 1
+        !overStage || blankYieldsToNotice -> BLANK_LINES
         else -> null
     }
-    if (lines != null) preview?.let { it.minLines = lines; it.maxLines = lines }
+    if (lines != null) blank?.setLines(lines)
 
     val covered = open != null || held
     val disk = if (covered || frame.preparing) View.INVISIBLE else View.VISIBLE
@@ -92,11 +87,7 @@ fun renderPanel(panel: View, frame: PanelFrame, shown: PanelFrame?, feedback: Re
         contentDescription = context.getString(frame.microphoneLabel)
     }
     panel.findViewById<View>(R.id.processing)?.visibility = if (frame.preparing && !covered) View.VISIBLE else View.GONE
-    preview?.visibility = when {
-        !covered || held -> View.VISIBLE
-        overStage -> View.VISIBLE
-        else -> View.GONE
-    }
+    blank?.visibility = if (!covered || held || overStage) View.VISIBLE else View.GONE
     panel.findViewById<ImageView>(R.id.status_marker)?.apply {
         visibility = if (held || (frame.unableToInsert && open == null)) View.VISIBLE else View.GONE
         if (frame.unableToInsert || held) setImageResource(if (frame.uncertain) R.drawable.ic_marker_uncertain else R.drawable.ic_marker_not_inserted)
@@ -137,23 +128,4 @@ private fun placeChoice(panel: View, choice: LinearLayout, inStage: Boolean) {
     }
     choice.orientation = if (inStage) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
     choice.findViewById<View>(R.id.choice_gap)?.visibility = if (inStage) View.GONE else View.VISIBLE
-}
-
-internal fun bindPreview(view: TextView, text: CharSequence) {
-    if (view.getTag(R.id.preview) == null) {
-        view.setTag(R.id.preview, true)
-        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> showEnd(v as TextView) }
-    }
-    view.text = text
-    showEnd(view)
-}
-
-private fun showEnd(view: TextView) {
-    val layout = view.layout ?: return
-    val box = view.height - view.compoundPaddingTop - view.compoundPaddingBottom
-    if (layout.lineCount == 0 || box <= 0) return
-    val bottom = layout.getLineBottom(layout.lineCount - 1)
-    var first = layout.lineCount - 1
-    while (first > 0 && bottom - layout.getLineTop(first - 1) <= box) first--
-    view.scrollTo(0, layout.getLineTop(first))
 }

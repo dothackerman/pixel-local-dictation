@@ -15,20 +15,20 @@ class FrameTextTest {
 
     @Test fun aRecordingFrameIsOneReadableLine() {
         val frame = PanelFrame(stopGlyph = true, backLabel = R.string.discard_recording, status = R.string.status_recording,
-            microphoneEnabled = true, microphoneLabel = R.string.stop_recording, preview = "first words", ringLive = true)
+            microphoneEnabled = true, microphoneLabel = R.string.stop_recording, ringLive = true)
         assertEquals("[new panel] status_recording | microphone on: stop_recording | back: discard_recording | " +
-            "stopGlyph ringLive | preview: \"first words\"", FrameText.line(frame, fresh = true, resources))
+            "stopGlyph ringLive", FrameText.line(frame, fresh = true, resources))
     }
 
     @Test fun everyFieldReadsBackAsWritten() {
         val frames = listOf(
             PanelFrame(),
             PanelFrame(choice = PanelChoice.RECORDING, stopGlyph = true, backLabel = R.string.continue_recording, status = R.string.status_paused,
-                microphoneLabel = R.string.status_paused, preview = "a | preview: \"quoted\" line\nand another", notice = R.string.retention_field_off),
+                microphoneLabel = R.string.status_paused, notice = R.string.retention_field_off),
             PanelFrame(choice = PanelChoice.FINISHING, backLabel = R.string.keep_finishing, status = R.string.status_finishing_choice, banner = true),
             PanelFrame(preparing = true, backLabel = R.string.back_hold_and_choose, status = R.string.status_finishing),
             PanelFrame(unableToInsert = true, status = R.string.status_unable_insert, microphoneEnabled = true, microphoneLabel = R.string.start_recording),
-            PanelFrame(held = true, uncertain = true, backLabel = R.string.back_discard_text, status = R.string.status_back_warning, preview = "held"),
+            PanelFrame(held = true, uncertain = true, backLabel = R.string.back_discard_text, status = R.string.status_back_warning),
         )
         for (frame in frames) for (fresh in listOf(true, false)) {
             val line = FrameText.line(frame, fresh, resources)

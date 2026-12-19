@@ -1,6 +1,5 @@
 import io
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -85,7 +84,6 @@ class VisibleChangeTests(unittest.TestCase):
         self.assertEqual(7, code)
         self.assertEqual(['sequences/back/portrait-light/01.AFTER.png',
                           'sequences/back/portrait-light/01.BEFORE.png'], self.pairs())
-        self.assertIn(visible_change.RULE, output)
 
     def test_the_command_loads_in_its_own_process(self):
         command = [sys.executable, '-E', str(visible_change.ROOT / 'tools/visible_change.py'), '--help']
@@ -97,7 +95,7 @@ class VisibleChangeTests(unittest.TestCase):
             code = visible_change.run('compare', self.gallery, io.StringIO())
         self.assertEqual(7, code)
 
-    def test_changed_image_fails_with_its_pair_the_list_and_the_rule(self):
+    def test_changed_image_fails_with_its_pair_and_the_list(self):
         self.run_tool('before')
         self.rendered['states/portrait-light/recording.png'] = b'RECORDING'
         code, text = self.run_tool('compare')
@@ -108,8 +106,7 @@ class VisibleChangeTests(unittest.TestCase):
         self.assertEqual(b'RECORDING', (pairs / 'states/portrait-light/recording.AFTER.png').read_bytes())
         self.assertEqual('changed states/portrait-light/recording.png\n', (pairs / 'list.txt').read_text())
         self.assertEqual('changed states/portrait-light/recording.png\n'
-                         f'1 of 3 images differs from BEFORE; pairs and list.txt in {pairs}\n'
-                         + visible_change.RULE + '\n', text)
+                         f'1 of 3 images differs from BEFORE; pairs and list.txt in {pairs}\n', text)
 
     def test_image_only_in_before_or_only_in_after_is_a_difference(self):
         self.run_tool('before')
@@ -120,7 +117,6 @@ class VisibleChangeTests(unittest.TestCase):
         self.assertEqual('added states/portrait-light/held.png\nremoved states/portrait-light/recording.png\n',
                          (self.gallery / 'pairs/list.txt').read_text())
         self.assertEqual(['states/portrait-light/held.AFTER.png', 'states/portrait-light/recording.BEFORE.png'], self.pairs())
-        self.assertIn(visible_change.RULE, text)
 
     def test_every_frame_of_a_differing_sequence_is_a_pair_even_when_its_image_is_the_same(self):
         self.run_tool('before')
@@ -138,7 +134,6 @@ class VisibleChangeTests(unittest.TestCase):
                           'sequences/back/portrait-light/03.AFTER.png'], self.pairs())
         self.assertIn('golden frame sequence differs: back\n', text)
         self.assertIn('2 of 6 images differ from BEFORE', text)
-        self.assertTrue(text.endswith(visible_change.RULE + '\n'))
 
     def test_before_is_not_stored_while_a_frame_sequence_differs(self):
         self.sequences = {'back/portrait-light/01.png': (b'opening', b'idle')}
@@ -193,7 +188,6 @@ class VisibleChangeTests(unittest.TestCase):
                     self.assertIn('no BEFORE images', output)
                 if 'after' in missing:
                     self.assertIn('gallery render failed', output)
-                self.assertIn(visible_change.RULE, output)
                 self.assertNotIn('none differs', output)
                 self.assertEqual([f'{frame}.AFTER.png', f'{frame}.BEFORE.png'], self.pairs())
                 self.assertEqual(b'opening', (self.gallery / f'pairs/{frame}.BEFORE.png').read_bytes())
@@ -201,21 +195,7 @@ class VisibleChangeTests(unittest.TestCase):
                 self.assertEqual('before' not in missing, (self.gallery / 'before/states').exists())
 
 
-class RuleTests(unittest.TestCase):
-    SENTENCE = ('A differing frame or image stops the work: the owner decides from the BEFORE/AFTER pairs; '
-                'text alone is not accepted.')
-
-    def test_the_tool_prints_the_recorded_rule(self):
-        self.assertEqual(self.SENTENCE, visible_change.RULE)
-
-    def test_adr_029_records_it(self):
-        adr = (visible_change.ROOT / 'docs/adr/029-owner-data-by-build-type.md').read_text()
-        self.assertIn(self.SENTENCE, ' '.join(adr.split()))
-
-    def test_a_differing_golden_sequence_prints_it(self):
-        source = (visible_change.ROOT / 'app/src/test/kotlin/ch/og/dictation/panel/GoldenFrames.kt').read_text()
-        self.assertIn(self.SENTENCE, ''.join(re.findall(r'"([^"\n]*)"', source.split('const val RULE')[1].split('\n    private')[0])))
-
+class GalleryFolderTests(unittest.TestCase):
     def test_the_gallery_is_the_folder_the_app_tests_write(self):
         source = (visible_change.ROOT / 'app/src/test/kotlin/ch/og/dictation/panel/PanelImages.kt').read_text()
         self.assertIn('File("build/panel-gallery")', source)

@@ -139,7 +139,7 @@ def marker_layout(app, test=None):
 
     match = MARKER.fullmatch(app['marker'] or '')
     if not match:
-        raise Refused('app APK has no build marker: a build from before ADR-029 reaches owner data'
+        raise Refused('app APK has no build marker: a build without one can reach owner data'
                       if app['marker'] is None else 'app APK has a malformed build marker')
     layout = match.group(1)
     if app['debuggable'] != (layout == 'test'):

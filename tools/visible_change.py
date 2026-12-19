@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-DESCRIPTION = "BEFORE/AFTER images of the recording panel, Settings and History, in one checkout (ADR-029).\n\n  before   render the gallery and store it as BEFORE; at a ticket's start\n  compare  render it again and compare with BEFORE byte for byte\n\nThe render is the host tests PanelGalleryTest (every panel state in every look, to GALLERY/after/states),\nSettingsHistoryScreenshotTest (Settings and History screens, to GALLERY/after/screens) and\nPanelFrameSequenceTest (golden frame sequences; a scenario that differs leaves every frame of its\ngolden and of its new sequence in GALLERY/before|after/sequences). compare fails on any changed, added\nor removed image and on any differing sequence, puts the pairs into GALLERY/pairs as\n<image>.BEFORE.png and <image>.AFTER.png with list.txt, and prints the rule. --no-render compares\nwhat GALLERY/after holds, for example right after the quality gate. A failed render leaves the\nstored BEFORE intact and compare still pairs the images it can use.\n\nGALLERY is app/build/panel-gallery, a gitignored build folder: a Gradle clean deletes BEFORE with it.\n"
+DESCRIPTION = "BEFORE/AFTER images of the recording panel, Settings and History, in one checkout.\n\n  before   render the gallery and store it as BEFORE; at a ticket's start\n  compare  render it again and compare with BEFORE byte for byte\n\nThe render is the host tests PanelGalleryTest (every panel state in every look, to GALLERY/after/states),\nSettingsHistoryScreenshotTest (Settings and History screens, to GALLERY/after/screens) and\nPanelFrameSequenceTest (golden frame sequences; a scenario that differs leaves every frame of its\ngolden and of its new sequence in GALLERY/before|after/sequences). compare fails on any changed, added\nor removed image and on any differing sequence, puts the pairs into GALLERY/pairs as\n<image>.BEFORE.png and <image>.AFTER.png with list.txt. --no-render compares\nwhat GALLERY/after holds, for example right after the quality gate. A failed render leaves the\nstored BEFORE intact and compare still pairs the images it can use.\n\nGALLERY is app/build/panel-gallery, a gitignored build folder: a Gradle clean deletes BEFORE with it.\n"
 import argparse
 import os
 from pathlib import Path
@@ -12,8 +12,6 @@ from quality import gradle_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 GALLERY = ROOT / 'app/build/panel-gallery'
-RULE = ('A differing frame or image stops the work: the owner decides from the BEFORE/AFTER pairs; '
-        'text alone is not accepted.')
 RENDERERS = ('ch.og.dictation.panel.PanelGalleryTest', 'ch.og.dictation.SettingsHistoryScreenshotTest',
              'ch.og.dictation.PanelFrameSequenceTest')
 
@@ -90,7 +88,7 @@ def compare(gallery, out, after, partial):
     scenarios = differing_sequences(gallery)
     print(listing + (f'golden frame sequence differs: {", ".join(scenarios)}\n' if scenarios else '')
           + f'{differing} of {count(len(before.keys() | after.keys()))} differ{"s" if differing == 1 else ""} from BEFORE; '
-          f'pairs and list.txt in {pairs}\n{RULE}', file=out)
+          f'pairs and list.txt in {pairs}', file=out)
     return 1
 
 

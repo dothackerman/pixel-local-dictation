@@ -1,19 +1,18 @@
 > open on a text field
-[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard | preview: ""
-status_idle | microphone on: start_recording | back: back_to_keyboard | preview: ""
-status_opening | microphone off: status_opening | back: back_to_keyboard | preview: ""
-status_opening | microphone off: status_opening | back: back_to_keyboard | ringLive | preview: ""
-status_opening | microphone off: status_opening | back: discard_recording | stopGlyph ringLive | preview: ""
-status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive | preview: ""
+[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard
+status_idle | microphone on: start_recording | back: back_to_keyboard
+status_opening | microphone off: status_opening | back: back_to_keyboard
+status_opening | microphone off: status_opening | back: back_to_keyboard | ringLive
+status_opening | microphone off: status_opening | back: discard_recording | stopGlyph ringLive
+status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive
 > speech
-status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive | preview: "first words"
 > Back arrow
-status_recording | microphone on: stop_recording | back: continue_recording | choice: RECORDING | stopGlyph | preview: "first words"
-status_paused | microphone off: status_paused | back: continue_recording | choice: RECORDING | stopGlyph | preview: "first words"
+status_recording | microphone on: stop_recording | back: continue_recording | choice: RECORDING | stopGlyph
+status_paused | microphone off: status_paused | back: continue_recording | choice: RECORDING | stopGlyph
 > Discard take
-status_paused | microphone off: status_paused | back: discard_recording | stopGlyph | preview: ""
-status_stopping_recording | microphone off: status_stopping_recording | back: discard_recording | stopGlyph | preview: ""
+status_paused | microphone off: status_paused | back: discard_recording | stopGlyph
+status_stopping_recording | microphone off: status_stopping_recording | back: discard_recording | stopGlyph
 > microphone released
-status_stopping_recording | microphone off: status_stopping_recording | back: back_to_keyboard | preview: ""
-status_idle | microphone on: start_recording | back: back_to_keyboard | preview: ""
+status_stopping_recording | microphone off: status_stopping_recording | back: back_to_keyboard
+status_idle | microphone on: start_recording | back: back_to_keyboard
 > late output

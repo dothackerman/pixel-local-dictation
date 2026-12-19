@@ -2,6 +2,6 @@
 <resources>
     <bool name="panel_choice_over_stage">true</bool>
     <dimen name="choice_gap">60dp</dimen>
-    <bool name="panel_preview_yields_to_notice">false</bool>
+    <bool name="panel_blank_yields_to_notice">false</bool>
     <dimen name="panel_notice_gap">4dp</dimen>
 </resources>

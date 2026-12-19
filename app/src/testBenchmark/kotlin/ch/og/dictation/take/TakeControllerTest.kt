@@ -162,12 +162,18 @@ class TakeControllerTest {
     private var opened = 0
     private var recorderFails = false
     private val outputs = mutableListOf<TakeOutput>()
+    private var heard = ""
     private val engine = Engine.prepared(runtime)
     private val opener = TakeOpener { start ->
         if (recorderFails) error("synthetic recorder failure")
         opened++
         outputs += start.output
-        openTake(start, Recorder { input }, engine, { HistoryStore(File(folder, "history")) },
+        heard = ""
+        val listening = object : TakeOutput by start.output {
+            override fun preview(text: String) { heard = text }
+        }
+        openTake(TakeStart(listening, start.trace, start.feedback, start.onStarted, start.onInterrupted,
+            start.executor, start.retentionEligible, start.notice), Recorder { input }, engine, { HistoryStore(File(folder, "history")) },
             Executor { if (holdHistory) heldHistory.add(it) else it.run() })
     }
     private val controllers = mutableMapOf<TakeController, Boolean>()
@@ -222,7 +228,7 @@ class TakeControllerTest {
         openPanel()
         scheduler.drain()
         input.say()
-        await { host.frames.last().preview == "word" }
+        await { heard == "word" }
         assertEquals("nothing is written before Stop", emptyList<String>(), field.written)
         controller.microphonePressed()
         assertEquals(R.string.status_finishing, host.frames.last().status)
@@ -246,7 +252,7 @@ class TakeControllerTest {
         assertEquals("the panel's geometry is observed for the take it opened", listOf<String?>("startup-1"), geometryTakes)
         scheduler.drain()
         input.say()
-        await { host.frames.last().preview == "word" }
+        await { heard == "word" }
         controller.microphonePressed()
         await { !controller.takeActive && !MicrophoneOwner.state().occupied }
         assertEquals("an ended take leaves no id behind", null, controller.startupTake)
@@ -294,7 +300,7 @@ class TakeControllerTest {
         openPanel()
         scheduler.drain()
         input.say()
-        await { host.frames.last().preview == "word" }
+        await { heard == "word" }
     }
 
     private fun awaitTakeEnded() = await { !controller.takeActive && !MicrophoneOwner.state().occupied }
@@ -349,7 +355,6 @@ class TakeControllerTest {
         assertTrue(frame.held)
         assertTrue("Insertion uncertain, not \"not inserted\"", frame.uncertain)
         assertEquals(R.string.status_unconfirmed, frame.status)
-        assertEquals("word", frame.preview)
         assertEquals(0, host.returns)
         assertTrue(historyRows().single().delivery != HistoryDelivery.ACCEPTED)
         controller.onSafeAction()
@@ -383,7 +388,6 @@ class TakeControllerTest {
         scheduler.advance(100)
         val frame = host.frames.last()
         assertFalse(frame.held)
-        assertEquals("", frame.preview)
         assertTrue(frame.unableToInsert)
         assertEquals(R.string.status_unable_insert, frame.status)
         assertEquals(0, host.returns)
@@ -420,7 +424,6 @@ class TakeControllerTest {
         assertEquals(R.string.status_recording, host.frames.last().status)
         val shown = host.frames.last()
         val earlier = outputs.first()
-        earlier.preview("earlier take")
         earlier.captureReleaseFailed()
         assertFalse("no authority for a take that is not the newest", earlier.commit("earlier take"))
         assertFalse(earlier.returnToKeyboard())
@@ -431,7 +434,7 @@ class TakeControllerTest {
         assertEquals(listOf("word"), field.written)
         assertEquals(1, host.returns)
         input.say()
-        await { host.frames.last().preview == "word" }
+        await { heard == "word" }
         controller.microphonePressed()
         await { host.returns == 2 }
         assertEquals(listOf("word", " word"), field.written)
@@ -445,7 +448,7 @@ class TakeControllerTest {
                 listOf("status:idle", "status:opening")),
             Triple("the platform recording started", { scheduler.drain() },
                 listOf("status:recording")),
-            Triple("speech", { input.say(); await { host.frames.last().preview == "word" } },
+            Triple("speech", { input.say(); await { heard == "word" } },
                 emptyList()),
             Triple("Stop", { controller.microphonePressed() },
                 listOf("status:finishing")),
@@ -504,7 +507,7 @@ class TakeControllerTest {
             "input starts on the editor" to { controller.inputStart(EditorRetention.ELIGIBLE, FIELD_PACKAGE, FIELD) },
             "the panel is shown" to { controller.inputViewStart(); controller.editorEvent(EditorEvent.INPUT_VIEW_START) },
             "the platform recording started" to { scheduler.drain() },
-            "speech" to { input.say(); await { host.frames.last().preview == "word" } },
+            "speech" to { input.say(); await { heard == "word" } },
             "rotation" to { rotateAndSettle() },
             "Stop" to { field.shows = false; controller.microphonePressed() },
             "text prepared" to { awaitTakeEnded() },
@@ -552,12 +555,10 @@ class TakeControllerTest {
         assertEquals("at once, while the microphone is released", "stopping", status())
         assertFalse(host.frames.last().stopGlyph)
         assertFalse(host.frames.last().microphoneEnabled)
-        assertEquals("", host.frames.last().preview)
         awaitInterruptedInHistory()
         assertNothingWritten()
         assertTrue("the text is not lost: the panel holds it", host.frames.last().held)
         assertEquals("unable_history", status())
-        assertEquals("word", host.frames.last().preview)
         assertEquals(1, opened)
         controller.onDiscardAction()
         assertFalse(MicrophoneOwner.state().explicitStartRequired)
@@ -631,7 +632,6 @@ class TakeControllerTest {
         awaitInterruptedInHistory()
         await { host.frames.last().unableToInsert }
         assertFalse("a lock never keeps the text in the panel", host.frames.last().held)
-        assertEquals("", host.frames.last().preview)
         val saved = historyRows().single()
         restartInput()
         controller.inputViewStart()
@@ -647,7 +647,7 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         input.say()
-        await { host.frames.last().preview == "word" }
+        await { heard == "word" }
         controller.screenOff()
         awaitTakeEnded()
         await { host.frames.last().microphoneEnabled }
@@ -656,7 +656,6 @@ class TakeControllerTest {
         scheduler.drain()
         val frame = host.frames.last()
         assertFalse(frame.held)
-        assertEquals("", frame.preview)
         assertEquals(null, frame.choice)
         assertTrue(historyRows().isEmpty())
         assertEquals(1, opened)
@@ -743,7 +742,7 @@ class TakeControllerTest {
         scheduler.drain()
         assertEquals("recording", status())
         input.say()
-        await { host.frames.last().preview == "word" }
+        await { heard == "word" }
         assertTrue(controller.takeActive)
         assertNothingWritten()
     }
@@ -768,7 +767,7 @@ class TakeControllerTest {
         earlierEnd!!.run()
         scheduler.drain()
         input.say()
-        await { host.frames.last().preview == "word" }
+        await { heard == "word" }
         assertEquals("recording", status())
         assertTrue(controller.takeActive)
         assertNothingWritten()
@@ -802,7 +801,6 @@ class TakeControllerTest {
         recordingWithSpeech()
         val saved = historyRows().single()
         hidePanel()
-        assertEquals("", host.frames.last().preview)
         destroy(controller)
         gate.countDown()
         await { MicrophoneOwner.state().releaseFailed }
@@ -829,7 +827,7 @@ class TakeControllerTest {
         scheduler.drain()
         assertEquals("recording", status(replacementHost))
         input.say()
-        await { replacementHost.frames.last().preview == "word" }
+        await { heard == "word" }
         assertEquals("a private field's take is not kept", listOf(saved.id), historyRows().map { it.id })
         assertEquals(emptyList<String>(), field.written)
         assertEquals(0, host.returns + replacementHost.returns)
@@ -882,7 +880,6 @@ class TakeControllerTest {
         val frame = frame()
         assertEquals("no choice after Discard", null, frame.choice)
         assertEquals("idle", status())
-        assertEquals("", frame.preview)
         assertTrue("the microphone is ready for a new take", frame.microphoneEnabled)
         assertEquals(R.string.start_recording, frame.microphoneLabel)
         assertEquals(R.string.back_to_keyboard, frame.backLabel)
@@ -919,14 +916,14 @@ class TakeControllerTest {
         assertTrue("paused, the microphone stays this take's", MicrophoneOwner.state().occupied)
         input.say()
         scheduler.drain()
-        assertEquals("word", frame().preview)
+        assertEquals("word", heard)
         controller.onSafeAction()
         assertEquals(null, frame().choice)
         assertEquals(2, input.starts.get())
         assertEquals("recording", status())
         assertTrue(frame().microphoneEnabled && frame().stopGlyph && frame().ringLive)
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         assertEquals(saved, historyRows().single().id)
         controller.microphonePressed()
         await { host.returns == 1 }
@@ -953,7 +950,7 @@ class TakeControllerTest {
         assertEquals(3, input.starts.get())
         assertEquals(0, input.releases.get())
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         assertTrue(controller.takeActive)
         assertEquals("recording", status())
         assertNothingWritten()
@@ -1004,7 +1001,6 @@ class TakeControllerTest {
         controller.cancelAndReturn()
         controller.onDiscardAction()
         assertEquals("at once", null, frame().choice)
-        assertEquals("", frame().preview)
         assertEquals("until the platform released the microphone", "stopping", status())
         assertFalse(frame().microphoneEnabled)
         assertTrue(controller.takeActive)
@@ -1068,7 +1064,7 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         input.say()
-        await { frame().preview == "word" }
+        await { heard == "word" }
         controller.cancelAndReturn()
         controller.onDiscardAction()
         awaitDiscardFinal()
@@ -1294,7 +1290,7 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         input.say()
-        await { frame().preview == "word" }
+        await { heard == "word" }
         controller.microphonePressed()
         awaitTakeEnded()
         await { frame().held }
@@ -1302,11 +1298,10 @@ class TakeControllerTest {
         assertEquals(0, host.returns)
     }
 
-    private fun assertHeld(status: String, text: String = "word") {
+    private fun assertHeld(status: String) {
         val frame = frame()
         assertTrue(frame.held)
         assertEquals(status, status())
-        assertEquals(text, frame.preview)
         assertEquals("no Cancel choice: the two actions are Copy text and Discard text", null, frame.choice)
         assertFalse(frame.stopGlyph || frame.preparing || frame.ringLive)
         assertFalse(controller.takeActive)
@@ -1356,7 +1351,6 @@ class TakeControllerTest {
         awaitTakeEnded()
         await { status() == "failed" }
         assertFalse(frame().held || frame().unableToInsert)
-        assertEquals("", frame().preview)
         assertTrue(frame().microphoneEnabled)
         assertEquals(R.string.retry_recording, frame().microphoneLabel)
         assertNothingWritten()
@@ -1536,7 +1530,6 @@ class TakeControllerTest {
         controller.inputStart(EditorRetention.ELIGIBLE, OTHER_APP, OTHER_APP_FIELD)
         assertFalse(frame().held || frame().unableToInsert)
         assertEquals("idle", status())
-        assertEquals("", frame().preview)
         controller.onSafeAction()
         assertEquals(emptyList<String>(), host.copied)
     }
@@ -1545,7 +1538,6 @@ class TakeControllerTest {
         awaitInterruptedInHistory()
         await { frame().unableToInsert && frame().microphoneEnabled }
         assertFalse(frame().held)
-        assertEquals("", frame().preview)
         assertEquals("unable_insert", status())
         assertEquals(null, frame().choice)
         assertNothingWritten()
@@ -1592,7 +1584,7 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         input.say()
-        await { frame().preview == "word" }
+        await { heard == "word" }
         holdDecode = true
         hidePanel()
         controller.windowHidden()
@@ -1659,7 +1651,6 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         assertFalse(frame().held)
-        assertEquals("", frame().preview)
         assertNothingWritten()
         assertEquals(1, opened)
     }
@@ -1672,7 +1663,7 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         input.say()
-        await { frame().preview == "word" }
+        await { heard == "word" }
         controller.microphonePressed()
         controller.screenOff()
         gate.countDown()
@@ -1682,7 +1673,6 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         assertFalse(frame().held)
-        assertEquals("", frame().preview)
         assertTrue(historyRows().isEmpty())
         controller.onSafeAction()
         assertEquals(emptyList<String>(), host.copied)
@@ -1795,7 +1785,6 @@ class TakeControllerTest {
         assertTrue("the take is kept", controller.takeActive)
         assertTrue(MicrophoneOwner.state().occupied)
         assertEquals("the microphone was not stopped", 0, input.stops.get())
-        assertEquals("no text shows while the panel is away", "", frame().preview)
         assertFalse(frame().ringLive)
     }
 
@@ -1829,17 +1818,15 @@ class TakeControllerTest {
         input.say()
         await { historyRows().single().text == "word word" }
         scheduler.drain()
-        assertEquals("speech in the hold is kept and not shown", "", frame().preview)
         assertEquals(emptyList<String>(), field.written + next.written)
 
         showPanel()
         assertEquals("recording", status())
-        assertEquals("word word", frame().preview)
         assertTrue(frame().microphoneEnabled && frame().stopGlyph && frame().ringLive)
         scheduler.advance(ROTATION_HOLD_GAP_MS * 2)
         assertTrue("the hold ended with the panel: no timer stops this take now", controller.takeActive)
         input.say()
-        await { frame().preview == "word word word" }
+        await { heard == "word word word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word word word"), next.written)
         assertEquals("never into the connection the take started on", emptyList<String>(), field.written)
@@ -1936,7 +1923,7 @@ class TakeControllerTest {
         assertTrue("the panel stayed visible: no gap applies", controller.takeActive)
         assertEquals("recording", status())
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word word"), field.written)
         assertEquals(1, input.starts.get())
@@ -1955,7 +1942,7 @@ class TakeControllerTest {
         scheduler.advance(ROTATION_HOLD_GAP_MS)
         assertTrue(controller.takeActive)
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word word"), next.written)
         assertEquals(emptyList<String>(), field.written)
@@ -1986,7 +1973,7 @@ class TakeControllerTest {
         scheduler.advance(ROTATION_HOLD_GAP_MS)
         assertTrue(controller.takeActive)
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word word"), next.written)
         assertEquals(emptyList<String>(), field.written)
@@ -2046,7 +2033,7 @@ class TakeControllerTest {
         rotateHidden()
         showPanel()
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         turn(); turn(); turn()
         editorLeaves()
         val last = Field()
@@ -2054,7 +2041,7 @@ class TakeControllerTest {
         assertHeldForTheRotation()
         showPanel()
         input.say()
-        await { frame().preview == "word word word" }
+        await { heard == "word word word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word word word"), last.written)
         assertEquals(1, input.starts.get())
@@ -2176,24 +2163,25 @@ class TakeControllerTest {
         assertEquals("no helper line: only the private-field line ever shows", null, frame().notice)
         assertEquals("not an interruption", 0, input.stops.get())
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         scheduler.advance(ROTATION_HOLD_GAP_MS)
         assertTrue(controller.takeActive)
         stopAndAwaitHeld()
         assertEquals(null, frame().notice)
-        assertHeld("unable_history", "word word")
+        assertHeld("unable_history")
+        assertCopyHandsOverTheTextAndLeaves("word word")
     }
 
     @Test fun aTapOnTheTakesFieldAfterTheHoldSettledEndsTheTakeAndItsTextIsHeld() {
         retargetedToNoEditor()
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         val back = tapTheTakesField()
         awaitTakeEnded()
         await { frame().held }
         assertEquals(emptyList<String>(), back.written)
         assertNothingWritten()
-        assertEquals("word word", frame().preview)
+        assertCopyHandsOverTheTextAndLeaves("word word")
     }
 
     @Test fun theTakesFieldReturningDuringTheStopWaitAfterTheHoldSettledInsertsNothingAndTheTextIsHeld() {
@@ -2207,7 +2195,7 @@ class TakeControllerTest {
         await { frame().held }
         assertEquals(emptyList<String>(), back.written)
         assertNothingWritten()
-        assertEquals("word", frame().preview)
+        assertCopyHandsOverTheTextAndLeaves()
     }
 
     @Test fun theTakesFieldStartingInputAfterTheTextWasHeldInsertsNothing() {
@@ -2275,7 +2263,7 @@ class TakeControllerTest {
         assertEquals(2, opened)
         scheduler.drain()
         input.say()
-        await { frame().preview == "word" }
+        await { heard == "word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word"), next.written)
         assertEquals(emptyList<String>(), field.written)
@@ -2322,7 +2310,7 @@ class TakeControllerTest {
             assertEquals(null, frame().notice)
         }
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word word"), last.written)
         assertEquals(emptyList<String>(), none.written + field.written)
@@ -2338,13 +2326,14 @@ class TakeControllerTest {
         showPanel()
         assertEquals(R.string.retention_field_off, frame().notice)
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         assertTrue(historyRows().isEmpty())
         stopAndAwaitHeld()
         assertEquals("never into a different field", emptyList<String>(), next.written)
         assertNothingWritten()
         assertTrue(historyRows().isEmpty())
-        assertHeld("unable_unsaved", "word word")
+        assertHeld("unable_unsaved")
+        assertCopyHandsOverTheTextAndLeaves("word word")
     }
 
     private enum class HoldExit { GAP, SCREEN_OFF, MICROPHONE_LOSS, SILENCED, HIDE_IN_HOLD, HIDE_AFTER_PANEL }
@@ -2426,18 +2415,19 @@ class TakeControllerTest {
         controller.inputViewStart()
         scheduler.drain()
         input.say()
-        await { frame().preview == "word" }
+        await { heard == "word" }
         val next = rotateHidden(EditorRetention.ELIGIBLE, OTHER_FIELD)
         showPanel()
         assertEquals(R.string.retention_field_off, frame().notice)
         scheduler.advance(ROTATION_SETTLE_MS)
         assertEquals(R.string.retention_field_off, frame().notice)
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         stopAndAwaitHeld()
         assertEquals("a different field: held, never written", emptyList<String>(), next.written)
         assertTrue(historyRows().isEmpty())
-        assertHeld("unable_unsaved", "word word")
+        assertHeld("unable_unsaved")
+        assertCopyHandsOverTheTextAndLeaves("word word")
     }
 
     private enum class StopWait { BEFORE_FINAL_DECODE, BEFORE_SAVE_ACK }
@@ -2587,7 +2577,7 @@ class TakeControllerTest {
         assertEquals(2, input.starts.get())
         assertEquals("recording", status())
         input.say()
-        await { frame().preview == "word word" }
+        await { heard == "word word" }
         stopAndAwaitTheHandBack()
         assertEquals(listOf("word word"), next.written)
         assertEquals(emptyList<String>(), field.written)
@@ -2680,7 +2670,7 @@ class TakeControllerTest {
         assertEquals(3, rotations.observed)
         scheduler.drain()
         input.say()
-        await { frame().preview == "word" }
+        await { heard == "word" }
         turn()
         controller.recordingConfigChanged { false }
         scheduler.advance(ROTATION_SETTLE_MS)
@@ -2721,44 +2711,35 @@ class TakeControllerTest {
         assertEquals(listOf("word"), next.written)
     }
 
-    private fun aLossClearsThePreviewAndTheNextPanelStartsNoCapture(loss: () -> Unit) {
+    private fun theNextPanelStartsNoCaptureAfter(loss: () -> Unit) {
         recordingWithSpeech()
-        assertEquals("word", frame().preview)
         loss()
-        assertEquals("the preview is cleared at once", "", frame().preview)
-        outputs.single().preview("late words")
-        assertEquals("a preview decoded after the loss is not shown", "", frame().preview)
         restartInput(EditorRetention.PASSWORD)
         controller.inputViewStart()
         assertEquals(1, input.starts.get())
         awaitTakeEnded()
-        outputs.single().preview("later words")
         restartInput(EditorRetention.PASSWORD)
         controller.inputViewStart()
         scheduler.drain()
-        assertFalse(frame().preview.contains("late"))
         assertEquals("the panel shown again started no capture", 1, input.starts.get())
         assertEquals(1, opened)
         assertNothingWritten()
     }
 
-    @Test fun anInputRestartClearsThePreviewAndTheNextPanelStartsNoCapture() =
-        aLossClearsThePreviewAndTheNextPanelStartsNoCapture { restartInput() }
+    @Test fun afterAnInputRestartTheNextPanelStartsNoCapture() =
+        theNextPanelStartsNoCaptureAfter { restartInput() }
 
-    @Test fun aHideClearsThePreviewAndTheNextPanelStartsNoCapture() =
-        aLossClearsThePreviewAndTheNextPanelStartsNoCapture { hidePanel() }
+    @Test fun afterAHideTheNextPanelStartsNoCapture() =
+        theNextPanelStartsNoCaptureAfter { hidePanel() }
 
-    @Test fun theInputsEndClearsThePreviewAndTheNextPanelStartsNoCapture() =
-        aLossClearsThePreviewAndTheNextPanelStartsNoCapture { controller.inputFinish() }
+    @Test fun afterTheInputsEndTheNextPanelStartsNoCapture() =
+        theNextPanelStartsNoCaptureAfter { controller.inputFinish() }
 
-    @Test fun destructionClearsThePreviewAndKeepsTheCaptureUntilItsReleaseIsAcknowledged() {
+    @Test fun destructionKeepsTheCaptureUntilItsReleaseIsAcknowledged() {
         val gate = CountDownLatch(1)
         input.releaseGate = gate
         recordingWithSpeech()
         destroy(controller)
-        assertEquals("", frame().preview)
-        outputs.single().preview("late words")
-        assertEquals("", frame().preview)
         assertTrue("the capture is kept until its release is acknowledged", MicrophoneOwner.state().occupied)
         assertEquals(1, input.starts.get())
         gate.countDown()

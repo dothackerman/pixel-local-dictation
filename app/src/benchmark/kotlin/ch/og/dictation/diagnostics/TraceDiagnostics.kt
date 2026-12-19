@@ -74,6 +74,9 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
                 else -> null
             }
             if (rotationEvent != null) event(rotationEvent)
+            if (timed.phase == "chunkRecognized") timed.sampleStart?.let { start ->
+                rotation?.event(RotationEvent.CHUNK_RECOGNIZED, take = take, detail = mapOf("sampleStart" to start))
+            }
             if (timed.phase in startupPhases) startup?.event(timed.phase, startupTake, timed.ns)
             if (timed.phase in timingPhases) startup?.timing(startupTake, timed)
         }
