@@ -10,4 +10,4 @@ Never call adb or fastboot directly, weaken phone security, or change phone sett
 
 Git: run `git …` as the whole command line (no `cd … &&`, no pipe); it then runs outside the sandbox, which otherwise pins `.git` read-only. Plain git only: no `-c`, `-C`, `--git-dir`, `--exec-path` or `GIT_*` variables.
 
-Pulled files and recordings stay in gitignored `corpus/`; copy nothing out of it without the user's agreement. Keep recordings, transcripts and signing credentials out of Git. Diagnostics, logs and errors never contain take text, dictionary terms, audio or editor identity.
+Pulled files and recordings stay in gitignored `corpus/`; copy nothing out of it without the user's agreement. Keep recordings, transcripts and signing credentials out of Git.
