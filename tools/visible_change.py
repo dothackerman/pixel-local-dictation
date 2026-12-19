@@ -7,6 +7,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'checks'))
+from quality import gradle_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 GALLERY = ROOT / 'app/build/panel-gallery'
 RULE = ('A differing frame or image stops the work: the owner decides from the BEFORE/AFTER pairs; '
@@ -16,7 +19,6 @@ RENDERERS = ('ch.og.dictation.panel.PanelGalleryTest', 'ch.og.dictation.Settings
 
 
 def gradle_render(gallery):
-    from quality import gradle_environment
     shutil.rmtree(gallery / 'after', ignore_errors=True)
     shutil.rmtree(gallery / 'before' / 'sequences', ignore_errors=True)
     environment = gradle_environment(ROOT, os.environ.copy())
