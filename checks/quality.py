@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-DESCRIPTION = 'Host-only quality gate: Python regressions (host checks included), Kotlin unit tests for the lab\nbuild and release, Android lint and the build markers of the merged manifests.\n\n--staged requires tracked worktree/index parity and staged source/test inputs.\nIt tests this checkout; stage relevant files first. No instrumentation runs.\n'
+DESCRIPTION = 'Host-only quality gate: Python regressions (host checks included), Kotlin unit tests for the lab\nbuild and release, Android lint and the build markers of the merged manifests.\n\n--staged requires tracked worktree/index parity and staged source/test inputs.\nIt tests this checkout; stage relevant files first. No instrumentation runs.\nIn an unprepared clone or worktree it stops and names the one command that prepares it,\npython3 checks/prepare_checkout.py.\n'
+EXIT_STATUS = ('Exit status: 0 gate passed; 1 unprepared checkout, unstaged inputs or a failed check; 2 wrong usage;\n'
+               'otherwise the status of the failed test run or Gradle.')
 import argparse
 import os
 from pathlib import Path
@@ -76,8 +78,9 @@ def gradle(command, root, environment):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=DESCRIPTION)
-    parser.add_argument('--staged', action='store_true')
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--staged', action='store_true', help='require the checkout to equal the index (pre-commit)')
     args = parser.parse_args()
     environment = gradle_environment(ROOT, os.environ.copy())
     if problem := preparation_problem():

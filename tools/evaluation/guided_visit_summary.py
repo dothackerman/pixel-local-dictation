@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -7,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lab_receipts import generations
 
 ROTATION_STEPS = {'A2', 'A3'}
+DESCRIPTION = 'Summarize a pulled Guided check: each step\'s outcome and the rotation evidence.'
+EXIT_STATUS = 'Exit status: 0 prints the summary; 1 unreadable or invalid receipts; 2 wrong usage.'
 
 
 def load(path):
@@ -92,11 +95,13 @@ def summarize(rows, trace):
 
 
 def main(argv):
-    if not 1 <= len(argv) <= 2:
-        print('usage: guided_visit_summary.py guided-visit-<id>.jsonl [rotation-probe.jsonl]\n'
-              '  a pulled rotation-probe.prev.jsonl beside rotation-probe.jsonl is read too', file=sys.stderr)
-        return 2
-    result = summarize(load(argv[0]), load_trace(argv[1]) if len(argv) == 2 else [])
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('visit', help='guided-visit-<id>.jsonl')
+    parser.add_argument('trace', nargs='?',
+                        help='rotation-probe.jsonl; a pulled rotation-probe.prev.jsonl beside it is read too')
+    args = parser.parse_args(argv)
+    result = summarize(load(args.visit), load_trace(args.trace) if args.trace else [])
     print('\n'.join(result['checks']))
     if result['rotations']:
         print('\nSignal rotation (settle/gap evidence)')

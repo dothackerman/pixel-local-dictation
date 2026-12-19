@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-DESCRIPTION = "Make this checkout pass `python3 checks/quality.py` inside the agent sandbox, offline.\n\nIn a linked worktree, links the main checkout's gitignored build inputs (signing in\nlocal.properties, app/libs, app/src/main/assets); links, never copies; never replaces a\nreal file. In any checkout, links the cached Robolectric Android jar into\n.gradle/robolectric, which quality.py hands to Robolectric's offline mode, and seeds this\ncheckout's own Gradle home (ADR-028) with the wrapper distribution. Downloads come from\nthe shared read-only copy, built from ~/.gradle when missing or on --refresh. Downloads\nnothing, except --fill. Every check runs before any write to the checkout. Gate\ninstallation (ADR-024) is reported, never done.\n"
+DESCRIPTION = "Make this checkout pass `python3 checks/quality.py` inside the agent sandbox, offline.\nRun it in a new clone or worktree before building.\n\nIn a linked worktree, links the main checkout's gitignored build inputs (signing in\nlocal.properties, app/libs, app/src/main/assets); links, never copies; never replaces a\nreal file. In any checkout, links the cached Robolectric Android jar into\n.gradle/robolectric, which quality.py hands to Robolectric's offline mode, and seeds this\ncheckout's own Gradle home (ADR-028) with the wrapper distribution. Downloads come from\nthe shared read-only copy, built from ~/.gradle when missing or on --refresh. Downloads\nnothing, except --fill. Every check runs before any write to the checkout. Gate\ninstallation (ADR-024) is reported, never done.\n"
+EXIT_STATUS = 'Exit status: 0 prepared; 1 not prepared, the output says why and what to run; 2 wrong usage.'
 import argparse
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/gate'))
-from check_installation import errors as gate_installation_errors
+from check_installation import errors as gate_installation_errors, main_checkout
 FILL_CACHES = 'in the main checkout, outside the sandbox: python3 checks/prepare_checkout.py --fill'
 GATE_TASKS = ('testBenchmarkUnitTest', 'testReleaseUnitTest', 'compileBenchmarkAndroidTestKotlin', 'lintBenchmark',
               'processReleaseManifest', 'processBenchmarkManifest', 'processBenchmarkAndroidTestManifest')
@@ -28,12 +29,6 @@ INPUTS = {
 SIGNING_KEYS = ('dictation.keystore', 'dictation.keyAlias', 'dictation.keystorePassword')
 ROBOLECTRIC_RELEASE = '16'
 ROBOLECTRIC_JARS = Path('.gradle/robolectric')
-
-
-def main_checkout(root):
-    common = subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-                                     cwd=root, text=True).strip()
-    return Path(common).parent
 
 
 def signing_problem(properties):
@@ -179,13 +174,14 @@ def prepare(root, main, gradle_home, shared, m2, out):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=DESCRIPTION)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--refresh', action='store_true',
                         help='rebuild the read-only copy from ~/.gradle; safe while checkouts build, '
                              'but only while no Gradle uses ~/.gradle itself')
     parser.add_argument('--fill', action='store_true',
                         help='download into ~/.gradle what the gate and APK builds need, then --refresh; '
-                             'needs network, so outside the sandbox')
+                             'after a dependency change, in the main checkout, outside the sandbox (needs network)')
     args = parser.parse_args()
     gradle_home = Path(os.environ.get('GRADLE_USER_HOME') or ROOT / GRADLE_HOME)
     shared = Path(os.environ.get('GRADLE_RO_DEP_CACHE') or Path.home() / SHARED)

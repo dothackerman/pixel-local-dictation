@@ -35,7 +35,6 @@ NETWORK = {'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STA
            'android.permission.QUERY_ALL_PACKAGES'}
 NAME = re.compile(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*')
 HELP_VERBS = ('help', '-h', '--help')
-HOST_VERBS = HELP_VERBS + ('check',)
 MARKER_GUARD = 1
 MARKER_NAME = PKG + '.build'
 MARKER = re.compile(r'layout=(owner|test);commit=[0-9a-f]{40};hash=[0-9a-f]{64}')
@@ -799,61 +798,129 @@ class Phone:
         return {'outcome': 'uninstalled', 'release_changed': self.release_changed(before)}
 
 
-USAGE = """App-scoped phone access for release (ch.og.dictation) and the lab app beside it
-(ch.og.dictation.lab, test package ch.og.dictation.lab.test). Output is one JSON object.
-  status                          phone connected and permitted
-  device                          allowlisted hardware/OS props, thermal status, GPU/TPU driver libs
-  app                             release and the lab app with their layouts and package facts (version
-                                  code, last update time, APK sha256), test package, both keyboards' IME
-                                  state, FUTO versions; the lab app's files/lab inventory
-  check APP.apk [TEST.apk]        host-only: would install accept these APKs? (no phone)
-  install APP.apk TEST.apk        lab app, beside release; reports which release facts changed (none
-                                  expected)
-  install RELEASE.apk [--promote] release, as an update; --promote for another release than the
-                                  installed one. Reports package facts before and after
-  push DIR [--model]              make the lab app's files/lab hold DIR; sends only changed files;
-                                  speech-model files are kept, never added, deleted or overwritten,
-                                  unless --model
-  pull PATH... [--to DIR]         read-only, from the lab app's files/lab or files/benchmark into
-                                  corpus/lab/pull/<ts>/
-  run CLASS[#method][,...] [k=v]  am instrument on the lab test package; saves output + lab app logcat
-  measure CLASS[#method][,...] [k=v]
-                                  a Lab run: only classes under ch.og.dictation.labrun, on what push put
-                                  in files/lab (inputs under files/lab/labrun-inputs/). Reports completed
-                                  or incomplete, never passed or failed, and the files/lab files the run
-                                  wrote or changed
-  logs [--since 'MM-DD HH:MM:SS.mmm']           logcat for the lab app if installed, otherwise release
-  crash                                       the lab app's crash buffer
-  stop                            force-stop the lab app
-  uninstall                       removes the lab app and its test package
-Exit 0 ok · 3 refused (policy) · 1 failed (device; retry allowed).
-install, run, measure, stop, uninstall refuse while the keyboard they touch is in use;
-run and measure also refuse while the release keyboard is in use.
-Build marker: a debuggable APK must carry the test layout and be the lab app, a release APK the owner
-layout and be release, the test APK the app's marker; an APK without a marker is refused by check,
-install and run. run, measure and push need that lab build installed.
-run refuses classes under ch.og.dictation.labrun (Lab runs), measure runs nothing else. A Lab run
-only when the owner asked for the measurement; its output is pulled like any test output.
-Any checkout or worktree may call; one call at a time (the lock in the main checkout's corpus/lab).
-Speech model: the files of the kept model copy corpus/lab/model, laid out as in files/lab, are the
-speech-model files; everything else in files/lab is test output.
-The lab app has its own copy: push the main checkout's corpus/lab/model --model once (about 2.4 GB).
-Owner work (agents never change phone settings or FUTO). Grant the lab app the microphone once.
+USAGE = """usage: phone VERB [ARGS] | phone help [VERB|TOPIC]
+Reaches only release (ch.og.dictation) and the lab app (ch.og.dictation.lab).
+Call it alone on its command line, no pipe or redirect (else sandboxed, no adb),
+one call at a time. JSON out, also in the main checkout's corpus/lab/last.json.
+Verbs (install, stop and uninstall ask once; the rest needs no approval):
+  status     phone connected and permitted
+  device     hardware, OS, thermal status, driver libs
+  app        release and lab app facts, both keyboards, lab files
+  check      host-only: would install accept these APKs?
+  install    install the lab app, or update release
+  push       make the lab app's files/lab hold a folder; deletes test output
+  pull       copy lab app files to the laptop
+  run        instrumentation tests on the lab app
+  measure    a Lab run
+  logs       app logcat
+  crash      lab app crash buffer
+  stop       force-stop the lab app
+  uninstall  remove the lab app and its test package
+Topics:
+  visit      lab visit and named phone batch
+  guided     guided check
+  present    visit with the owner present
+  owner      the owner's work
+Exit status: 0 ok, 3 refused (policy), 1 failed (device; retry allowed)."""
+
+VERB_HELP = {
+    'status': """usage: phone status
+Phone connected and the permitted model.""",
+    'device': """usage: phone device
+Allowlisted hardware/OS props, thermal status, GPU/TPU driver libs.""",
+    'app': """usage: phone app
+Release and the lab app with their layouts and package facts (version code, last update time, APK
+sha256), test package, both keyboards' IME state, FUTO versions, the lab app's files/lab inventory.
+App data access is limited to lab test data.""",
+    'check': """usage: phone check APP.apk [TEST.apk]
+Host-only, no phone: would install accept these APKs? Run it right after building; an APK without a
+build marker is never installed or run. Relative paths resolve from your directory.
+Build marker: a debuggable APK must carry the test layout and be the lab app, a release APK the
+owner layout and be release, the test APK the app's marker.
+Also refused: network or package-query permissions, any other package or instrumentation target.""",
+    'install': """usage: phone install APP.apk TEST.apk
+       phone install RELEASE.apk [--promote]
+Lab app and test package, beside release: reports which release facts changed (none expected).
+Release: installed as an update; --promote for another release than the installed one. Reports
+package facts before and after.
+Asks once. Refuses what phone check refuses, and while the keyboard it touches is in use: the lab
+keyboard for the lab app, the release keyboard for release.""",
+    'push': """usage: phone push DIR [--model]
+Makes the lab app's files/lab hold DIR; sends only changed files.
+WARNING: deletes test output in files/lab that DIR lacks: pull receipts first.
+Speech model: the files of the kept model copy (main checkout's corpus/lab/model, laid out as in
+files/lab) are never added, deleted or overwritten unless --model. Everything else in files/lab is
+test output.
+--model only to push the kept copy, or when the owner asked for a model change.
+The lab app has its own model: push the main checkout's corpus/lab/model --model once
+(about 2.4 GB).
+Needs a lab build installed. Relative paths resolve from your directory.""",
+    'pull': """usage: phone pull PATH... [--to DIR]
+Read-only, from the lab app's files/lab or files/benchmark into the main checkout's
+corpus/lab/pull/<ts>/, or into DIR.
+Pull single files, not files/lab: the speech model in files/lab is about 2.4 GB.
+Receipts in files/lab roll over at 2 MiB into NAME.prev.jsonl (one older generation): pull
+NAME.jsonl and NAME.prev.jsonl right after measuring.""",
+    'run': """usage: phone run CLASS[#method][,...] [key=value ...]
+am instrument on the lab test package; saves output and the lab app's logcat.
+Refuses classes under ch.og.dictation.labrun (Lab runs: phone help measure).
+Needs a lab build installed. Refused while either keyboard is in use (lab or release).""",
+    'measure': """usage: phone measure CLASS[#method][,...] [key=value ...]
+A Lab run, only when the owner asked for the measurement. Only classes under ch.og.dictation.labrun.
+Works on what push put in files/lab (inputs under files/lab/labrun-inputs/). Reports completed or
+incomplete, never passed or failed, and the files/lab files the run wrote or changed; pull them like
+any test output.
+Needs a lab build installed. Refused while either keyboard is in use (lab or release).""",
+    'logs': """usage: phone logs [--since 'MM-DD HH:MM:SS.mmm']
+Logcat for the lab app if installed, otherwise release.""",
+    'crash': """usage: phone crash
+The lab app's crash buffer.""",
+    'stop': """usage: phone stop
+Force-stops the lab app. Asks once. Refused while the lab keyboard is in use.""",
+    'uninstall': """usage: phone uninstall
+Removes the lab app and its test package; release is never uninstalled. Asks once. Refused while the
+lab keyboard is in use.""",
+}
+
+TOPIC_HELP = {
+    'visit': """Lab visit: install APP.apk TEST.apk, push DIR, run, pull. Use the same install command for a later
+lab build. The lab app stays installed until uninstall.
+First visit: push the speech model once (phone help push).
+The named phone batch is app/src/androidTest/device-classes.json; python3 tools/device_classes.py
+--batch prints its run arguments: the batched run, then one run per fresh-process class.""",
+    'guided': """Guided check: run ch.og.dictation.GuidedVisitTest (one take and a History copy).
+steps=A7          Back before Stop
+steps=A8          Back during Preparing text…
+extended=true     the historical 12-step suite""",
+    'present': """Visit with the owner present (phone time is scarce): build, check, install and push before asking.
+The owner unlocks the phone, keeps FUTO selected and the screen awake, and prepares the keyboard
+route (phone help owner) if the batch includes handoffs.
+Run ch.og.dictation.PhoneReadyTest (one NOT READY line per unmet precondition), then one batched run
+A,B,C. Analyse afterwards.""",
+    'owner': """The owner's work; agents never do it.
+Grant the lab app the microphone once.
 For keyboard-handoff tests, keep FUTO selected. In Android's on-screen keyboard settings, disable
 "Local dictation" and enable "Local dictation lab". Afterwards, enable "Local dictation" and disable
-"Local dictation lab".
-Visit: install APP.apk TEST.apk, push DIR, run, pull. Use the same install command for a later lab build.
-The lab app stays installed until uninstall.
-Guided check: run ch.og.dictation.GuidedVisitTest (one take and a History copy); steps=A7 Back
-before Stop, steps=A8 Back during Preparing text…, extended=true the historical 12-step suite.
-Owner present (phone time is scarce): build, check, install and push before asking. The owner unlocks
-the phone, keeps FUTO selected and the screen awake, and prepares the keyboard route as above if
-the batch includes handoffs. Run ch.og.dictation.PhoneReadyTest (one NOT READY line per unmet
-precondition), then one batched run A,B,C. Analyse afterwards.
-The named phone batch is app/src/androidTest/device-classes.json; python3 tools/device_classes.py
---batch prints its run arguments: the batched run, then one run per fresh-process class.
-Receipts in files/lab roll over at 2 MiB into NAME.prev.jsonl (one older generation):
-pull NAME.jsonl and NAME.prev.jsonl right after measuring."""
+"Local dictation lab".""",
+}
+
+
+def help_request(argv):
+    verb, args = (argv[0] if argv else 'help'), argv[1:]
+    if verb in HELP_VERBS:
+        return args
+    if verb in VERB_HELP and args in (['--help'], ['-h']):
+        return [verb]
+    return None
+
+
+def help_page(topics):
+    if topics in ([], ['help'], ['--help'], ['-h']):
+        return USAGE
+    pages = {**VERB_HELP, **TOPIC_HELP}
+    if len(topics) != 1 or topics[0] not in pages:
+        raise Refused('unknown help topic; see phone help')
+    return pages[topics[0]]
 
 
 def flag(args, word):
@@ -862,9 +929,10 @@ def flag(args, word):
 
 
 def dispatch(argv, phone):
-    verb, args = (argv[0] if argv else 'help'), argv[1:]
-    if verb in HELP_VERBS:
-        return {'usage': USAGE}
+    topics = help_request(argv)
+    if topics is not None:
+        return {'usage': help_page(topics)}
+    verb, args = argv[0], argv[1:]
     simple = {'status': phone.status, 'device': phone.device_info, 'app': phone.app_info,
               'crash': phone.crash, 'stop': phone.stop, 'uninstall': phone.uninstall}
     if verb in simple:
@@ -895,7 +963,7 @@ def dispatch(argv, phone):
         return phone.measure(args[0], args[1:])
     if verb == 'logs' and len(args) in (0, 2):
         return phone.logs(args[1] if args else None)
-    raise Refused('unknown command or arguments; see help')
+    raise Refused('unknown command or arguments; see phone help')
 
 
 def home_checkout(path):
@@ -915,7 +983,7 @@ def main(argv):
     verb = argv[0] if argv else 'help'
     os.umask(0o077)
     device = Device(os.environ.get('ANDROID_HOME', Path.home() / 'Android/Sdk'))
-    if verb in HOST_VERBS:
+    if verb == 'check' or help_request(argv) is not None:
         result = dispatch(argv, Phone(device, None))
         print(result['usage'] if isinstance(result, dict) and set(result) == {'usage'}
               else json.dumps(result, indent=1, sort_keys=True))

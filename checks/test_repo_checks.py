@@ -82,6 +82,16 @@ class LinkCheckTests(unittest.TestCase):
             self.assertEqual(['README.md:5: broken link docs/b.md'],
                              repo_checks.broken_links(root, ['README.md']))
 
+    def test_the_instruction_source_links_from_the_checkout_root_where_it_is_installed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'docs').mkdir()
+            (root / 'tools/gate').mkdir(parents=True)
+            (root / 'docs/a.md').write_text('ok')
+            (root / 'tools/gate/AGENTS.md').write_text('[a](docs/a.md) [gate](tools/gate/)\n[bad](../../docs/a.md)\n')
+            self.assertEqual(['tools/gate/AGENTS.md:2: broken link ../../docs/a.md'],
+                             repo_checks.broken_links(root, ['tools/gate/AGENTS.md']))
+
 
 class ResearchCheckTests(unittest.TestCase):
     def test_recreated_research_folder_fails_even_when_empty(self):

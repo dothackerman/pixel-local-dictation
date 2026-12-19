@@ -1,11 +1,26 @@
 #!/usr/bin/env bash
-# Install the ADR-024 phone gate. The user runs this from the checkout root:
+# Install the ADR-024 phone gate. The owner runs this from the checkout root:
 #   bash tools/gate/apply.sh
 # Run it again whenever tools/phone or tools/gate/* changed on the branch you
 # trust. Agents cannot write any of the target paths.
 # Only from the main checkout, on any branch, and never a wrapper without the
 # marker guard (ADR-0003): a stale branch must not downgrade the installed one.
 set -euo pipefail
+usage='usage: bash tools/gate/apply.sh
+
+Install the ADR-024 gate from this checkout: the phone wrapper (tools/phone) and, from tools/gate, the agent
+instructions, harness settings, hooks and Codex config. Only the owner runs it, in the main checkout, on the
+branch they trust, after a clone and whenever tools/phone or tools/gate changed. Runs the wrapper and guard
+tests first and stages the installed files.
+
+Exit status: 0 installed; 2 wrong usage; 3 refused (a worktree, or a wrapper without the marker guard);
+any other: a test or a step failed.'
+if [ "$#" -gt 0 ]; then
+  case "$*" in
+    -h | --help) printf '%s\n' "$usage"; exit 0 ;;
+    *) printf '%s\n' "$usage" >&2; exit 2 ;;
+  esac
+fi
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 gate=tools/gate
@@ -23,6 +38,12 @@ fi
 python3 -I -m py_compile tools/phone
 (cd tools && python3 -m unittest -q test_phone test_agent_guard)
 
+rendered=$(mktemp -d)
+trap 'rm -rf "$rendered"' EXIT
+python3 "$gate/check_installation.py" --render-codex > "$rendered/config.toml"
+python3 "$gate/check_installation.py" --render settings.json > "$rendered/settings.json"
+python3 "$gate/check_installation.py" --render AGENTS.md > "$rendered/AGENTS.md"
+
 mkdir -p "$store" .claude/hooks .codex/hooks
 install -m 0755 tools/phone            "$store/phone"
 install -m 0755 "$gate/phone_guard.py"  .claude/hooks/phone_guard.py
@@ -31,15 +52,12 @@ install -m 0755 "$gate/phone"           .claude/hooks/phone
 install -m 0755 "$gate/phone_guard.py"  .codex/hooks/phone_guard.py
 install -m 0755 "$gate/phone-guard.sh"  .codex/hooks/phone-guard.sh
 install -m 0644 "$gate/hooks.json"      .codex/hooks.json
-install -m 0644 "$gate/settings.json"   .claude/settings.json
-config=$(mktemp)
-trap 'rm -f "$config"' EXIT
-python3 "$gate/check_installation.py" --render-codex > "$config"
-install -m 0644 "$config" .codex/config.toml
+install -m 0644 "$rendered/settings.json" .claude/settings.json
+install -m 0644 "$rendered/config.toml" .codex/config.toml
 for instructions in AGENTS.md CLAUDE.md; do
   # Protected symlinks prevent Codex's Linux sandbox from starting.
   rm -f "$instructions"
-  install -m 0644 "$gate/AGENTS.md" "$instructions"
+  install -m 0644 "$rendered/AGENTS.md" "$instructions"
 done
 rm -f .codex/rules/phone.rules
 rmdir .codex/rules 2>/dev/null || true
