@@ -56,12 +56,11 @@ class PanelFrameTest {
             HeldPanel(inHistory = true, warned = true, unconfirmed = true) to R.string.status_back_warning,
         )
         for ((held, status) in cases) {
-            val frame = panelFrame(PanelState(PanelPhase.NOT_INSERTED, held = held, preview = "held words"))
+            val frame = panelFrame(PanelState(PanelPhase.NOT_INSERTED, held = held))
             assertTrue(frame.held)
             assertEquals(status, frame.status)
             assertEquals(held.unconfirmed, frame.uncertain)
             assertEquals(if (held.warned) R.string.back_discard_text else R.string.back_to_keyboard, frame.backLabel)
-            assertEquals("held words", frame.preview)
         }
     }
 

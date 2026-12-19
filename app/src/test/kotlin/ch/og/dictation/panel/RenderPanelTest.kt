@@ -39,7 +39,7 @@ class RenderPanelTest {
     private val recording = PanelFrame(stopGlyph = true, backLabel = R.string.discard_recording, status = R.string.status_recording,
         microphoneEnabled = true, microphoneLabel = R.string.stop_recording, ringLive = true)
     private val heldText = PanelFrame(held = true, status = R.string.status_unable_history, microphoneEnabled = true,
-        microphoneLabel = R.string.start_recording, preview = "held words")
+        microphoneLabel = R.string.start_recording)
 
     @Test fun anIdenticalFrameWritesNothing() {
         val panel = inflate()
@@ -50,18 +50,7 @@ class RenderPanelTest {
         assertEquals("untouched", status.text.toString())
     }
 
-    @Test fun aPreviewChangeBindsOnlyThePreviewAndNeverMovesFocus() {
-        val panel = inflate()
-        val shown = renderPanel(panel, heldText, null, null)
-        val back = panel.findViewById<View>(R.id.back).apply { isFocusableInTouchMode = true; requestFocus() }
-        val status = panel.findViewById<TextView>(R.id.status).apply { text = "untouched" }
-        renderPanel(panel, heldText.copy(preview = "newer words"), shown, null)
-        assertEquals("newer words", panel.findViewById<TextView>(R.id.preview).text.toString())
-        assertEquals("untouched", status.text.toString())
-        assertTrue("focus stays where the user put it", back.isFocused)
-    }
-
-    @Test fun anyOtherChangeRendersTheWholePanelAndMovesFocusToTheSafeAction() {
+    @Test fun aChangedFrameRendersTheWholePanelAndMovesFocusToTheSafeAction() {
         val panel = inflate()
         val shown = renderPanel(panel, heldText, null, null)
         panel.findViewById<View>(R.id.back).apply { isFocusableInTouchMode = true; requestFocus() }
@@ -90,7 +79,7 @@ class RenderPanelTest {
             val panel = inflate()
             var shown = renderPanel(panel, recording, null, null)
             shown = renderPanel(panel, recording, shown, null)
-            val newer = recording.copy(preview = "newer words")
+            val newer = recording.copy(ringLive = false)
             shown = renderPanel(panel, newer, shown, null)
             renderPanel(inflate(), newer, null, null)
             assertEquals(listOf(recording to true, newer to false, newer to true), seen)
@@ -137,14 +126,14 @@ class RenderPanelTest {
         assertEquals(View.GONE, notice.visibility)
     }
 
-    private val states = PanelStates.all(words = "words so far", heldWords = "held words")
+    private val states = PanelStates.all()
 
     private fun everyState(widthDp: Int) {
         val panel = inflate()
         val context = panel.context
         val density = context.resources.displayMetrics.density
         val overStage = context.resources.getBoolean(R.bool.panel_choice_over_stage)
-        val yields = context.resources.getBoolean(R.bool.panel_preview_yields_to_notice)
+        val yields = context.resources.getBoolean(R.bool.panel_blank_yields_to_notice)
         var shown: PanelFrame? = null
         for ((name, state) in states) {
             val frame = panelFrame(state)
@@ -162,13 +151,13 @@ class RenderPanelTest {
                 assertEquals(name, if (frame.notice != null) View.VISIBLE else View.GONE, view.findViewById<View>(R.id.retention_notice).visibility)
                 val marker = frame.held || (frame.unableToInsert && frame.choice == null)
                 assertEquals(name, if (marker) View.VISIBLE else View.GONE, view.findViewById<View>(R.id.status_marker).visibility)
-                val preview = view.findViewById<TextView>(R.id.preview)
+                val blank = view.findViewById<TextView>(R.id.blank_space)
                 val lines = when {
                     !overStage -> if (frame.held || (frame.notice != null && yields)) 2 else 3
                     yields -> if (frame.notice != null) 2 else 3
                     else -> null
                 }
-                if (lines != null) assertEquals("$name preview lines", lines, preview.maxLines)
+                if (lines != null) assertEquals("$name blank lines", lines, blank.maxLines)
                 if (covered) assertTrue("$name: the safe action takes focus", view.findViewById<View>(R.id.choice_safe).isFocused)
                 val whole = android.graphics.Rect(0, 0, view.width, view.height)
                 val targets = listOf(R.id.back, R.id.microphone, R.id.choice_safe, R.id.choice_discard).map { view.findViewById<View>(it) }

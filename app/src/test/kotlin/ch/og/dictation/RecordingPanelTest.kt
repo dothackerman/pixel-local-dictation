@@ -3,7 +3,6 @@ package ch.og.dictation
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.panel.PanelChoice
 import ch.og.dictation.panel.PanelFrame
-import ch.og.dictation.panel.PanelPreview
 import ch.og.dictation.panel.RecordingRingView
 import ch.og.dictation.panel.renderPanel
 import android.content.Context
@@ -62,8 +61,7 @@ class RecordingPanelTest {
     private fun phonePanel(landscape: Boolean, fontScale: Float, narrowWidthDp: Int? = null, notice: Int? = null): Pair<View, Int> {
         val panel = panelOf(themed(landscape, fontScale, narrowWidthDp))
         val widthDp = narrowWidthDp ?: if (landscape) LANDSCAPE_DP else PORTRAIT_DP
-        renderPanel(panel, recording.copy(notice = notice,
-            preview = PanelPreview.tail("An invented preview sentence for checking the panel. ".repeat(6).trim())), null, null)
+        renderPanel(panel, recording.copy(notice = notice), null, null)
         layOut(panel, widthDp)
         return panel to widthDp
     }
@@ -121,28 +119,38 @@ class RecordingPanelTest {
         assertTrue("the disclosure is secondary to the status", recreatedNotice.textSize < status.textSize)
     }
 
-    @Test fun compactPanelKeepsControlsAndPreviewAtLargeFontSizes() {
+    @Test fun portraitPanelKeepsThreeBlankLinesBetweenStatusAndStage() {
+        val context = themed(landscape = false)
+        val density = context.resources.displayMetrics.density
+        val panel = panelOf(context)
+        renderPanel(panel, recording, null, null)
+        layOut(panel, PORTRAIT_DP)
+        val statusRow = panel.findViewById<View>(R.id.back).parent as View
+        val gap = bounds(panel.findViewById(R.id.stage), panel).top - bounds(statusRow, panel).bottom
+        val style = android.util.TypedValue()
+        context.theme.resolveAttribute(com.google.android.material.R.attr.textAppearanceBodyMedium, style, true)
+        val threeLines = TextView(context).apply { setTextAppearance(style.resourceId); text = "one\ntwo\nthree" }
+        threeLines.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        assertEquals(threeLines.measuredHeight.toFloat(), gap.toFloat(), density)
+    }
+
+    @Test fun compactPanelKeepsControlsAtLargeFontSizes() {
         for (fontScale in listOf(1f, 2f)) {
             val context = themed(landscape = false, fontScale)
             val density = context.resources.displayMetrics.density
             val panel = panelOf(context)
-            val ended = PanelFrame(status = R.string.status_capture_ended, notice = privateField,
-                preview = "An invented preview sentence for checking larger text. ".repeat(8))
+            val ended = PanelFrame(status = R.string.status_capture_ended, notice = privateField)
             renderPanel(panel, ended, null, null)
             layOut(panel, 320)
             val status = panel.findViewById<TextView>(R.id.status)
-            val preview = panel.findViewById<TextView>(R.id.preview)
             val notice = panel.findViewById<TextView>(R.id.retention_notice)
             val mic = panel.findViewById<ImageButton>(R.id.microphone)
             val back = panel.findViewById<ImageButton>(R.id.back)
             assertEquals((70 * density).roundToInt(), mic.width)
             assertEquals((48 * density).roundToInt(), back.width)
-            assertTrue(preview.textSize <= status.textSize)
             assertEquals(View.VISIBLE, notice.visibility)
             assertTrue("notice clipped at fontScale=$fontScale", unclipped(notice))
             assertTrue("status clipped at fontScale=$fontScale", unclipped(status))
-            assertTrue("preview clipped at fontScale=$fontScale",
-                preview.height >= preview.layout.getLineBottom(2, false) + preview.compoundPaddingTop + preview.compoundPaddingBottom)
             val stage = mic.parent as ViewGroup
             assertTrue(mic.left >= 0 && mic.right <= stage.width && mic.bottom <= stage.height)
             assertEquals(2, actions(panel))
@@ -164,11 +172,10 @@ class RecordingPanelTest {
             val back = panel.findViewById<ImageButton>(R.id.back)
             val mic = panel.findViewById<ImageButton>(R.id.microphone)
             val status = panel.findViewById<TextView>(R.id.status)
-            val preview = panel.findViewById<TextView>(R.id.preview)
             val notice = panel.findViewById<TextView>(R.id.retention_notice)
             val ring = panel.findViewById<View>(R.id.recording_ring)
             val whole = Rect(0, 0, panel.width, panel.height)
-            for (view in listOf(back, mic, status, preview, notice, ring)) {
+            for (view in listOf(back, mic, status, notice, ring)) {
                 assertEquals(View.VISIBLE, view.visibility)
                 assertTrue("${view.id} empty", view.width > 0 && view.height > 0)
                 assertTrue("${view.id} outside panel", whole.contains(bounds(view, panel)))
@@ -179,28 +186,7 @@ class RecordingPanelTest {
             assertTrue("ring does not surround microphone", bounds(ring, panel).contains(bounds(mic, panel)))
             assertTrue("status clipped at fontScale=$fontScale", unclipped(status))
             assertTrue("notice clipped at fontScale=$fontScale", unclipped(notice))
-            assertTrue("preview clipped at fontScale=$fontScale",
-                preview.height >= preview.layout.getLineBottom(preview.maxLines - 1, false) + preview.compoundPaddingTop + preview.compoundPaddingBottom)
             assertEquals(2, actions(panel))
-        }
-    }
-
-    @Test fun overflowingPreviewShowsTheNewestWords() {
-        for (landscape in listOf(false, true)) for (fontScale in listOf(1f, 2f)) {
-            val panel = panelOf(themed(landscape, fontScale))
-            val preview = panel.findViewById<TextView>(R.id.preview)
-            renderPanel(panel, recording.copy(preview = PanelPreview.tail((1..60).joinToString(" ") { "word$it" })), null, null)
-            layOut(panel, if (landscape) LANDSCAPE_DP else PORTRAIT_DP)
-            val layout = preview.layout
-            val box = preview.height - preview.compoundPaddingTop - preview.compoundPaddingBottom
-            val lastLine = layout.lineCount - 1
-            assertTrue("the preview does not overflow (landscape=$landscape fontScale=$fontScale)", layout.lineCount > preview.maxLines)
-            assertTrue("newest words hidden (landscape=$landscape fontScale=$fontScale)",
-                layout.getLineBottom(lastLine) - preview.scrollY <= box + 1)
-            assertTrue("newest words above the box (landscape=$landscape fontScale=$fontScale)",
-                layout.getLineTop(lastLine) - preview.scrollY >= 0)
-            assertEquals("a clipped older line shows above (landscape=$landscape fontScale=$fontScale)",
-                layout.getLineTop(layout.getLineForVertical(preview.scrollY)), preview.scrollY)
         }
     }
 
@@ -240,9 +226,6 @@ class RecordingPanelTest {
         HeldState("unable-to-insert-back-warning", R.string.status_back_warning),
         HeldState("unable-to-insert-unconfirmed", R.string.status_unconfirmed, uncertain = true),
     )
-    private val words = PanelPreview.tail("… zwei Hokkaido, eine Zwiebel, ein Stück Ingwer und Kokosmilch. " +
-        "And please bring fresh coriander on Saturday. ".repeat(3).trim())
-
     @Test fun everyPanelStateKeepsItsTargetsStatusAndHeightAtBothFontScales() {
         for (landscape in listOf(false, true)) for (fontScale in listOf(1f, 2f)) {
             val (panel, widthDp) = phonePanel(landscape, fontScale)
@@ -251,17 +234,14 @@ class RecordingPanelTest {
             val heights = mutableMapOf<String, Int>()
             val suffix = "${if (landscape) "land" else "port"}-font${if (fontScale > 1f) "2" else "1"}"
             val status = panel.findViewById<TextView>(R.id.status)
-            val preview = panel.findViewById<TextView>(R.id.preview)
             val mic = panel.findViewById<ImageButton>(R.id.microphone)
-            fun state(name: String, label: Int, frame: PanelFrame, text: String = words, private: Boolean = false) {
-                renderPanel(panel, frame.copy(status = label, preview = text, microphoneEnabled = true,
+            fun state(name: String, label: Int, frame: PanelFrame, private: Boolean = false) {
+                renderPanel(panel, frame.copy(status = label, microphoneEnabled = true,
                     microphoneLabel = R.string.start_recording, notice = if (private) privateField else null), null, null)
                 layOut(panel, widthDp)
                 heights[name] = panel.height
                 val whole = Rect(0, 0, panel.width, panel.height)
                 assertTrue("status clipped ($name $suffix)", unclipped(status))
-                if (preview.visibility == View.VISIBLE) assertTrue("preview lost its lines ($name $suffix)",
-                    preview.height >= preview.layout.getLineBottom(minOf(preview.maxLines - 1, preview.layout.lineCount - 1), false))
                 val back = panel.findViewById<View>(R.id.back)
                 val safeAction = panel.findViewById<View>(R.id.choice_safe)
                 val discardAction = panel.findViewById<View>(R.id.choice_discard)
@@ -280,8 +260,8 @@ class RecordingPanelTest {
                     assertFalse(button.contentDescription.isNullOrBlank())
                 }
             }
-            state("idle", R.string.status_idle, PanelFrame(), text = "")
-            state("private-field", R.string.status_idle, PanelFrame(), text = "", private = true)
+            state("idle", R.string.status_idle, PanelFrame())
+            state("private-field", R.string.status_idle, PanelFrame(), private = true)
             state("recording", R.string.status_recording, PanelFrame(stopGlyph = true, backLabel = R.string.discard_recording))
             state("private-recording", R.string.status_recording, PanelFrame(stopGlyph = true, backLabel = R.string.discard_recording), private = true)
             assertEquals(View.VISIBLE, mic.visibility)
@@ -301,8 +281,6 @@ class RecordingPanelTest {
                 assertNotEquals("no ring with held text", View.VISIBLE, panel.findViewById<View>(R.id.recording_ring).visibility)
                 assertEquals(context.getString(R.string.copy_text), panel.findViewById<View>(R.id.choice_safe).contentDescription.toString())
                 assertEquals(context.getString(R.string.discard_text), panel.findViewById<View>(R.id.choice_discard).contentDescription.toString())
-                assertEquals(View.VISIBLE, preview.visibility)
-                assertTrue(preview.text.isNotBlank())
                 oneRow(held.name, listOf(R.id.choice_safe, R.id.choice_discard))
             }
             val held = heldStates.map { it.name }.toSet()
@@ -325,7 +303,7 @@ class RecordingPanelTest {
             val suffix = "narrow-font${if (fontScale > 1f) "2" else "1"}"
             val status = panel.findViewById<TextView>(R.id.status)
             fun draw(label: Int, frame: PanelFrame, private: Boolean): Int {
-                renderPanel(panel, frame.copy(status = label, preview = if (frame.held) words else "", microphoneEnabled = true,
+                renderPanel(panel, frame.copy(status = label, microphoneEnabled = true,
                     microphoneLabel = R.string.start_recording, notice = if (private) privateField else null), null, null)
                 layOut(panel, widthDp)
                 return panel.height

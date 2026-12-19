@@ -58,18 +58,11 @@
         android:textAppearance="?attr/textAppearanceLabelMedium"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
-    <ch.og.dictation.panel.PreviewTextView
-        android:id="@+id/preview"
+    <TextView
+        android:id="@+id/blank_space"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="56dp"
-        android:paddingEnd="12dp"
         android:textAppearance="?attr/textAppearanceBodyMedium"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:minLines="3"
-        android:maxLines="3"
-        android:ellipsize="start"
-        android:gravity="bottom"
-        android:breakStrategy="high_quality"
-        android:hyphenationFrequency="normal" />
+        android:lines="3"
+        android:importantForAccessibility="no" />
 </merge>

@@ -1,7 +1,6 @@
 package ch.og.dictation.labrun
 
 import ch.og.dictation.wiring
-import ch.og.dictation.panel.PanelPreview
 import ch.og.dictation.recognition.ArtifactFiles
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.Engine
@@ -18,7 +17,6 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -137,7 +135,6 @@ class PanelPerformanceTest {
         lateinit var image: Bitmap
         var ring: View? = null
         var feedback: Any? = null
-        var preview: TextView? = null
         var frames = 0
         var drawNs = 0L
         var maxDrawNs = 0L
@@ -150,7 +147,6 @@ class PanelPerformanceTest {
                 if (node is ViewGroup) repeat(node.childCount) { find(node.getChildAt(it)) }
             }
             find(view)
-            preview = view.findViewById(context.resources.getIdentifier("preview", "id", context.packageName))
             ring?.let {
                 val type = Class.forName("ch.og.dictation.audio.RecordingFeedback")
                 feedback = type.getConstructor().newInstance()
@@ -179,7 +175,6 @@ class PanelPerformanceTest {
             override fun cancel(done: () -> Unit) = done()
         }
         val output = object : TakeOutput {
-            override fun preview(text: String) { preview?.text = PanelPreview.tail(text) }
             override fun commit(text: String) = true
             override fun returnToKeyboard() = true
             override fun finished(result: TakeResult, pcm: ByteArray) { completed.complete(result) }

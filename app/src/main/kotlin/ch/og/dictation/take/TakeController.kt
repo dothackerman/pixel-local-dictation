@@ -12,7 +12,6 @@ import ch.og.dictation.ime.commitToInput
 import ch.og.dictation.panel.HeldPanel
 import ch.og.dictation.panel.PanelChoice
 import ch.og.dictation.panel.PanelPhase
-import ch.og.dictation.panel.PanelPreview
 import ch.og.dictation.panel.PanelState
 import ch.og.dictation.panel.panelFrame
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,7 +31,6 @@ class TakeController(
     }
     private var ringLive = false
     private var phase = PanelPhase.OPENING
-    private var previewText = ""
     private var editorRetentionEligible = false
     private var takeRetentionEligible: Boolean? = null
     private var saveTake = false
@@ -48,7 +46,6 @@ class TakeController(
         var feedback: RecordingFeedback? = null
         val captureEnded = AtomicBoolean(false)
         var releaseRetry = false
-        var latestPreview = ""
         var history: HistoryTakeOutput? = null
         var pendingConfirm: PendingConfirm? = null
         var receipt: TakeReceipt = TakeReceipt.None
@@ -70,7 +67,6 @@ class TakeController(
             recordingToken = null
             authority = null
             releaseRetry = false
-            latestPreview = ""
             history = null
             pendingConfirm = null
             startupTake = null
@@ -78,7 +74,6 @@ class TakeController(
 
         private inline fun <T> ifLive(stale: T, action: () -> T): T = if (live) action() else stale
 
-        override fun preview(text: String) = ifLive(Unit) { publishPreview(this, text) }
         override fun captureReleaseFailed() = ifLive(Unit) {
             releaseRetry = true
             showPhase(PanelPhase.RELEASE_FAILED)
@@ -104,7 +99,6 @@ class TakeController(
     private var latest: Take? = null
     private var microphoneBusy = false
     private var autoStartLatched = false
-    private var previewAllowed = false
     private var destroyed = false
     val microphoneOwnerListener: (MicrophoneState) -> Unit = {
         scheduler.post { if (!destroyed) updateSharedMicrophone() }
@@ -146,8 +140,6 @@ class TakeController(
     fun screenOff() {
         outcomePending?.locked = true
         if (held != null) { clearHeld(); showIdle() }
-        previewAllowed = false
-        showPreview("")
         editorEvent(EditorEvent.SCREEN_OFF)
     }
 
@@ -171,8 +163,7 @@ class TakeController(
         inputStarted = true
         held?.warn(false)
         if (held != null && editorPackage != held?.from) { clearHeld(); showIdle() }
-        previewAllowed = false
-        showPreview("")
+        render()
         session.start()
         editorEvent(EditorEvent.INPUT_START)
     }
@@ -208,21 +199,15 @@ class TakeController(
         inputViewVisible = false
         setRingLive(false)
         session.invalidate()
-        previewAllowed = false
-        showPreview("")
     }
 
     fun inputFinish() {
         inputStarted = false
         session.invalidate()
-        previewAllowed = false
-        showPreview("")
         editorEvent(EditorEvent.INPUT_FINISH)
     }
 
     fun windowHidden() {
-        previewAllowed = false
-        showPreview("")
         session.invalidate()
         editorEvent(EditorEvent.WINDOW_HIDDEN)
     }
@@ -316,13 +301,7 @@ class TakeController(
         record.recordingToken = session.token()
         if (rotationHold.authorityReturnsWithPanel && stopWait && !interrupted) record.authority = record.recordingToken
         if (editorRetention.positivelyPrivate) excludeTakeFromHistory()
-        if (rotationHold.panelReturned()) {
-            if (!interrupted) {
-                previewAllowed = true
-                showPreview(record.latestPreview)
-                if (!stopWait && choice == null) setRingLive(true)
-            }
-        }
+        if (rotationHold.panelReturned() && !interrupted && !stopWait && choice == null) setRingLive(true)
         settleAfterRotation()
     }
 
@@ -340,8 +319,6 @@ class TakeController(
 
     private fun revokeAuthority() {
         latest?.authority = null
-        previewAllowed = false
-        showPreview("")
     }
 
     fun rotationEvent(event: RotationEvent, flag: Boolean? = null, configDiff: Int? = null, handledConfig: Int? = null,
@@ -382,7 +359,6 @@ class TakeController(
         autoStartLatched = false
         choice = null
         render()
-        previewAllowed = true
         if (!host.hasMicPermission()) {
             showPhase(PanelPhase.NO_PERMISSION)
             return
@@ -407,7 +383,6 @@ class TakeController(
             takeRetentionEligible = retentionEligible
             render()
             showPhase(PanelPhase.OPENING)
-            showPreview("")
             rotations.observe()
             rotationHold.takeStarted()
             render()
@@ -459,7 +434,6 @@ class TakeController(
         endHoldAndForgetRotation()
         if (result.interrupted) {
             choice = null
-            showPreview("")
             val keep = textToHold(record, result)
             if (keep != null) hold(record, keep, result.historySaved)
             outcomeIn(record)
@@ -565,8 +539,6 @@ class TakeController(
         record.interrupted = true
         autoStartLatched = true
         session.invalidate()
-        record.latestPreview = ""
-        showPreview("")
         record.feedback?.stop()
         setRingLive(false)
         showPhase(PanelPhase.STOPPING)
@@ -680,7 +652,6 @@ class TakeController(
         finishing = stopWait,
         held = held?.panel,
         awaitingOutcome = awaitingOutcome,
-        preview = previewText,
         privateField = takeRetentionEligible == false,
         banner = saveTake,
         ringLive = ringLive,
@@ -730,7 +701,6 @@ class TakeController(
 
     private fun hold(record: Take, text: String, historyKeepsIt: Boolean, unconfirmed: Boolean = false) {
         held = HeldText(text, record.appPackage, HeldPanel(inHistory = historyKeepsIt, unconfirmed = unconfirmed))
-        showPreview("")
     }
 
     private fun clearHeld() { held = null }
@@ -769,7 +739,6 @@ class TakeController(
         latest?.feedback?.stop()
         latest?.feedback = null
         ringLive = false
-        previewText = PanelPreview.tail(held?.text ?: "")
         if (!takeActive) latest?.releaseRetry = false
     }
 
@@ -805,17 +774,6 @@ class TakeController(
 
     private fun showPhase(next: PanelPhase) {
         phase = next
-        render()
-    }
-
-    private fun publishPreview(record: Take, text: String) {
-        if (record.interrupted) return
-        record.latestPreview = text
-        if (previewAllowed) showPreview(text)
-    }
-
-    private fun showPreview(text: String) {
-        previewText = PanelPreview.tail(held?.text ?: text)
         render()
     }
 

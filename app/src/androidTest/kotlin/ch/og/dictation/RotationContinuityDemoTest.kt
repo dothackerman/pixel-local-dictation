@@ -1,6 +1,8 @@
 package ch.og.dictation
 
 import ch.og.dictation.diagnostics.LabReceipts
+import ch.og.dictation.history.HistoryEntry
+import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
@@ -17,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
@@ -44,7 +47,9 @@ class RotationContinuityDemoTest {
     private fun currentIme(): String? = keys.currentIme()
     private fun ours(id: Int): AccessibilityNodeInfo? = keys.ourNode(id)
 
-    private fun previewText(): String = ours(R.id.preview)?.text?.toString().orEmpty()
+    private fun history(): List<HistoryEntry> = HistoryIo.executor.submit<List<HistoryEntry>> {
+        HistoryIo.store(context.wiring.storage.historyRoot).list()
+    }.get(2, TimeUnit.SECONDS)
     private fun statusText(): String = ours(R.id.status)?.text?.toString().orEmpty()
 
     private fun rows(run: String): List<JSONObject> =
@@ -98,6 +103,8 @@ class RotationContinuityDemoTest {
         val starts = AtomicInteger()
         val wiring = context.overrideWiring { it.with(recorderFactory = { Recorder { FixtureInput(audio, starts) } }) }
         val run = UUID.randomUUID().toString()
+        val earlier = history().map { it.id }.toSet()
+        fun takeText() = history().firstOrNull { it.id !in earlier }?.text?.trim().orEmpty()
         RotationTrace.beginProbe(case, run)
         val marks = RotationTrace(traceFile)
         var passed = false
@@ -109,9 +116,9 @@ class RotationContinuityDemoTest {
             keys.tapFutoVoiceKey()
             val explicitStart = keys.awaitOurPanelRecording({ count(run, "CAPTURE_STARTED") == 1 })
             if (explicitStart) status("$case: explicit start was needed")
-            until(45_000, "speech before rotation in the preview") { previewText().isNotBlank() }
+            until(45_000, "speech before rotation in History") { takeText().isNotBlank() }
             Thread.sleep(1_000)
-            val before = previewText().trim()
+            val before = takeText()
 
             marks.event(RotationEvent.PROBE_ROTATE_REQUESTED, flag = true)
             val rotatedAt = SystemClock.uptimeMillis()
@@ -122,8 +129,8 @@ class RotationContinuityDemoTest {
             }
             val panelBackMs = SystemClock.uptimeMillis() - rotatedAt
             assertTrue("take ended during rotation", rows(run).none { it.getString("event").startsWith("TERMINAL_") })
-            until(45_000, "speech after rotation in the preview") {
-                previewText().trim().let { it.isNotBlank() && it != before }
+            until(45_000, "speech after rotation in History") {
+                takeText().let { it.isNotBlank() && it != before }
             }
             Thread.sleep(1_500)
             assertTrue("panel lost before Stop", ours(R.id.microphone) != null)

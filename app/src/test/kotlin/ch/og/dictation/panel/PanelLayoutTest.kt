@@ -22,10 +22,9 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class PanelLayoutTest {
-    private val words = "old speech"
-    private val recording = PanelState(PanelPhase.RECORDING, running = true, preview = words, ringLive = true)
-    private val paused = PanelState(PanelPhase.PAUSED, PanelChoice.RECORDING, running = true, preview = words)
-    private val finishingChoice = PanelState(PanelPhase.FINISHING_CHOICE, PanelChoice.FINISHING, running = true, finishing = true, preview = words)
+    private val recording = PanelState(PanelPhase.RECORDING, running = true, ringLive = true)
+    private val paused = PanelState(PanelPhase.PAUSED, PanelChoice.RECORDING, running = true)
+    private val finishingChoice = PanelState(PanelPhase.FINISHING_CHOICE, PanelChoice.FINISHING, running = true, finishing = true)
 
     private lateinit var panel: View
     private var shown: PanelFrame? = null
@@ -101,32 +100,8 @@ class PanelLayoutTest {
     @Test @Config(qualifiers = "w960dp-h440dp-land-night") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun choiceFitsAtLargeTextInLandscapeDark() = choiceFitsAtLargeText(960)
 
-    private val longPreview = "zwei Hokkaido, eine Zwiebel, ein Stück Ingwer und Kokosmilch. And please bring fresh coriander on " +
-        "Saturday, because the market closes early and we still need lime, garlic and a bunch of spring onions for the soup."
-
     @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun landscapePreviewKeepsAReadableMeasure() {
-        open()
-        show(recording.copy(preview = longPreview), 960)
-        val layout = view<TextView>(R.id.preview).layout
-        val longest = (0 until layout.lineCount).maxOf { layout.getLineEnd(it) - layout.getLineStart(it) }
-        assertTrue("longest preview line has $longest characters", longest <= 75)
-    }
-
-    @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun landscapePreviewKeepsRoomBelowAtLargeText() {
-        RuntimeEnvironment.setFontScale(2f)
-        open()
-        show(recording.copy(preview = longPreview), 960)
-        val preview = view<TextView>(R.id.preview)
-        val box = bounds(preview)
-        val lastLine = box.top + preview.totalPaddingTop + preview.layout.getLineBottom(preview.layout.lineCount - 1)
-        val density = panel.resources.displayMetrics.density
-        assertTrue("last line ${(panel.height - lastLine) / density}dp above the bottom edge", panel.height - lastLine >= 16 * density)
-    }
-
-    @Test @Config(qualifiers = "w960dp-h440dp-land") @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun landscapeChoiceTakesTheStageAndKeepsThePreview() {
+    fun landscapeChoiceTakesTheStageAndKeepsTheHeight() {
         open()
         show(recording, 960)
         val height = panel.height
@@ -134,8 +109,6 @@ class PanelLayoutTest {
         val stage = bounds(view(R.id.stage))
         val choice = bounds(view(R.id.choice))
         assertTrue("choice $choice not in the stage $stage", stage.contains(choice))
-        assertEquals("the preview stays during the choice", View.VISIBLE, view<View>(R.id.preview).visibility)
-        assertEquals(words, view<TextView>(R.id.preview).text.toString())
         assertEquals("the choice keeps the panel height", height, panel.height)
         show(PanelState(PanelPhase.IDLE), 960)
         assertEquals("the idle panel keeps the panel height", height, panel.height)
@@ -150,8 +123,6 @@ class PanelLayoutTest {
         assertEquals(panel.context.getString(R.string.status_finishing), status.text.toString())
         assertTrue("status squeezed to ${status.width}px", status.width >= status.paint.measureText("Finishing") / 2)
         assertTrue("status clipped", status.height >= status.layout.height + status.compoundPaddingTop + status.compoundPaddingBottom)
-        val preview = view<TextView>(R.id.preview)
-        assertTrue("preview squeezed", preview.width >= 64 * panel.resources.displayMetrics.density)
         val whole = Rect(0, 0, panel.width, panel.height)
         val mic = view<View>(R.id.microphone)
         for (target in listOf(view<View>(R.id.back), mic, view<View>(R.id.recording_ring))) {
