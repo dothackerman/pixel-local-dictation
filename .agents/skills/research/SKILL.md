@@ -1,13 +1,12 @@
 ---
 name: research
-description: Investigate a question against high-trust primary sources and return cited findings to the requesting conversation.
-disable-model-invocation: true
+description: Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Use when the user wants a topic researched, docs or API facts gathered, or reading legwork delegated to a background agent.
 ---
 
-<!-- Local edit: preserve conversation-only research output when syncing from upstream. -->
+Spin up a **background agent** to do the research, so you keep working while it reads. Start it with a fresh context window.
 
-If you own the requesting conversation, delegate the investigation to a background agent with fresh context. Give it the question and relevant project context. If you are the delegated researcher, investigate directly.
+Its job:
 
-Investigate against primary sources such as official documentation, source code, specs, and first-party APIs. Cite the source for each material claim and distinguish observations from inferences and open questions.
-
-Return the findings to the conversation that requested them, whether it is grilling, ADR discussion, or issue work. Keep research output in that conversation. Never write a research report, scratch note, or research branch in the repository.
+1. Investigate the question against **primary sources** (official docs, source code, specs, first-party APIs), not a secondary write-up of them. Follow every claim back to the source that owns it.
+2. Write the findings to a single Markdown file, citing each claim's source.
+3. Save it where the repo already keeps such notes; match the existing convention, and if there is none, put it somewhere sensible and say where.

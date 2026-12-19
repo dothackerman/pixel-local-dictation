@@ -4,4 +4,4 @@ description: A relentless interview to sharpen a plan or design, which also crea
 disable-model-invocation: true
 ---
 
-Follow the [interview method](../grilling/INTERVIEW.md) and use domain-modeling to capture decisions and terminology.
+Call the Skill tool twice, for "grilling" and "domain-modeling".
