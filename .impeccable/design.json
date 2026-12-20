@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-19T15:35:13+00:00",
+  "generatedAt": "2026-12-20T12:14:56+00:00",
   "title": "Design System: Pixel Local Dictation — Crate B2",
   "extensions": {
     "colorMeta": {
@@ -398,9 +398,7 @@
       "Condensed display face for titles, times and counts",
       "Square corners, 2dp rules, 1dp hairlines",
       "One mark per History row, one sentence per mark",
-      "Undo after delete; Discard take final at once",
-      "",
-      "urce of truth: `app/src/main/res/values/{colors,themes,type}.xml`, `app/src/main/res/font/*`, `app/src/main/res/drawable/ic_*.xml`, the layouts named below, `RecordingPanel.kt` (`renderPanel`), `PanelFrame.kt`, `RecordingRingView.kt`, `PreparingArcView.kt`, `HistoryRows.kt` (`HistoryMarker`). Frontmatter keeps Android dp/sp."
+      "Undo after delete; Discard take final at once"
     ],
     "rules": [
       {
