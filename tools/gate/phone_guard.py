@@ -96,6 +96,17 @@ def git_globals(words):
     return options
 
 
+def gradle_tasks(words):
+    filter_next = False
+    for word in words:
+        if filter_next:
+            filter_next = False
+        elif word == '--tests':
+            filter_next = True
+        elif not word.startswith('-'):
+            yield word
+
+
 def invokes_tool(command):
     for raw in simple_commands(command):
         words = head(raw)
@@ -107,13 +118,13 @@ def invokes_tool(command):
             if env or any(GIT_SMUGGLE.match(w) for w in git_globals(words[1:])):
                 return 'git with -c/-C/--exec-path/--git-dir or GIT_* environment is not allowed; plain git only'
         if base in TOOLS:
-            return 'direct adb/fastboot is not allowed; use .claude/hooks/phone'
+            return 'direct adb/fastboot is not allowed; use the phone command named in AGENTS.md'
         if base in SHELLS and '-c' in words:
             inner = words[words.index('-c') + 1:]
             if inner and (reason := invokes_tool(inner[0])):
                 return reason
-        if base in ('gradlew', 'gradle') and any(GRADLE_TASK.search(w) for w in words[1:] if not w.startswith('-')):
-            return 'Gradle device tasks talk to adb; build on the host, then .claude/hooks/phone install'
+        if base in ('gradlew', 'gradle') and any(GRADLE_TASK.search(w) for w in gradle_tasks(words[1:])):
+            return 'Gradle device tasks talk to adb; build on the host, then install with the phone command named in AGENTS.md'
     return None
 
 
