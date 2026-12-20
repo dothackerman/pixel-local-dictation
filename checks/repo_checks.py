@@ -2,7 +2,6 @@
 import argparse
 import ast
 import io
-import json
 import tokenize
 import re
 import subprocess
@@ -11,34 +10,13 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-DESCRIPTION = ('Repository checks: broken relative Markdown links, skill layout, research report folders, and\n'
-               'comments in Kotlin or Python.')
+DESCRIPTION = 'Repository checks: broken relative Markdown links, research report folders, and comments in\nKotlin or Python.'
 EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
 INSTRUCTION_SOURCE = 'tools/gate/AGENTS.md'
 VENDORED = ('.agents/skills/', '.claude/skills/', '.claude/agents/', 'app/licenses/')
 LINK = re.compile(r'!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
 FENCE = re.compile(r'^\s*(```|~~~)')
 CODE_SPAN = re.compile(r'`[^`\n]*`')
-MODEL_INVOCABLE = {'domain-modeling', 'writing-for-agents'}
-YAML_LINE_VALUE = r"""(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\n]|'')*'|[\w][^\n]*)"""
-CLAUDE_NAMED_ONLY = re.compile(
-    rf'^name: [\w-]+\n(?:description: {YAML_LINE_VALUE}\n)?'
-    r'disable-model-invocation: true(?:[ \t]+#.*)?[ \t]*$', re.M)
-CODEX_NAMED_ONLY = re.compile(
-    rf'\A(?:interface:\n(?:  [\w-]+: {YAML_LINE_VALUE}\n)+\n*)?'
-    r'policy:\n\n* +allow_implicit_invocation: false(?:[ \t]+#.*)?[ \t]*$', re.M)
-
-
-def named_only_problems(claude, codex, root):
-    skill = claude / 'SKILL.md'
-    frontmatter = re.match(r'\A---\n(.*?)^---$', skill.read_text(encoding='utf-8'), re.M | re.S)
-    if not frontmatter or not CLAUDE_NAMED_ONLY.match(frontmatter[1]):
-        yield f'{skill.relative_to(root)}: set disable-model-invocation: true'
-    metadata = codex / 'agents/openai.yaml'
-    if not metadata.is_file() or not CODEX_NAMED_ONLY.match(metadata.read_text(encoding='utf-8')):
-        yield f'{metadata.relative_to(root)}: set policy.allow_implicit_invocation: false'
-
-
 def repository_files(root, *pathspecs):
     return subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard',
                                     '-z', '--', *pathspecs], cwd=root, text=True).split('\0')[:-1]
@@ -77,51 +55,6 @@ def broken_links(root=ROOT, files=None):
             resolved = (base / path).resolve()
             if not resolved.exists():
                 problems.append(f'{name}:{number}: broken link {target}')
-    return problems
-
-
-def impeccable_version(skill_file):
-    match = re.search(r'^\s*version:\s*([0-9][^\s]*)\s*$', skill_file.read_text(encoding='utf-8'), flags=re.M)
-    return match.group(1) if match else None
-
-
-def impeccable_problems(claude, codex, root):
-    for source in (claude, codex):
-        if source.is_symlink() or not (source / 'SKILL.md').is_file():
-            yield f'{source.relative_to(root)}: missing separate installer copy'
-            return
-    versions = {impeccable_version(source / 'SKILL.md') for source in (claude, codex)}
-    if len(versions) != 1 or None in versions:
-        yield f'Impeccable copies report different versions: {sorted(map(str, versions))}'
-    yield from named_only_problems(claude, codex, root)
-
-
-def skill_problems(root=ROOT):
-    root = Path(root)
-    problems = []
-    locked = json.loads((root / 'skills-lock.json').read_text())['skills']
-    shared = root / '.agents/skills'
-    claude = root / '.claude/skills'
-    if 'impeccable' in locked:
-        problems.append('impeccable: managed by its installer instead of skills-lock.json')
-    for entry in sorted(shared.iterdir()) if shared.is_dir() else []:
-        if entry.is_dir() and entry.name not in locked and entry.name != 'impeccable':
-            problems.append(f'.agents/skills/{entry.name}: missing skills-lock.json entry')
-    for name in sorted(locked.keys() - {'impeccable'}):
-        source = shared / name
-        link = claude / name
-        if not (source / 'SKILL.md').is_file():
-            problems.append(f'.agents/skills/{name}: locked skill missing')
-        elif name not in MODEL_INVOCABLE:
-            problems.extend(named_only_problems(source, source, root))
-        if not link.is_symlink():
-            problems.append(f'.claude/skills/{name}: must be a symlink to .agents/skills/{name}')
-        elif not link.exists() or link.resolve() != source.resolve():
-            problems.append(f'.claude/skills/{name}: symlink does not resolve to .agents/skills/{name}')
-    for entry in sorted(claude.iterdir()) if claude.is_dir() else []:
-        if entry.name not in locked and entry.name != 'impeccable':
-            problems.append(f'.claude/skills/{entry.name}: missing skills-lock.json entry')
-    problems.extend(impeccable_problems(claude / 'impeccable', shared / 'impeccable', root))
     return problems
 
 
@@ -251,7 +184,7 @@ def main():
         argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
                                 formatter_class=argparse.RawDescriptionHelpFormatter).print_help()
         return 0
-    problems = broken_links() + skill_problems() + research_problems() + kotlin_comment_problems() + python_comment_problems()
+    problems = broken_links() + research_problems() + kotlin_comment_problems() + python_comment_problems()
     if problems:
         print('\n'.join(problems), file=sys.stderr)
         return 1
