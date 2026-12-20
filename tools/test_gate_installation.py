@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PLACEHOLDER = '{{MAIN_CHECKOUT}}'
+ABSOLUTE = re.compile(r'(?<![\w}.\]/<-])(?:~|/)[\w.-]+(?:/[\w.-]*)*')
 
 
 def checkout(directory, name='checkout "quoted"'):
@@ -108,7 +111,9 @@ class InstallGuardTests(unittest.TestCase):
         settings = json.loads((ROOT / 'tools/gate/settings.json').read_text())
         main = Path(subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                                             cwd=ROOT, text=True).strip()).parent
-        shim = str(main / '.claude/hooks/phone') + ' '
+        shim = PLACEHOLDER + '/.claude/hooks/phone '
+        self.assertNotIn(str(main), (ROOT / 'tools/gate/settings.json').read_text())
+        self.assertIn('Bash(' + shim + 'help:*)', settings['permissions']['allow'], 'the help topics ask nothing')
         allowed = {rule[len('Bash(' + shim):].rstrip(')').split(':')[0]
                    for rule in settings['permissions']['allow'] if rule.startswith('Bash(' + shim)}
         self.assertEqual(allowed, {'help', 'check', 'status', 'device', 'app', 'crash', 'logs', 'pull', 'push', 'run',
@@ -126,7 +131,11 @@ class GateInstallationTests(unittest.TestCase):
             target = root / 'former-target.md'
             target.write_text('must not be overwritten')
             (root / 'CLAUDE.md').symlink_to(target.name)
-            source = (root / 'tools/gate/AGENTS.md').read_bytes()
+            template = (root / 'tools/gate/AGENTS.md').read_text()
+            self.assertEqual(ABSOLUTE.findall(template), [])
+            self.assertEqual(template.count(PLACEHOLDER), 1)
+            shim = str(root.resolve()) + '/.claude/hooks/phone'
+            source = template.replace(PLACEHOLDER, str(root.resolve())).encode()
             for _ in range(2):
                 result = apply(root, environment)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -145,6 +154,12 @@ class GateInstallationTests(unittest.TestCase):
                              'checks/git-hooks', 'AGENTS.md', 'CLAUDE.md'):
                     self.assertEqual(paths[name], 'read', name)
                 claude = json.loads((root / '.claude/settings.json').read_text())
+                self.assertIn(shim + ' *', claude['sandbox']['excludedCommands'])
+                self.assertIn('Bash(' + shim + ' help:*)', claude['permissions']['allow'])
+                self.assertNotIn(PLACEHOLDER, (root / '.claude/settings.json').read_text())
+                check = subprocess.run([sys.executable, 'tools/gate/check_installation.py'],
+                                       cwd=root, env=environment, capture_output=True, text=True)
+                self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
                 self.assertEqual(claude['sandbox']['filesystem']['allowWrite'], ['~/.gradle'])
                 self.assertEqual(claude['worktree']['baseRef'], 'head')
                 for name in ('./AGENTS.md', './CLAUDE.md'):
@@ -153,12 +168,24 @@ class GateInstallationTests(unittest.TestCase):
                 for entry in claude['sandbox']['filesystem']['denyWrite']:
                     denied = Path(entry)
                     self.assertFalse(denied == worktrees or denied in worktrees.parents, entry)
+            git = lambda *arguments: subprocess.run(
+                ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *arguments], cwd=root,
+                env=environment, check=True, capture_output=True)
+            git('add', '-A', '--', 'tools')
+            git('commit', '-q', '-m', 'gate sources')
+            worktree = Path(directory) / 'worktree'
+            git('worktree', 'add', '-q', '-b', 'other', str(worktree))
+            rendered = subprocess.check_output([sys.executable, 'tools/gate/check_installation.py', '--render',
+                                                'settings.json'], cwd=worktree, env=environment, text=True)
+            self.assertIn(shim + ' *', json.loads(rendered)['sandbox']['excludedCommands'],
+                          'a worktree calls the shim of the main checkout')
             other = Path(directory) / 'other-checkout'
             shutil.copytree(root, other, ignore=shutil.ignore_patterns('.git', '__pycache__'))
             check = subprocess.run([sys.executable, 'tools/gate/check_installation.py'],
                                    cwd=other, env=environment, text=True, capture_output=True)
             self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
             self.assertIn('not rendered for this checkout', check.stderr)
+            self.assertIn('.claude/settings.json differs from tools/gate/settings.json', check.stderr)
             rendered = subprocess.check_output([sys.executable, 'tools/gate/check_installation.py', '--render-codex'],
                                                cwd=other, env=environment, text=True)
             other_config = tomllib.loads(rendered)['permissions']['dictation']['filesystem']

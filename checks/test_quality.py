@@ -58,6 +58,10 @@ class PreparationTests(unittest.TestCase):
             main, worktree = self.repository(Path(directory))
             self.assertIn('.gradle/home', preparation_problem(main), 'every checkout has its own Gradle home')
             (main / '.gradle/home').mkdir(parents=True)
+            self.assertIn('python3 checks/prepare_checkout.py', preparation_problem(main))
+            jar = '.gradle/robolectric/android-all-instrumented-test.jar'
+            (main / jar).parent.mkdir()
+            (main / jar).touch()
             self.assertIsNone(preparation_problem(main))
             (worktree / '.gradle/home').mkdir(parents=True)
             self.assertIn('python3 checks/prepare_checkout.py', preparation_problem(worktree))
@@ -66,6 +70,8 @@ class PreparationTests(unittest.TestCase):
                 (worktree / name).symlink_to(main / name)
             self.assertIn('python3 checks/prepare_checkout.py', preparation_problem(worktree), 'jars still missing')
             (worktree / '.gradle/robolectric').mkdir(parents=True)
+            self.assertIn('python3 checks/prepare_checkout.py', preparation_problem(worktree), 'jar directory is empty')
+            (worktree / jar).symlink_to(main / jar)
             self.assertIsNone(preparation_problem(worktree))
 
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import importlib.machinery
 import importlib.util
 import json
@@ -10,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'checks'))
 from kotlin_source import code
 
 ROOT = Path(__file__).resolve().parents[1]
+DESCRIPTION = 'Check that every instrumentation class is classified and the named phone batch is complete.'
+EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
 SOURCES = 'app/src/androidTest/kotlin'
 CLASSIFICATION = 'app/src/androidTest/device-classes.json'
 WRAPPER = 'tools/phone'
@@ -131,13 +134,21 @@ def batch_arguments(root=ROOT):
 
 
 def main(argv):
+    if argv in (['-h'], ['--help']):
+        parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                         formatter_class=argparse.RawDescriptionHelpFormatter)
+        parser.add_argument('--batch', action='store_true', help='print the run arguments of the named phone batch')
+        parser.print_help()
+        return 0
     if argv == ['--batch']:
         print('\n'.join(batch_arguments()))
         return 0
     found = problems()
     if found:
         print('\n'.join(found), file=sys.stderr)
-    return 1 if found else 0
+        return 1
+    print('device classes: ok')
+    return 0
 
 
 if __name__ == '__main__':

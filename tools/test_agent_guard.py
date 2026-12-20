@@ -75,6 +75,20 @@ class ShellRuleTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(bash(command), 2)
 
+    def test_a_gradle_test_filter_is_not_a_task(self):
+        for command in ['./gradlew testDebugUnitTest --tests DeviceClassesTest',
+                        './gradlew :app:testBenchmarkUnitTest --tests ch.og.dictation.InstallMarkerTest']:
+            with self.subTest(command=command):
+                self.assertEqual(bash(command), 0)
+        self.assertEqual(bash('./gradlew test --tests DeviceClassesTest installDebug'), 2)
+
+    def test_refusals_point_to_the_phone_command_in_the_instructions(self):
+        for command in ['adb devices', './gradlew installDebug']:
+            with self.subTest(command=command):
+                reason = guard.invokes_tool(command)
+                self.assertIn('AGENTS.md', reason)
+                self.assertNotIn('.claude/hooks/phone', reason)
+
     def test_the_shim_itself_passes_including_redirects_and_pipes(self):
         for command in [SHIM + ' status', SHIM + ' app > corpus/lab/app.json', SHIM + ' logs | head -50',
                         SHIM + ' run ch.og.dictation.LabTest provider=webgpu && echo done']:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-DESCRIPTION = "Build marker (ADR-0003): which storage layout an APK has and which build it comes from.\n\nManifest entry `ch.og.dictation.build` in app and test APK, value\n`layout=<owner|test>;commit=<40 hex>;hash=<64 hex>`. Gradle adds the layout per build type and\ntakes the rest from this tool; the hash covers the build's inputs, so a dirty tree differs from\nthe clean build of its commit.\n\npython3 tools/build_marker.py            prints commit=…;hash=… for this checkout\npython3 tools/build_marker.py --runtime-aar PATH    includes the selected runtime override\npython3 tools/build_marker.py --native-abis ABIS    includes the effective comma-separated ABI filters\npython3 tools/build_marker.py --check    checks the source manifests' entry and compares the merged manifests\n                                         the gate built; exit 1 on a problem\n"
+DESCRIPTION = "Build marker (ADR-0003): which storage layout an APK has and which build it comes from.\n\nManifest entry `ch.og.dictation.build` in app and test APK, value\n`layout=<owner|test>;commit=<40 hex>;hash=<64 hex>`. Gradle adds the layout per build type and\ntakes the rest from this tool; the hash covers the build's inputs, so a dirty tree differs from\nthe clean build of its commit.\n\npython3 tools/build_marker.py            prints commit=…;hash=… for this checkout\npython3 tools/build_marker.py --runtime-aar PATH    includes the selected runtime override\npython3 tools/build_marker.py --native-abis ABIS    includes the effective comma-separated ABI filters\npython3 tools/build_marker.py --check    checks the source manifests' entry and compares the merged manifests\n                                         the gate built\n"
+EXIT_STATUS = 'Exit status: 0 ok; 1 --check found a problem; 2 wrong usage.'
 import argparse
 import hashlib
 import re
@@ -92,7 +93,8 @@ def built_manifests(root=ROOT):
 
 
 def main(arguments):
-    parser = argparse.ArgumentParser(description=DESCRIPTION)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--runtime-aar', type=Path)
@@ -102,7 +104,9 @@ def main(arguments):
         problems = source_problems() + manifest_problems(*built_manifests())
         if problems:
             print('\n'.join(problems), file=sys.stderr)
-        return 1 if problems else 0
+            return 1
+        print('build marker: ok')
+        return 0
     if args.runtime_aar is not None and not args.runtime_aar.is_file():
         parser.error(f'runtime AAR is not a file: {args.runtime_aar}')
     print(identity(runtime_aar=args.runtime_aar, native_abis=args.native_abis))

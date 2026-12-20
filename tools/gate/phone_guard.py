@@ -17,7 +17,16 @@ SEPARATORS = {';', '&&', '||', '|', '|&', '&', '(', ')', ';;', '\n'}
 GRADLE_TASK = re.compile(r'(?i)(install|connected|uninstall|device)')
 GIT_VALUE = ('--attr-source', '--super-prefix')
 GIT_SMUGGLE = re.compile(r'^(?:-c|-C|--config-env(?:=.*)?|--exec-path(?:=.*)?|--git-dir(?:=.*)?|--work-tree(?:=.*)?|--namespace(?:=.*)?)$')
+READ_ONLY = 'harness files are read-only; edit their sources in tools/gate, the owner installs them'
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?\n)?\2[ \t]*(?=\n|$)", re.S)
+
+
+HELP = '''usage: phone-guard.sh < HOOK_EVENT.json
+
+Claude and Codex pre-tool hook: blocks direct adb or fastboot, Gradle device tasks, git options that run
+programs outside the sandbox, and edits of installed harness files.
+
+Exit status: 0 the call may run; 2 blocked, the reason on stderr.'''
 
 
 def deny(reason):
@@ -87,6 +96,17 @@ def git_globals(words):
     return options
 
 
+def gradle_tasks(words):
+    filter_next = False
+    for word in words:
+        if filter_next:
+            filter_next = False
+        elif word == '--tests':
+            filter_next = True
+        elif not word.startswith('-'):
+            yield word
+
+
 def invokes_tool(command):
     for raw in simple_commands(command):
         words = head(raw)
@@ -98,13 +118,13 @@ def invokes_tool(command):
             if env or any(GIT_SMUGGLE.match(w) for w in git_globals(words[1:])):
                 return 'git with -c/-C/--exec-path/--git-dir or GIT_* environment is not allowed; plain git only'
         if base in TOOLS:
-            return 'direct adb/fastboot is not allowed; use .claude/hooks/phone'
+            return 'direct adb/fastboot is not allowed; use the phone command named in AGENTS.md'
         if base in SHELLS and '-c' in words:
             inner = words[words.index('-c') + 1:]
             if inner and (reason := invokes_tool(inner[0])):
                 return reason
-        if base in ('gradlew', 'gradle') and any(GRADLE_TASK.search(w) for w in words[1:] if not w.startswith('-')):
-            return 'Gradle device tasks talk to adb; build on the host, then .claude/hooks/phone install'
+        if base in ('gradlew', 'gradle') and any(GRADLE_TASK.search(w) for w in gradle_tasks(words[1:])):
+            return 'Gradle device tasks talk to adb; build on the host, then install with the phone command named in AGENTS.md'
     return None
 
 
@@ -138,19 +158,22 @@ def check(event):
         path = args.get('file_path', args.get('notebook_path'))
         if not isinstance(path, str) or not path:
             return deny('missing edit path')
-        return deny('harness files are read-only; change them through the user') if protected(path, cwd) else 0
+        return deny(READ_ONLY) if protected(path, cwd) else 0
     if tool == 'apply_patch':
         patch = args.get('command', args.get('patch'))
         if not isinstance(patch, str):
             return deny('missing patch')
         paths = re.findall(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$', patch, re.M)
         if any(protected(p, cwd) for p in paths):
-            return deny('harness files are read-only; change them through the user')
+            return deny(READ_ONLY)
         return 0
     return 0
 
 
 def main():
+    if sys.argv[1:] in (['-h'], ['--help']):
+        print(HELP)
+        return 0
     try:
         event = json.load(sys.stdin)
         return check(event) if isinstance(event, dict) else deny('invalid hook input')
