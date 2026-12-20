@@ -69,6 +69,10 @@ _Avoid_: recording switch, benchmark switch, dev mode
 A **Take**'s audio plus the app's transcript as it was at Stop, saved during **Corpus collection**.
 _Avoid_: kept recording, benchmark recording, sample
 
+**Export**:
+The owner's tap in Settings that moves **Take records** and **Collected takes** out of the app's private storage, to where the laptop can pull them.
+_Avoid_: sync, upload, backup
+
 ## Phone work
 
 **Owner data**:
