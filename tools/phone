@@ -1,5 +1,7 @@
 #!/usr/bin/env -S python3 -I
 
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import io
 import json
@@ -16,6 +18,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+WAIT_INTERVAL = 30
 PKG = 'ch.og.dictation'
 LAB_APP = PKG + '.lab'
 TEST = LAB_APP + '.test'
@@ -554,18 +557,6 @@ class Phone:
                 'microphone_granted': MICROPHONE in release.get('granted', []),
                 'keyboard_enabled': ime['enabled'], 'keyboard_selected': ime['selected']}
 
-    def lock(self):
-        import fcntl
-        self.state.mkdir(parents=True, exist_ok=True)
-        handle = (self.state / '.phone.lock').open('a')
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            handle.close()
-            raise Refused('another phone command is running') from None
-        return handle
-
-
     def status(self):
         try:
             self.device.connect()
@@ -800,8 +791,8 @@ class Phone:
 
 USAGE = """usage: phone VERB [ARGS] | phone help [VERB|TOPIC]
 Reaches only release (ch.og.dictation) and the lab app (ch.og.dictation.lab).
-Call it alone on its command line, no pipe or redirect (else sandboxed, no adb),
-one call at a time. Device JSON also in main checkout's corpus/lab/last.json.
+Call it alone on its command line, no pipe or redirect (else sandboxed, no adb).
+Calls queue when busy. Device JSON also in main checkout's corpus/lab/last.json.
 Verbs (install, stop and uninstall ask once; the rest needs no approval):
   status     phone connected and permitted
   device     hardware, OS, thermal status, driver libs
@@ -977,6 +968,47 @@ def home_checkout(path):
     return home
 
 
+def acquire_or_read_holder(handle, verb):
+    fcntl.lockf(handle, fcntl.LOCK_EX)
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.seek(0)
+            holder = handle.read(80).decode('ascii', errors='replace')
+            return holder if re.fullmatch(r'[a-z]+ started [0-9T:+-]+', holder) else 'phone command'
+        if os.fstat(handle.fileno()).st_nlink != 1:
+            raise Refused('phone lock must be a single file')
+        name = verb if re.fullmatch('[a-z]{1,24}', verb) else 'unknown'
+        handle.truncate(0)
+        handle.write(f'{name} started {time.strftime("%Y-%m-%dT%H:%M:%S%z")}'.encode())
+        handle.flush()
+        return None
+    finally:
+        fcntl.lockf(handle, fcntl.LOCK_UN)
+
+
+@contextmanager
+def phone_lock(state, verb):
+    state.mkdir(parents=True, exist_ok=True)
+    path = state / '.phone.lock'
+    with open(path, 'a+b', opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as handle:
+        started = time.monotonic()
+        next_report = None
+        while (holder := acquire_or_read_holder(handle, verb)) is not None:
+            now = time.monotonic()
+            if next_report is None:
+                print(f'phone busy: {holder}; waiting is normal, do not run again', file=sys.stderr, flush=True)
+                next_report = now + WAIT_INTERVAL
+            elif now >= next_report:
+                print(f'waited {int(now - started)}s: {holder} still running', file=sys.stderr, flush=True)
+                next_report = now + WAIT_INTERVAL
+            time.sleep(min(0.2, next_report - now))
+        if next_report is not None:
+            print(f'phone free after {int(time.monotonic() - started)}s', file=sys.stderr, flush=True)
+        yield
+
+
 def main(argv):
     home = None
     if argv[:1] == ['--home']:
@@ -995,7 +1027,7 @@ def main(argv):
         raise Refused('device verbs run only through the shim, which names the main checkout (--home)')
     state = home_checkout(home) / 'corpus' / 'lab'
     phone = Phone(device, state)
-    with phone.lock():
+    with phone_lock(state, verb):
         result = dispatch(argv, phone)
         text = json.dumps(result, indent=1, sort_keys=True)
         receipt = tempfile.NamedTemporaryFile(mode='w', dir=state, prefix='.last-', delete=False)
