@@ -15,7 +15,7 @@
       "Edit(/CLAUDE.md)"
     ],
     "allow": [
-      "Bash(/home/oriol/Projects/private/pixel-local-dictation/.claude/hooks/phone help)",
+      "Bash(/home/oriol/Projects/private/pixel-local-dictation/.claude/hooks/phone help:*)",
       "Bash(/home/oriol/Projects/private/pixel-local-dictation/.claude/hooks/phone check:*)",
       "Bash(/home/oriol/Projects/private/pixel-local-dictation/.claude/hooks/phone status)",
       "Bash(/home/oriol/Projects/private/pixel-local-dictation/.claude/hooks/phone device)",
