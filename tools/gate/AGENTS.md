@@ -6,7 +6,7 @@ Be extremely succinct; sacrifice perfect grammar for conciseness.
 - Run `git …` as the whole command line (no `cd … &&`, no pipe); it then runs outside the sandbox, which otherwise pins `.git` read-only. Plain git only: no `-c`, `-C`, `--git-dir`, `--exec-path` or `GIT_*` variables.
 - Pulled files and recordings stay in gitignored `corpus/`; copy nothing out of it without the owner's agreement. Keep recordings, transcripts, personal dictionaries and signing credentials out of Git.
 
-- Before building an APK or any phone work: run `{{MAIN_CHECKOUT}}/.claude/hooks/phone help`. Use only this installed [phone shim](tools/gate/phone).
+- Before building an APK or any phone work: run `{{MAIN_CHECKOUT}}/.claude/hooks/phone help`. Reach the phone only through this installed shim.
 - Before building or verifying: [checks/quality.py](checks/quality.py) `--help`.
 - Naming a domain concept: [GLOSSARY-MAP.md](GLOSSARY-MAP.md).
 - Revisiting a recorded decision: [docs/adr/](docs/adr/); a changed decision gets a new ADR and the old one is deleted.
