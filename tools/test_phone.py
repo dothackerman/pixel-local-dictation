@@ -1,12 +1,16 @@
 
 from contextlib import redirect_stdout
+import fcntl
 import hashlib
 import importlib.machinery
 import importlib.util
 import io
 import json
+import select
 import shutil
+import signal
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -581,9 +585,16 @@ class MeasureTests(PhoneCase):
         self.assertEqual(json.loads((folder / 'meta.json').read_text())['verb'], 'measure')
 
 
+def run_waiting_status():
+    home = sys.argv[1]
+    device = FakeDevice()
+    device.connect = (Path(home) / 'connected').touch
+    phone.Device = lambda sdk: device
+    phone.WAIT_INTERVAL = 1
+    sys.exit(phone.main(['--home', home, 'status']))
+
+
 class CallerTests(PhoneCase):
-
-
     def setUp(self):
         super().setUp()
         self.main = self.root / 'main'
@@ -612,8 +623,8 @@ class CallerTests(PhoneCase):
         def publish(source, destination):
             self.assertEqual(destination, last)
             self.assertEqual(last.read_text(), previous)
-            with self.assertRaisesRegex(phone.Refused, 'another phone command is running'):
-                phone.Phone(self.device, state).lock()
+            with (state / '.phone.lock').open() as probe, self.assertRaises(BlockingIOError):
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(Path(source).parent, state)
             self.assertIn('release', json.loads(Path(source).read_text()))
             replace(source, destination)
@@ -645,21 +656,63 @@ class CallerTests(PhoneCase):
         self.assertEqual(self.device.calls, [])
         self.assertFalse((self.main / 'corpus').exists())
 
-    def test_a_second_caller_is_refused_while_one_holds_the_lock(self):
+    def test_publishing_the_holder_cannot_overwrite_a_link_target(self):
         state = self.main / 'corpus/lab'
-        self.main_call('--home', str(self.main), 'status')
-        last = state / 'last.json'
-        previous = last.read_text()
-        held = phone.Phone(self.device, state).lock()
-        self.addCleanup(held.close)
-        for verb in (['status'], ['app'], ['run', NS + '.NormalBaselineTest'], ['uninstall']):
-            with self.subTest(verb[0]), self.assertRaises(phone.Refused) as caught:
-                self.main_call('--home', str(self.main), *verb)
-            self.assertIn('another phone command is running', str(caught.exception))
-        self.assertEqual(self.did('instrument', 'uninstall'), [])
-        self.assertEqual(last.read_text(), previous)
-        held.close()
-        self.assertEqual(self.main_call('--home', str(self.main), 'app')[0], 0)
+        state.mkdir(parents=True)
+        lock = state / '.phone.lock'
+        other = self.main / 'other'
+        other.write_text('untouched')
+        for link, error in [(lock.symlink_to, OSError), (lock.hardlink_to, phone.Refused)]:
+            with self.subTest(link=link):
+                link(other)
+                with self.assertRaises(error):
+                    self.main_call('--home', str(self.main), 'status')
+                self.assertEqual(other.read_text(), 'untouched')
+                lock.unlink()
+        self.assertEqual(self.device.calls, [])
+
+    def waiting_status(self):
+        script = 'from test_phone import run_waiting_status; run_waiting_status()'
+        caller = subprocess.Popen([sys.executable, '-c', script, str(self.main)], cwd=SOURCE.parent,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        self.addCleanup(caller.communicate, timeout=5)
+        self.addCleanup(caller.kill)
+        return caller
+
+    def wait_line(self, caller):
+        self.assertTrue(select.select([caller.stderr], [], [], 5)[0], 'no wait line')
+        line = caller.stderr.readline().decode()
+        self.assertRegex(line, r'^[^\r\x1b?]+\n$')
+        self.assertNotIn('[y/n]', line)
+        return line.rstrip()
+
+    def test_a_busy_call_reports_progress_then_runs_with_its_own_stdout_and_status(self):
+        self.assertEqual(phone.WAIT_INTERVAL, 30)
+        state = self.main / 'corpus/lab'
+        with phone.phone_lock(state, 'app'):
+            caller = self.waiting_status()
+            first = self.wait_line(caller)
+            self.assertRegex(first, r'^phone busy: app started \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d')
+            self.assertIn('waiting is normal, do not run again', first)
+            self.assertRegex(self.wait_line(caller), r'^waited [1-9]\d*s: app .* still running$')
+            self.assertFalse((self.main / 'connected').exists())
+        self.assertRegex(self.wait_line(caller), r'^phone free after \d+s$')
+        output, errors = caller.communicate(timeout=5)
+        self.assertEqual((caller.returncode, errors), (0, b''))
+        self.assertTrue((self.main / 'connected').exists())
+        self.assertEqual(json.loads(output), {'connected': True, 'model': phone.MODEL})
+        self.assertEqual(json.loads((state / 'last.json').read_text()), json.loads(output))
+
+    def test_stopping_a_waiter_never_reaches_the_device(self):
+        state = self.main / 'corpus/lab'
+        with phone.phone_lock(state, 'measure'):
+            caller = self.waiting_status()
+            self.assertIn('measure started', self.wait_line(caller))
+            caller.terminate()
+            output, _ = caller.communicate(timeout=5)
+            self.assertEqual((caller.returncode, output), (-signal.SIGTERM, b''))
+        self.assertFalse((self.main / 'connected').exists())
+        self.assertFalse((state / 'last.json').exists())
 
     def test_check_and_help_need_no_lock_or_state(self):
         app, test = self.apk('app.apk', APP, LAB, True), self.apk('test.apk', TEST, LAB, True)
@@ -1128,8 +1181,9 @@ class UsageTests(PhoneCase):
 
     def test_help_states_usage_the_call_rules_and_the_exit_statuses(self):
         self.assert_page_holds('help', 'usage: phone', RELEASE, APP, 'alone on its command line',
-                               'no pipe or redirect', 'one call at a time', 'corpus/lab/last.json',
+                               'no pipe or redirect', 'Calls queue', 'corpus/lab/last.json',
                                'install, stop and uninstall ask once', 'Exit status: 0', '3 refused', '1 failed')
+        self.assertNotIn('one call at a time', self.page('help'))
 
     def test_every_verb_and_topic_has_its_own_page_of_one_screen(self):
         pages = [self.call('help', name)['usage'] for name in VERBS + TOPICS]
