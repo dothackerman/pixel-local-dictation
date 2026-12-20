@@ -1,6 +1,6 @@
 Be extremely succinct; sacrifice perfect grammar for conciseness.
 
-- Planned work lives only in GitHub Issues (`gh`; sub-issues, blocked-by relations, labels); a plan, gate, schedule or checklist in a tracked file is a defect. PRs say `Closes #N`.
+- Issue tracker: GitHub Issues via `gh` (native sub-issues and blocked-by). Triage labels: `gh label list`. Planned work lives only there; a plan, gate, schedule or checklist in a tracked file is a defect. PRs say `Closes #N`.
 - Never call adb or fastboot directly, weaken phone security, or change phone settings, FUTO Keyboard or other apps.
 - The app has no network permission; keep it that way.
 - Run `git …` as the whole command line (no `cd … &&`, no pipe); it then runs outside the sandbox, which otherwise pins `.git` read-only. Plain git only: no `-c`, `-C`, `--git-dir`, `--exec-path` or `GIT_*` variables.
