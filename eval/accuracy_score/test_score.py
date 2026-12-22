@@ -245,12 +245,12 @@ class DictionaryScoringTests(unittest.TestCase):
             ('en', 'It costs two thousand francs', 'It costs 3000 francs', 1),
             ('en', 'Call at 09 15', 'Call at 9 15', 0),
             ('en', 'From 2 to 3', 'From 3 to 2', 2),
-            ('en', 'Rows 2 3 are free', 'Rows 3 2 are free', 1),
+            ('en', 'Rows 2 3 are free', 'Rows 3 2 are free', 2),
             ('en', 'I have 5 cats', 'I have cats', 1),
         ]:
             with self.subTest(reference=reference, hypothesis=hypothesis):
                 result = dictionary_score.score_text(reference, hypothesis, language)
-                self.assertEqual((result['number_errors'], result['meaning_changing_errors']), (expected, expected))
+                self.assertEqual((result['number_value_errors'], result['meaning_changing_errors']), (expected, expected))
 
     def test_wrong_name_is_a_listed_term_or_an_english_mid_sentence_capital(self):
         for language, reference, hypothesis, dictionary, expected in [
@@ -279,7 +279,7 @@ class DictionaryScoringTests(unittest.TestCase):
         refs = {'a': ('en', 'We did not go with Alice at two'), 'b': ('de', 'Ich habe keine zwei Hunde')}
         for rows in (dictionary_score.score_guard_report(report, refs),
                      dictionary_score.score_report(report, refs, run_id='run-1')):
-            self.assertEqual([(r['language'], r['negation_errors'], r['number_errors'], r['name_errors'],
+            self.assertEqual([(r['language'], r['negation_errors'], r['number_value_errors'], r['name_errors'],
                                r['meaning_changing_errors']) for r in rows],
                              [('de', 1, 0, 0, 1), ('en', 1, 1, 1, 3)])
             self.assertEqual([(r['errors'], r['listed_errors'], r['number_format_errors'], r['other_errors'])
@@ -289,7 +289,7 @@ class DictionaryScoringTests(unittest.TestCase):
         refs = {'e': ('en', 'We did not go'), 'd': ('de', 'Wir gehen heute')}
         def report(english, german):
             return {'takes': [{'file': 'e', 'text': english}, {'file': 'd', 'text': german}]}
-        rows = dictionary_score.accuracy_guard(report('We did go', 'Wir gehen heute'),
+        rows = dictionary_score.accuracy_guard_verdict(report('We did go', 'Wir gehen heute'),
                                                report('We did not go', 'Wir gehen heute'), refs, max_word_rise=5)
         self.assertEqual([(r['language'], r['admissible']) for r in rows], [('de', 'yes'), ('en', 'no')])
         self.assertEqual(rows[0]['reason'], 'feed 640: meaning-changing errors 0 vs 0, word errors 0 vs 0')
@@ -302,7 +302,7 @@ class DictionaryScoringTests(unittest.TestCase):
             return {'takes': [{'file': 'a', 'text': ' '.join(['dog'] * errors + ['cat'] * (30 - errors))}]}
         for errors, expected in ((19, 'yes'), (20, 'yes'), (21, 'yes'), (22, 'no')):
             with self.subTest(errors=errors):
-                rows = dictionary_score.accuracy_guard(report(errors), report(20), {'a': ('en', words)},
+                rows = dictionary_score.accuracy_guard_verdict(report(errors), report(20), {'a': ('en', words)},
                                                        max_word_rise=5)
                 self.assertEqual(rows[0]['admissible'], expected)
 
@@ -316,17 +316,17 @@ class DictionaryScoringTests(unittest.TestCase):
                                             ('one feed', report(at_800='We did go'), 'no'),
                                             ('clip', report(clip='We met Alex'), 'no')):
             with self.subTest(label=label):
-                rows = dictionary_score.accuracy_guard(run_report, report(), refs, max_word_rise=5,
+                rows = dictionary_score.accuracy_guard_verdict(run_report, report(), refs, max_word_rise=5,
                                                        clip_references=clips)
                 self.assertEqual(rows[0]['admissible'], expected)
         with self.assertRaisesRegex(ValueError, 'coverage'):
-            dictionary_score.accuracy_guard(report(), {'takes': report()['takes']}, refs, max_word_rise=5,
+            dictionary_score.accuracy_guard_verdict(report(), {'takes': report()['takes']}, refs, max_word_rise=5,
                                             clip_references=clips)
         other_feeds = {'takes': [{'file': 'a', 'text': 'We did not go'}], 'guard': report()['guard']}
         with self.assertRaisesRegex(ValueError, 'coverage'):
-            dictionary_score.accuracy_guard(report(), other_feeds, refs, max_word_rise=5, clip_references=clips)
+            dictionary_score.accuracy_guard_verdict(report(), other_feeds, refs, max_word_rise=5, clip_references=clips)
         with self.assertRaisesRegex(ValueError, 'clip'):
-            dictionary_score.accuracy_guard(report(), report(), refs, max_word_rise=5)
+            dictionary_score.accuracy_guard_verdict(report(), report(), refs, max_word_rise=5)
 
     def test_verdict_cli_writes_one_row_per_language(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -348,6 +348,62 @@ class DictionaryScoringTests(unittest.TestCase):
                 rows = list(csv.DictReader(source))
             self.assertEqual([(r['language'], r['admissible']) for r in rows], [('de', 'yes'), ('en', 'no')])
 
+    def assert_number_values(self, cases):
+        for language, reference, hypothesis, expected in cases:
+            with self.subTest(reference=reference, hypothesis=hypothesis):
+                result = dictionary_score.score_text(reference, hypothesis, language)
+                self.assertEqual((result['number_value_errors'], result['meaning_changing_errors']),
+                                 (expected, expected))
+
+    def test_number_value_change_is_counted_where_the_digit_itself_aligns(self):
+        self.assert_number_values([
+            ('en', 'two thousand francs', 'two francs', 1),
+            ('en', 'two francs', 'two thousand francs', 1),
+            ('en', '2 million', '2 thousand', 1),
+            ('en', '2 million', '2 billion', 1),
+            ('de', '3 Millionen', '3 Franken', 1),
+            ('de', '3 Millionen', '3 Milliarden', 1),
+            ('en', 'between 2 million and 3 million', 'between 2000000 and 3000000', 0),
+        ])
+    def test_equal_number_values_are_not_counted_however_they_are_written(self):
+        self.assert_number_values([
+            ('en', '1,000', '1000', 0),
+            ('de', '1.000', '1000', 0),
+            ('de', 'eintausend', '1000', 0),
+            ('de', 'der dritte', 'der 3.', 0),
+            ('de', 'einen Hund', '1 Hund', 0),
+            ('en', 'two thousand five hundred', '2500', 0),
+            ('en', 'nineteen ninety four', '1994', 0),
+            ('en', 'three point five', '3.5', 0),
+            ('de', 'drei Komma fünf', '3,5', 0),
+            ('en', 'two hundred and one', '201', 0),
+            ('de', 'neunzehnhundertvierundneunzig', '1994', 0),
+            ('de', 'einen Hund', 'Hund', 0),
+            ('de', 'ein Hund', 'zwei Hunde', 1),
+            ('de', 'ein Hund und 5 Katzen', 'Hund und 6 Katzen', 1),
+            ('en', '1,000', '1', 1),
+            ('en', '1,500', '1.5', 1),
+            ('en', 'two thousand five hundred', '2600', 1),
+            ('en', 'three point five', '3.6', 1),
+        ])
+    def test_a_number_written_another_way_is_no_wrong_name(self):
+        for reference, hypothesis, expected in [
+            ('Go to Station One', 'Go to Station 1', 0),
+            ('Take Route Two Thousand', 'Take Route 2000', 0),
+            ('Go to Station One', 'Go to Station 2', 1),
+        ]:
+            with self.subTest(reference=reference, hypothesis=hypothesis):
+                result = dictionary_score.score_text(reference, hypothesis, 'en', ['Station One'])
+                self.assertEqual((result['name_errors'], result['meaning_changing_errors']), (expected, expected))
+
+    def test_every_form_of_kein_and_keinesfalls_is_a_german_negation(self):
+        for reference, hypothesis in [
+            ('Ich habe keins', 'Ich habe eins'),
+            ('Das mache ich keinesfalls', 'Das mache ich'),
+        ]:
+            with self.subTest(reference=reference, hypothesis=hypothesis):
+                result = dictionary_score.score_text(reference, hypothesis, 'de')
+                self.assertEqual((result['negation_errors'], result['meaning_changing_errors']), (1, 1))
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from decimal import Decimal
 from difflib import SequenceMatcher
-from itertools import zip_longest
+from typing import NamedTuple
 
 import sys
 from pathlib import Path
@@ -21,8 +21,9 @@ NEGATIONS = {
     'en': {**{word: word for word in ('not', 'no', 'never', 'none', 'nothing', 'nobody', 'nowhere',
                                       'neither', 'nor', 'without')}, 'cannot': 'not'},
     'de': {**{word: word for word in ('nicht', 'nichts', 'nie', 'niemand', 'nirgends', 'nein', 'ohne',
-                                      'weder', 'keinerlei', 'keineswegs')},
-           **dict.fromkeys(('kein', 'keine', 'keinen', 'keinem', 'keiner', 'keines'), 'kein'),
+                                      'weder', 'keinerlei', 'keineswegs',
+                                      'keinesfalls')},
+           **dict.fromkeys(('kein', 'keine', 'keinen', 'keinem', 'keiner', 'keines', 'keins'), 'kein'),
            'niemals': 'nie', 'niemanden': 'niemand', 'niemandem': 'niemand', 'nirgendwo': 'nirgends',
            'nirgendwohin': 'nirgends'},
 }
@@ -33,9 +34,36 @@ OPENING = '"\'“„‘«('
 SENTENCE_END = re.compile(r'[.!?…][^\w\s]*$')
 PRONOUN_I = re.compile(r'I(?:[’\']\w+)?\W*$')
 TITLES = frozenset(('mr.', 'mrs.', 'ms.', 'dr.', 'prof.', 'st.'))
-NUMBER_WORDS = {'en': {'zero': '0', 'one': '1'}, 'de': {'null': '0', 'eins': '1'}}
-MULTIPLIERS = {'en': {'hundred': 100, 'thousand': 1000, 'million': 1000000},
-               'de': {'hundert': 100, 'tausend': 1000, 'million': 1000000, 'millionen': 1000000}}
+NUMBER_WORDS = {
+    'en': {'zero': (0, False), 'one': (1, True)},
+    'de': {'null': (0, False),
+           **dict.fromkeys(('ein', 'eine', 'einen', 'einem', 'einer', 'eines', 'eins'), (1, True))},
+}
+CONNECTORS = {'en': 'and', 'de': 'und'}
+DECIMAL_POINTS = {'en': 'point', 'de': 'komma'}
+THOUSANDS = {language: re.compile(rf'(?<![\d.,])[1-9]\d{{0,2}}(?:{separator}\d{{3}})+(?!\d)')
+             for language, separator in (('en', ','), ('de', r'\.'))}
+GERMAN_CARDINALS = {**normalization.NUM['de'], **normalization._german_numbers(), 'zwanzig': 20}
+GERMAN_ORDINAL_STEMS = {
+    **dict(erst=1, zweit=2, dritt=3, viert=4, fünft=5, sechst=6, siebt=7, siebent=7, acht=8, neunt=9, zehnt=10,
+           elft=11, zwölft=12),
+    **{word + ('t' if number < 20 else 'st'): number
+       for word, number in GERMAN_CARDINALS.items() if number > 12},
+}
+GERMAN_VALUES = {
+    **GERMAN_CARDINALS, 'eins': 1,
+    **{stem + ending: number for stem, number in GERMAN_ORDINAL_STEMS.items()
+       for ending in ('e', 'en', 'er', 'es', 'em')},
+}
+MULTIPLIERS = {'en': {'hundred': 100, 'thousand': 10**3, 'million': 10**6, 'billion': 10**9},
+               'de': {'hundert': 100, 'tausend': 10**3, 'million': 10**6, 'millionen': 10**6,
+                      'milliarde': 10**9, 'milliarden': 10**9, 'billion': 10**12, 'billionen': 10**12}}
+
+
+class _Value(NamedTuple):
+    value: object
+    at: object
+    optional: bool = False
 
 
 def normalise(text, language):
@@ -138,51 +166,168 @@ def _negations(words, language):
     return values
 
 
-def _numbers(words, language):
-    values, skip = [], False
-    for index, word in enumerate(words):
-        following = words[index + 1] if index + 1 < len(words) else ''
-        number = NUMBER_WORDS[language].get(word, word)
-        multiplier = MULTIPLIERS[language].get(word)
-        if skip:
-            values.append(None); skip = False
-        elif re.fullmatch(r'\d+(\.\d+)?', number):
-            skip = following in MULTIPLIERS[language]
-            amount = Decimal(number) * MULTIPLIERS[language].get(following, 1)
-            values.append(format(amount.normalize(), 'f'))
+def _german_value(word):
+    if word in GERMAN_VALUES:
+        return GERMAN_VALUES[word]
+    for name, factor in (('tausend', 1000), ('hundert', 100)):
+        if name in word:
+            left, right = word.split(name, 1)
+            before = 1 if left in ('', 'ein') else _german_value(left)
+            after = _german_value(right.removeprefix('und')) if right else 0
+            return None if before is None or after is None else before * factor + after
+    return None
+
+
+def _number_word(word, language):
+    if re.fullmatch(r'\d+(\.\d+)?', word):
+        return Decimal(word), False
+    if word in NUMBER_WORDS[language]:
+        value, optional = NUMBER_WORDS[language][word]
+        return Decimal(value), optional
+    value = _german_value(word) if language == 'de' else None
+    return None if value is None else (Decimal(value), False)
+
+
+def _joining(words, index, language, limit):
+    number = _number_word(words[index], language) if index < len(words) else None
+    article = language == 'de' and number and number[1]
+    return number[0] if number and limit and number[0] < limit and not article else None
+
+
+def _decimals(words, start, language):
+    digits, end = '', start
+    while end < len(words):
+        number = _number_word(words[end], language)
+        if not number or number[0] != int(number[0]):
+            break
+        digits, end = digits + str(int(number[0])), end + 1
+    return digits, end
+
+
+def _phrase(words, start, language):
+    total, current, largest, below, mark, end = Decimal(0), None, None, None, start, start
+    while end < len(words):
+        word = words[end]
+        factor = MULTIPLIERS[language].get(word)
+        if factor == 100:
+            if current is not None and current >= 100:
+                break
+            current, below = (1 if current is None else current) * factor, factor
+        elif factor:
+            if largest and factor >= largest:
+                if current is not None:
+                    current, end = None, mark
+                break
+            total += (1 if current is None else current) * factor
+            current, largest, below, mark = None, factor, factor, end + 1
+        elif word == CONNECTORS[language]:
+            limit = below or (100 if current and not current % 100 else None)
+            if _joining(words, end + 1, language, limit) is None:
+                break
+            below = limit
+        elif word == DECIMAL_POINTS[language] and current is not None and _decimals(words, end + 1, language)[0]:
+            digits, end = _decimals(words, end + 1, language)
+            current, below = current + Decimal('0.' + digits), None
+            continue
         else:
-            values.append(str(multiplier) if multiplier else None)
+            number = _number_word(word, language)
+            if number is None:
+                break
+            year = language == 'en' and end == start + 1 and current in range(11, 20) and number[0] in range(10, 100)
+            if year:
+                current = current * 100 + number[0]
+            elif end == start or _joining(words, end, language, below) is not None:
+                current = (current or 0) + number[0]
+            else:
+                break
+            below = None
+        end += 1
+    if end == start:
+        return None
+    first = _number_word(words[start], language)
+    return _Value(total + (current or 0), (start, end), end - start == 1 and bool(first) and first[1])
+
+
+def _numbers(words, language):
+    values, start = [], 0
+    while start < len(words):
+        phrase = _phrase(words, start, language)
+        if phrase:
+            values.append(phrase)
+            start = phrase.at[1]
+        else:
+            start += 1
     return values
 
 
-def _changed_rows(lost, added):
-    matcher = SequenceMatcher(None, [item[0] for item in lost], [item[0] for item in added], autojunk=False)
-    matched_lost, matched_added = set(), set()
-    for a, b, size in matcher.get_matching_blocks():
-        matched_lost.update(range(a, a + size))
-        matched_added.update(range(b, b + size))
-    lost = [item for index, item in enumerate(lost) if index not in matched_lost]
-    added = [item for index, item in enumerate(added) if index not in matched_added]
-    rows = set()
-    for before, after in zip_longest(lost, added):
-        if (before and after) or not (before or after)[2]:
-            rows.add((before or after)[1])
-    return rows
+def _positions(spelled, words):
+    positions = []
+    for _, i1, i2, j1, j2 in SequenceMatcher(None, spelled, words, autojunk=False).get_opcodes():
+        positions += [min(j1 + k, max(j2 - 1, j1), len(words) - 1) for k in range(i2 - i1)]
+    return positions
 
 
-def _value_changes(alignment, reference_values, hypothesis_values, optional=(frozenset(), frozenset())):
-    changed, lost, added, i, j = set(), [], [], 0, 0
+def _numbers_in(text, words, language):
+    grouped = THOUSANDS[language].sub(lambda match: re.sub(r'\D', '', match[0]), text)
+    spelled = normalise(grouped, language)
+    positions = _positions(spelled, words)
+    return [value._replace(at=(positions[value.at[0]], positions[value.at[1] - 1] + 1))
+            for value in _numbers(spelled, language) if words]
+
+
+def _pairs(reference, hypothesis):
+    n, m = len(reference), len(hypothesis)
+    costs, steps = [[0] * (m + 1) for _ in range(n + 1)], {}
+    for i in range(n, -1, -1):
+        for j in range(m, -1, -1):
+            choices = []
+            if i < n and j < m:
+                choices.append((costs[i + 1][j + 1] + (reference[i].value != hypothesis[j].value), i + 1, j + 1))
+            if i < n:
+                choices.append((costs[i + 1][j] + (not reference[i].optional), i + 1, j))
+            if j < m:
+                choices.append((costs[i][j + 1] + (not hypothesis[j].optional), i, j + 1))
+            if choices:
+                costs[i][j], *steps[i, j] = min(choices, key=lambda choice: choice[0])
+    i, j = 0, 0
+    while i < n or j < m:
+        a, b = steps[i, j]
+        yield reference[i] if a > i else None, hypothesis[j] if b > j else None
+        i, j = a, b
+
+
+def _differs(before, after):
+    if before and after:
+        return before.value != after.value
+    return not (before or after).optional
+
+
+def _negation_rows(alignment, reference_values, hypothesis_values):
+    rows, lost, added, i, j = set(), [], [], 0, 0
     for number, row in enumerate([*alignment, {'operation': 'equal', 'reference': [], 'hypothesis': []}]):
         end_i, end_j = i + len(row['reference']), j + len(row['hypothesis'])
         if row['operation'] == 'equal':
-            changed |= _changed_rows(lost, added)
+            rows.update((before or after).at for before, after in _pairs(lost, added) if _differs(before, after))
             lost, added = [], []
         else:
-            for items, values, start, end, side in ((lost, reference_values, i, end_i, 0),
-                                                   (added, hypothesis_values, j, end_j, 1)):
-                items += [(values[k], number, k in optional[side]) for k in range(start, end) if values[k] is not None]
+            lost += [_Value(value, number) for value in reference_values[i:end_i] if value]
+            added += [_Value(value, number) for value in hypothesis_values[j:end_j] if value]
         i, j = end_i, end_j
-    return changed
+    return rows
+
+
+def _number_changes(alignment, reference_numbers, hypothesis_numbers):
+    owners = [[number for number, row in enumerate(alignment) for _ in row[side]]
+              for side in ('reference', 'hypothesis')]
+    rows, respelled = [], (set(), set())
+    for pair in _pairs(reference_numbers, hypothesis_numbers):
+        if _differs(*pair):
+            candidates = [owners[side][k] for side, value in enumerate(pair) if value for k in range(*value.at)]
+            rows.append(next((n for n in candidates if alignment[n]['operation'] != 'equal'), candidates[0]))
+        elif all(pair):
+            for positions, value in zip(respelled, pair):
+                positions.update(range(*value.at))
+    return rows, respelled
 
 
 def _capitalised_mid_sentence(text, words):
@@ -196,14 +341,16 @@ def _capitalised_mid_sentence(text, words):
     return {b + k for a, b, size in matcher.get_matching_blocks() for k in range(size) if spelled[a + k][1]}
 
 
-def _name_rows(alignment, listed, capitalised):
-    rows, i = set(), 0
+def _name_rows(alignment, listed, capitalised, respelled):
+    rows, i, j = set(), 0, 0
     for number, row in enumerate(alignment):
-        end = i + len(row['reference'])
-        if row['operation'] != 'equal' and (any(word in listed for word in row['reference'] + row['hypothesis'])
-                                            or not capitalised.isdisjoint(range(i, end))):
+        end_i, end_j = i + len(row['reference']), j + len(row['hypothesis'])
+        same_number = respelled[0].issuperset(range(i, end_i)) and respelled[1].issuperset(range(j, end_j))
+        if row['operation'] != 'equal' and not same_number and (
+                any(word in listed for word in row['reference'] + row['hypothesis'])
+                or not capitalised.isdisjoint(range(i, end_i))):
             rows.add(number)
-        i = end
+        i, j = end_i, end_j
     return rows
 
 
@@ -217,15 +364,13 @@ def score_text(reference, hypothesis, language, dictionary=()):
                   dictionary_insertions=0, dictionary_substitutions=0,
                   strict_listed_errors=0, strict_dictionary_insertions=0,
                   strict_dictionary_substitutions=0, alignment=alignment)
-    ones = tuple(frozenset(k for k, word in enumerate(words) if word in ('one', 'eins')
-                           and words[k + 1:k + 2] != ['million']) for words in (r, h))
-    changes = {'negation_errors': _value_changes(alignment, _negations(r, language), _negations(h, language)),
-               'number_errors': _value_changes(alignment, _numbers(r, language), _numbers(h, language), ones),
-               'name_errors': _name_rows(alignment, listed,
-                                         _capitalised_mid_sentence(reference, r) if language == 'en' else set())}
-    for field, rows in changes.items():
-        result[field] = len(rows)
-    result['meaning_changing_errors'] = len(set().union(*changes.values()))
+    number_rows, respelled = _number_changes(alignment, _numbers_in(reference, r, language),
+                                             _numbers_in(hypothesis, h, language))
+    negation_rows = _negation_rows(alignment, _negations(r, language), _negations(h, language))
+    name_rows = _name_rows(alignment, listed,
+                           _capitalised_mid_sentence(reference, r) if language == 'en' else set(), respelled)
+    result.update(negation_errors=len(negation_rows), number_value_errors=len(number_rows), name_errors=len(name_rows),
+                  meaning_changing_errors=len(negation_rows.union(number_rows, name_rows)))
     for row in alignment:
         operation = row['operation']
         if operation == 'equal':
@@ -279,7 +424,7 @@ def score_guard(reference, hypothesis, control, language, dictionary=()):
 COUNTS = ('errors', 'words', 'listed_errors', 'number_format_errors', 'other_errors',
           'dictionary_insertions', 'dictionary_substitutions',
           'strict_listed_errors', 'strict_dictionary_insertions', 'strict_dictionary_substitutions',
-          'meaning_changing_errors', 'negation_errors', 'number_errors', 'name_errors')
+          'meaning_changing_errors', 'negation_errors', 'number_value_errors', 'name_errors')
 
 
 def _digest(value):
@@ -402,7 +547,7 @@ def score_guard_report(report, references, dictionary=(), control=None):
     return [totals[key] for key in sorted(totals)]
 
 
-def accuracy_guard(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):
+def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):
     dictionary = tuple(dictionary)
     clip_references = clip_references or {}
     if not clip_references and (report.get('guard') or control.get('guard')):
@@ -509,7 +654,7 @@ def main():
         else:
             refs = scripted_references(args.references) if args.corpus else json.loads(Path(args.references).read_text())
             if args.command == 'verdict':
-                rows = accuracy_guard(report, control, refs, terms, max_word_rise=args.max_word_rise,
+                rows = accuracy_guard_verdict(report, control, refs, terms, max_word_rise=args.max_word_rise,
                                       clip_references=clip_table(args.clips) if args.clips else None)
             else:
                 rows = score_report(report, refs, terms, run_id=args.run_id, control=control,

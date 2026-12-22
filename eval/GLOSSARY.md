@@ -24,5 +24,5 @@ A word error that changes what was said: a negation added, lost or replaced, a n
 _Avoid_: critical error, semantic error
 
 **Accuracy guard**:
-The verdict whether a run is admissible against a control on the same audio: per language, no more **Meaning-changing errors** and word errors at most a stated relative margin worse.
+The verdict whether a run is admissible against a control on the same audio. A language passes only if, at every **Feed size**, it has no more **Meaning-changing errors** than the control and its word errors are at most a stated relative margin worse; the public clips count at each **Feed size**.
 _Avoid_: gate, threshold
