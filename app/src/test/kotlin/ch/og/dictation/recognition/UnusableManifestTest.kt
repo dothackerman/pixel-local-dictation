@@ -1,6 +1,6 @@
 package ch.og.dictation.recognition
 
-import ch.og.dictation.R
+import ch.og.dictation.candidateAManifest
 import ch.og.dictation.dictionary.DictionaryModelUnavailable
 import ch.og.dictation.wiring
 import java.io.File
@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class UnusableManifestTest {
     private val app get() = RuntimeEnvironment.getApplication()
-    private val candidateA get() = app.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() }
+    private val candidateA get() = candidateAManifest()
 
     private fun engine(manifest: String) = Engine.forApp(app, app.wiring.storage) { manifest }
 

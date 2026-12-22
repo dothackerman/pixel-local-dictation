@@ -1,44 +1,48 @@
 package ch.og.dictation.take
 
-import ch.og.dictation.recognition.Chunk
-import ch.og.dictation.recognition.PauseChunker
 import ch.og.dictation.recognition.Recognizer
 import ch.og.dictation.recognition.SAMPLE_RATE
-import ch.og.dictation.recognition.Segmenter
+import ch.og.dictation.recognition.SpeechDetector
+import ch.og.dictation.recognition.VadSegmenter
 import ch.og.dictation.recognition.Variant
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class MinimumChunkLengthTest {
-    private val whatWasDecoded = Recognizer { "${it.size}:${it.contentHashCode()}" }
+    private class ScriptedPauses(vararg atSecond: Int) : SpeechDetector {
+        private val ends = atSecond.map { it * SAMPLE_RATE.toLong() }.toMutableList()
+        private var fed = 0L
+        override val speaking = true
+        override fun accept(samples: FloatArray) { fed += samples.size }
+        override fun nextSpeechEnd() =
+            if (ends.isNotEmpty() && fed >= ends.first() + SAMPLE_RATE) ends.removeAt(0) else null
+        override fun release() {}
+    }
 
-    private fun takeText(minChunkS: Float, pauseAtSecond: Int? = null): String {
-        val chunker = PauseChunker.of(Variant.Cutting(minChunkS = minChunkS))
-        val segmenter = object : Segmenter {
-            private var seconds = 0
-            override fun accept(samples: FloatArray): List<Chunk> {
-                val closed = listOfNotNull(chunker.append(samples, speechNow = true))
-                seconds++
-                return if (seconds == pauseAtSecond) closed + listOfNotNull(chunker.onSpeechEnd(seconds * SAMPLE_RATE.toLong())) else closed
-            }
-            override fun flush() = listOfNotNull(chunker.rest(speechNow = true))
-            override fun reset() {}
-        }
+    private class Decoded(val chunkSamples: List<Int>, val text: String)
+
+    private fun take(minChunkS: Float, pauses: ScriptedPauses): Decoded {
+        val lengths = ArrayList<Int>()
+        val recognizer = Recognizer { lengths.add(it.size); "${it.size}:${it.contentHashCode()}" }
+        val segmenter = VadSegmenter(Variant(cutting = Variant.Cutting(minChunkS = minChunkS))) { pauses }
         val direct = Executor { it.run() }
         var text = ""
-        val take = TakeTranscriber({ whatWasDecoded }, segmenter, direct, direct) {}
+        val take = TakeTranscriber({ recognizer }, segmenter, direct, direct) {}
         for (second in 0 until 30) take.feed(FloatArray(SAMPLE_RATE) { (second * SAMPLE_RATE + it).toFloat() })
         take.finish { text = it.getOrThrow() }
-        return text
+        return Decoded(lengths, text)
+    }
+
+    @Test fun aPauseCutsOnceTheMinimumLengthIsReached() {
+        assertEquals(listOf(86_400, 112_000, 281_600), take(3f, ScriptedPauses(5, 12)).chunkSamples)
+        assertEquals(listOf(480_000), take(20f, ScriptedPauses(5, 12)).chunkSamples)
     }
 
     @Test fun audioWithoutAPauseGivesTheSameTextAtThreeAndTwentySeconds() {
-        assertEquals(takeText(20f), takeText(3f))
-    }
-
-    @Test fun aPauseIsWhereTheTwoLengthsDiffer() {
-        assertNotEquals(takeText(20f, pauseAtSecond = 5), takeText(3f, pauseAtSecond = 5))
+        val short = take(3f, ScriptedPauses())
+        val long = take(20f, ScriptedPauses())
+        assertEquals(listOf(480_000), short.chunkSamples)
+        assertEquals(long.text, short.text)
     }
 }

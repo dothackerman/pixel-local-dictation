@@ -39,12 +39,6 @@ fun joinChunks(texts: List<String>, seamCapitalize: Boolean): String {
 }
 
 class PauseChunker(private val minSamples: Int, private val padSamples: Int, private val maxSamples: Int = 0) {
-    companion object {
-        fun of(cutting: Variant.Cutting) = PauseChunker(
-            minSamples = (cutting.minChunkS * SAMPLE_RATE).toInt(), padSamples = (cutting.padS * SAMPLE_RATE).toInt(),
-            maxSamples = (cutting.maxChunkS * SAMPLE_RATE).toInt())
-    }
-
     private var pending = FloatArray(1 shl 16)
     private var size = 0
     private var cutAt = 0L

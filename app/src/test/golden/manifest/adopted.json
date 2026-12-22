@@ -3,7 +3,7 @@
   "decision": "#157",
   "modelDirectory": "models/parakeet-v3-fp32",
   "model_sha256": "9de6e9945d6e2f65a15e118b784595a98624b15609c0f56f04cb4ef631104147",
-  "configuration_sha256": "d30566a58120d6759cd6875bdc7b33fef4f050c0bedbe98f18d58247e7c6ac9b",
+  "configuration_sha256": "5441be6050cc80ba4ab3392d25668f37b41113cba6e30d8c93acb6590cc06762",
   "runtime_sha256": "949d75b04b61cd429aa83441178e75e626e22dcfb55b9db7e5b392a584f9ab24",
   "variant": {
     "schema": 4,
@@ -15,7 +15,7 @@
       "profile": false
     },
     "name": "beam4-chunk5",
-    "description": "app 0.2.2 as shipped: Parakeet v3 MatMul-only INT8, greedy, chunks of 20 s at pauses",
+    "description": "",
     "family": "parakeet",
     "model": "parakeet-v3-fp32",
     "threads": 4,

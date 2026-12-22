@@ -63,7 +63,7 @@ class Engine(
             }
             val (prepared, normal) = runtimes.build(staged)
             try {
-                if (normal == null) throw DictionaryModelUnavailable()
+                if (normal?.variant?.isDictionary != true) throw DictionaryModelUnavailable()
                 prepared.warmUp().join()
                 synchronized(this) {
                     store.commit(staged, expected)
@@ -99,7 +99,7 @@ class Engine(
 
     companion object {
         fun forApp(context: Context, storage: Storage, manifest: () -> String = {
-            context.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() }
+            context.resources.openRawResource(R.raw.adopted_configuration).bufferedReader().use { it.readText() }
         }): Engine {
             val app = context.applicationContext
             val runtimes = AppRuntimes(app, storage.labFolder, manifest)
@@ -140,7 +140,7 @@ private class AppRuntimes(private val app: Context, private val labFolder: File,
         usable { it.getJSONObject("variant").getJSONObject("hotwords").getString("file") }?.ifEmpty { null } ?: "dictionary.txt")
 
     override fun requireAvailable(staged: DictionarySnapshot) =
-        (adopted(staged) ?: throw DictionaryModelUnavailable()).requireAvailable()
+        (adopted(staged)?.takeIf { it.variant.isDictionary } ?: throw DictionaryModelUnavailable()).requireAvailable()
 
     override fun build(dictionary: DictionarySnapshot): Pair<DictationRuntime, ProvisionalBaseline?> {
         val normal = adopted(dictionary)

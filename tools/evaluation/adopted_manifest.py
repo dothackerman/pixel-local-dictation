@@ -14,7 +14,7 @@ from evaluation import measurement_identity as identity
 from stop_wait_sweep import variant as variants
 
 ROOT = Path(__file__).resolve().parents[2]
-RANGES = {('cutting', 'min_chunk_s'): (3, 20), ('decoding', 'max_active_paths'): (1, 16), (None, 'threads'): (1, 8)}
+RANGES = {('cutting', 'min_chunk_s'): (3, 20), ('decoding', 'max_active_paths'): (1, 16)}
 FIXED = dict(runtime=variants.DEFAULT['runtime'],
              decoding=dict(blank_penalty=0.0),
              cutting={k: v for k, v in variants.DEFAULT['cutting'].items() if k != 'min_chunk_s'},
@@ -23,26 +23,24 @@ FIXED = dict(runtime=variants.DEFAULT['runtime'],
 
 def admit(variant):
     for (section, key), (low, high) in RANGES.items():
-        if not low <= (variant[section] if section else variant)[key] <= high:
-            raise ValueError(f'{section + "." if section else ""}{key} outside {low}..{high}')
+        if not low <= variant[section][key] <= high:
+            raise ValueError(f'{section}.{key} outside {low}..{high}')
     for section, values in FIXED.items():
         for key, value in values.items():
             if variant[section][key] != value:
                 raise ValueError(f'{section}.{key} cannot be adopted; it stays {value}')
     if variant['name'].startswith('candidate-a'):
-        raise ValueError('only Candidate A may carry its name')
-
-
-def runtime_digest(apk):
-    with zipfile.ZipFile(apk) as archive:
-        return identity.digest({name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()
-                                if name.startswith('lib/') and name.endswith('.so')})
+        raise ValueError('only Candidate A may carry its identity')
 
 
 def manifest(variant_path, models, apk, issue, vad=None, dictionary=None):
     variant = variants.load(variant_path)
+    if 'description' not in json.loads(Path(variant_path).read_text()):
+        variant['description'] = ''
     admit(variant)
     models = Path(models).resolve()
+    if variant['model'] != models.name:
+        raise ValueError(f'variant model {variant["model"]} does not match folder {models.name}')
     directory = 'models/' + models.name
     artifacts = {f'{directory}/{path.relative_to(models).as_posix()}': identity.sha(path)
                  for path in sorted(models.rglob('*')) if path.is_file()}
@@ -51,7 +49,7 @@ def manifest(variant_path, models, apk, issue, vad=None, dictionary=None):
     result = dict(schema=1, decision=f'#{issue}', modelDirectory=directory, model_sha256=identity.digest(artifacts),
                   configuration_sha256=hashlib.sha256(
                       (json.dumps(variant, indent=2, sort_keys=True) + '\n').encode()).hexdigest(),
-                  runtime_sha256=runtime_digest(apk), variant=variant, artifacts=artifacts)
+                  runtime_sha256=identity.native_digest(apk), variant=variant, artifacts=artifacts)
     artifacts['silero_vad.onnx'] = identity.sha(vad or models.parent / 'silero_vad.onnx')
     name = variant['hotwords']['file']
     if name:

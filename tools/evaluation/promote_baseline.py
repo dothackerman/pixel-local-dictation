@@ -4,7 +4,6 @@ EXIT_STATUS = 'Exit status: 0 staged, prints the folder; 1 refused or unreadable
 import argparse
 import json
 from pathlib import Path
-import zipfile
 import hashlib
 import shutil
 
@@ -13,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evaluation import measurement_identity as identity
 
 ROOT = Path(__file__).resolve().parents[2]
-RECORD = ROOT / 'app/src/main/res/raw/candidate_a.json'
+RECORD = ROOT / 'app/src/test/golden/manifest/candidate_a.json'
 
 
 def read_receipt(receipt, plan, root):
@@ -56,11 +55,8 @@ def stage(root, folder, apk, record_path=RECORD):
     plan = json.loads(plan_path.read_text())
     record = json.loads(Path(record_path).read_text())
     candidate = accepted_configuration(plan, record)
-    with zipfile.ZipFile(apk) as archive:
-        natives = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()
-                   if name.startswith('lib/') and name.endswith('.so')}
-        if identity.digest(natives) != record['runtime_sha256']:
-            raise ValueError('APK runtime differs from tested A')
+    if identity.native_digest(apk) != record['runtime_sha256']:
+        raise ValueError('APK runtime differs from tested A')
     sources = {}
     for relative, digest in record['artifacts'].items():
         source = plan_path.parent / 'stage' / relative
