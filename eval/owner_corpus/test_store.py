@@ -78,7 +78,7 @@ class BatchTests(Workspace):
         one, two = store.OwnerCorpus(self.folder).takes()
         self.assertEqual((one.id, one.app_transcript), ('one', 'first made up take'))
         self.assertEqual(one.audio.read_bytes(), wav_bytes())
-        self.assertEqual((one.take_record, one.model_outputs, one.reference_transcript), (None, {}, None))
+        self.assertEqual(one.state, store.TakeState(take_record=None, model_outputs={}, reference_transcript=None))
         self.assertEqual((two.id, two.app_transcript), ('two', None))
 
     def assert_refused(self, fragment):
@@ -148,7 +148,14 @@ class BatchTests(Workspace):
         summary = self.corpus.add_batch(self.batch)
         self.assertEqual((summary.takes_added, summary.takes_present), (0, 1))
         [take] = self.corpus.takes()
-        self.assertEqual((take.model_outputs, take.reference_transcript), ({'fake-model': {'raw': 'x'}}, 'x'))
+        self.assertEqual((take.state.model_outputs, take.state.reference_transcript), ({'fake-model': {'raw': 'x'}}, 'x'))
+
+    def test_a_stored_take_state_without_a_field_loads_with_its_default(self):
+        self.take('one')
+        self.corpus.add_batch(self.batch)
+        (self.folder / 'owner/takes/one/take.json').write_text('{"reference_transcript": "x"}')
+        [take] = self.corpus.takes()
+        self.assertEqual(take.state, store.TakeState(reference_transcript='x'))
 
     def test_a_different_take_under_a_known_name_is_refused_and_changes_nothing(self):
         self.take('one', 'first')
@@ -177,12 +184,39 @@ class BatchTests(Workspace):
         (self.batch / 'month.jsonl').write_text('{"n": 1}\n')
         self.assertEqual(self.corpus.add_batch(self.batch).record_lines_added, 1)
 
-    def test_later_copies_of_a_month_of_take_records_lose_and_repeat_nothing(self):
-        record = self.batch / 'month.jsonl'
-        for lines, added in [([1, 2], 2), ([1, 2], 0), ([1, 2, 3], 1), ([4], 1), ([1, 2], 0)]:
-            record.write_text(''.join('{"n": %d}\n' % n for n in lines))
-            self.assertEqual(self.corpus.add_batch(self.batch).record_lines_added, added)
-        self.assertEqual([r['n'] for r in self.corpus.take_records()], [1, 2, 3, 4])
+    def add_records(self, *lines):
+        (self.batch / 'month.jsonl').write_text(''.join('{"n": %d}\n' % n for n in lines))
+        summary = self.corpus.add_batch(self.batch)
+        return summary.record_lines_added, summary.record_files_skipped
+
+    def stored_records(self):
+        return [record['n'] for record in self.corpus.take_records()]
+
+    def test_a_record_file_added_before_is_skipped_and_a_grown_one_adds_only_its_rest(self):
+        skipped = ('month.jsonl',)
+        self.assertEqual(self.add_records(1, 2), (2, ()))
+        self.assertEqual(self.add_records(1, 2), (0, skipped))
+        self.assertEqual(self.add_records(1, 2, 3), (1, ()))
+        self.assertEqual(self.add_records(4), (1, ()))
+        self.assertEqual(self.add_records(1, 2), (0, skipped))
+        self.assertEqual(self.add_records(1, 2, 3, 5), (1, ()))
+        self.assertEqual(self.stored_records(), [1, 2, 3, 4, 5])
+
+    def test_no_take_record_line_is_dropped_for_equalling_another(self):
+        self.assertEqual(self.add_records(1), (1, ()))
+        self.assertEqual(self.add_records(2, 1), (2, ()))
+        self.assertEqual(self.add_records(1, 1), (1, ()))
+        self.assertEqual(self.stored_records(), [1, 2, 1, 1])
+
+    def test_an_identical_record_file_from_a_later_batch_is_named_as_skipped(self):
+        line = '{"hour":1,"outcome":"cancel"}\n'
+        for folder in ('first', 'second'):
+            self.batch = self.root / folder
+            self.batch.mkdir()
+            (self.batch / 'month.jsonl').write_text(line)
+            summary = self.corpus.add_batch(self.batch)
+        self.assertEqual((summary.record_lines_added, summary.record_files_skipped), (0, ('month.jsonl',)))
+        self.assertEqual(len(self.corpus.take_records()), 1)
 
     def test_a_cut_off_or_unreadable_take_record_file_refuses_the_batch(self):
         for label, content in {'cut': b'{"n": 1}\n{"n": 2}', 'broken': b'{"n": \n',
@@ -266,8 +300,44 @@ class InterruptionTests(Workspace):
         with mock.patch('os.replace', interrupted), self.assertRaises(OSError):
             self.corpus.add_batch(self.batch)
         self.assertEqual(self.corpus.takes(), [])
+        self.assertEqual(self.corpus.take_records(), [{'n': 1}])
         self.assertEqual(self.corpus.add_batch(self.batch).takes_added, 1)
         self.assertEqual(self.corpus.take_records(), [{'n': 1}, {'n': 2}])
+
+
+class DurabilityTests(Workspace):
+    def add_and_list_synced(self):
+        synced = []
+        fsync = os.fsync
+
+        def recording_fsync(descriptor):
+            synced.append(os.fstat(descriptor).st_ino)
+            fsync(descriptor)
+
+        with mock.patch('os.fsync', recording_fsync):
+            self.corpus.add_batch(self.batch)
+        return synced
+
+    def test_every_copy_its_folders_and_then_the_index_reach_the_disk(self):
+        self.take('one')
+        (self.batch / 'month.jsonl').write_text('{"n": 1}\n')
+        for attempt in ('new', 'already there'):
+            with self.subTest(attempt):
+                synced = self.add_and_list_synced()
+                owner = self.folder / 'owner'
+                data = [owner / 'takes/one/audio.wav', owner / 'takes/one/app.json', owner / 'records/month.jsonl']
+                folders = [owner / 'takes/one', owner / 'takes', owner / 'records', owner, self.folder, self.root]
+                index = (owner / 'index.json').stat().st_ino
+                self.assertLessEqual({path.stat().st_ino for path in data + folders}, set(synced))
+                self.assertIn(index, synced)
+                self.assertLessEqual({path.stat().st_ino for path in data}, set(synced[:synced.index(index)]))
+                self.assertIn(owner.stat().st_ino, synced[synced.index(index):])
+
+    def test_a_batch_that_cannot_reach_the_disk_is_not_reported_as_verified(self):
+        self.take('one')
+        with mock.patch('os.fsync', side_effect=OSError('made up')), self.assertRaises(OSError):
+            self.corpus.add_batch(self.batch)
+        self.assertEqual(self.corpus.takes(), [])
 
 
 class CommandTests(Workspace):
@@ -291,6 +361,13 @@ class CommandTests(Workspace):
         self.assertEqual((status, output), (1, ''))
         self.assertIn('one.wav', errors)
 
+    def test_add_names_the_record_files_it_skipped(self):
+        (self.batch / 'month.jsonl').write_text('{"n": 1}\n')
+        self.run_command('add', str(self.batch))
+        status, output, errors = self.run_command('add', str(self.batch))
+        self.assertEqual((status, errors), (0, ''))
+        self.assertIn('Skipped 1 record file already added: month.jsonl', output)
+
     def test_a_file_error_prints_no_path(self):
         self.take('one')
         self.folder.write_text('in the way')
@@ -301,6 +378,11 @@ class CommandTests(Workspace):
     def test_the_command_stores_into_the_repository_corpus_folder(self):
         repository = Path(__file__).resolve().parents[2]
         self.assertEqual(store.CORPUS, repository / 'corpus')
+
+    def test_add_help_says_where_a_batch_folder_belongs(self):
+        result = subprocess.run([sys.executable, store.__file__, 'add', '--help'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('inside corpus/', ' '.join(result.stdout.split()))
 
     def test_help_says_what_it_does_and_how_it_exits(self):
         result = subprocess.run([sys.executable, store.__file__, '--help'], capture_output=True, text=True)
