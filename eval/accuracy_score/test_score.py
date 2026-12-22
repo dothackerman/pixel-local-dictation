@@ -462,6 +462,17 @@ class DictionaryScoringTests(unittest.TestCase):
             ('en', 'thousand twenty cats', '1020 cats', 0),
             ('en', 'hundred eighty', '180', 0),
         ])
+    def test_an_ambiguous_and_takes_the_reading_that_agrees_with_the_other_side(self):
+        self.assert_number_values([
+            ('en', 'one hundred and twenty thousand', '120,000', 0),
+            ('en', 'between five hundred and one thousand', 'between 500 and 1000', 0),
+            ('en', 'between one hundred and two hundred people', 'between 100 and 200 people', 0),
+            ('en', 'one hundred and twenty thousand', '130,000', 1),
+            ('en', 'between five hundred and one thousand', 'between 500 and 2000', 1),
+            ('en', 'between 100 and 5', 'between 100 and 5', 0),
+            ('en', 'between 100 and 5', 'between 100 and 6', 1),
+            ('en', '120,000', 'one hundred and twenty thousand', 0),
+        ])
 
 if __name__ == '__main__':
     unittest.main()

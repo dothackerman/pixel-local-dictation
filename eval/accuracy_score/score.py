@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from decimal import Decimal
 from difflib import SequenceMatcher
+from itertools import product
 from typing import NamedTuple
 
 import sys
@@ -214,13 +215,23 @@ def _tens_unit(words, index, language):
             and (words[index] in normalization.EN_UNITS or words[index] in normalization.EN_ORDINAL_UNITS))
 
 
+def _factor_after(words, index, language):
+    after = index + 3 if _tens_unit(words, index + 2, language) else index + 2
+    return MULTIPLIERS[language].get(words[after]) if after < len(words) else None
+
+
 def _connects(words, index, language):
     number = _number_word(words[index + 1], language) if index + 1 < len(words) else None
-    if words[index - 1] not in MULTIPLIERS[language] or not number or number[0] >= 100:
+    before = MULTIPLIERS[language].get(words[index - 1])
+    if not before or not number or number[0] >= 100 or (language == 'de' and number[1]):
         return False
-    after = index + 3 if _tens_unit(words, index + 2, language) else index + 2
-    article = language == 'de' and number[1]
-    return not article and (after >= len(words) or words[after] not in MULTIPLIERS[language])
+    own = _factor_after(words, index, language)
+    return own is None or own > before
+
+
+def _ambiguous_connectors(words, language):
+    return [index for index in range(1, len(words)) if words[index] == CONNECTORS[language]
+            and _connects(words, index, language) and _factor_after(words, index, language)]
 
 
 def _year(words, start, index, language):
@@ -249,7 +260,7 @@ def _half(words, index, language):
     return None
 
 
-def _phrase(words, start, language):
+def _phrase(words, start, language, parted):
     total, current, largest, below, mark, end = Decimal(0), None, None, None, start, start
     while end < len(words):
         word = words[end]
@@ -272,7 +283,7 @@ def _phrase(words, start, language):
             current = Decimal(largest) / 2 if current is None else current + Decimal('0.5')
             end, below = _half(words, end, language), None
             continue
-        elif word == CONNECTORS[language] and end > start and _connects(words, end, language):
+        elif word == CONNECTORS[language] and end > start and end not in parted and _connects(words, end, language):
             pass
         elif word == DECIMAL_POINTS[language] and current is not None and _decimals(words, end + 1, language)[0]:
             digits, end = _decimals(words, end + 1, language)
@@ -300,10 +311,10 @@ def _phrase(words, start, language):
     return _Value(total + (current or 0), (start, end), end - start == 1 and bool(first) and first[1])
 
 
-def _numbers(words, language):
+def _numbers(words, language, parted):
     values, start = [], 0
     while start < len(words):
-        phrase = _phrase(words, start, language)
+        phrase = _phrase(words, start, language, parted)
         if not phrase:
             start += 1
             continue
@@ -342,12 +353,15 @@ def _positions(spelled, words):
     return positions
 
 
-def _numbers_in(text, words, language):
+def _number_readings(text, words, language):
     grouped = THOUSANDS[language].sub(lambda match: re.sub(r'\D', '', match[0]), MINUS_SIGN.sub(' minus ', text))
     spelled = normalise(grouped, language, fold_numbers=False)
     positions = _positions(spelled, words)
-    return [value._replace(at=(positions[value.at[0]], positions[value.at[1] - 1] + 1))
-            for value in _numbers(spelled, language) if words]
+    ambiguous = _ambiguous_connectors(spelled, language)
+    for choices in product((False, True), repeat=len(ambiguous)):
+        parted = {index for index, part in zip(ambiguous, choices) if part}
+        yield [value._replace(at=(positions[value.at[0]], positions[value.at[1] - 1] + 1))
+               for value in _numbers(spelled, language, parted) if words]
 
 
 def _pairs(reference, hypothesis):
@@ -389,6 +403,11 @@ def _negation_rows(alignment, reference_values, hypothesis_values):
             added += [_Value(value, number) for value in hypothesis_values[j:end_j] if value]
         i, j = end_i, end_j
     return rows
+
+
+def _agreeing_readings(reference_readings, hypothesis_readings):
+    return min(product(reference_readings, hypothesis_readings),
+               key=lambda readings: sum(_differs(*pair) for pair in _pairs(*readings)))
 
 
 def _number_changes(alignment, reference_numbers, hypothesis_numbers):
@@ -439,8 +458,8 @@ def score_text(reference, hypothesis, language, dictionary=()):
                   dictionary_insertions=0, dictionary_substitutions=0,
                   strict_listed_errors=0, strict_dictionary_insertions=0,
                   strict_dictionary_substitutions=0, alignment=alignment)
-    number_rows, respelled = _number_changes(alignment, _numbers_in(reference, r, language),
-                                             _numbers_in(hypothesis, h, language))
+    number_rows, respelled = _number_changes(alignment, *_agreeing_readings(
+        _number_readings(reference, r, language), _number_readings(hypothesis, h, language)))
     negation_rows = _negation_rows(alignment, _negations(r, language), _negations(h, language))
     name_rows = _name_rows(alignment, listed,
                            _capitalised_mid_sentence(reference, r) if language == 'en' else set(), respelled)
