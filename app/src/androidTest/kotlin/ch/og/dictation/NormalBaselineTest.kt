@@ -1,6 +1,5 @@
 package ch.og.dictation
 
-import ch.og.dictation.diagnostics.Baseline
 import ch.og.dictation.wiring
 import ch.og.dictation.recognition.ArtifactFiles
 import ch.og.dictation.recognition.Engine
@@ -35,14 +34,14 @@ class NormalBaselineTest {
         assertSame("repeated panels must retain the runtime", first, context.wiring.engine.runtime())
         context.wiring.engine.warmUp().get(10, TimeUnit.MINUTES)
         val verified = requireNotNull(context.wiring.engine.liveReceipt())
-        assertEquals(Baseline.STREAM_DICTIONARY, verified.baseline)
-        assertTrue(verified.verified)
-        assertNotNull(verified.build)
+        assertEquals("candidate-a-stream-dictionary", verified.getString("baseline"))
+        assertTrue(verified.getBoolean("verified"))
+        assertFalse(verified.isNull("build_sha256"))
         repeat(2) {
             assertSame("warm-up and panel requests must share the runtime", first, context.wiring.engine.runtime())
             val receipt = requireNotNull(context.wiring.engine.liveReceipt())
-            assertTrue("panel request must retain verified identity", receipt.verified)
-            assertEquals(verified.build.toString(), receipt.build.toString())
+            assertTrue("panel request must retain verified identity", receipt.getBoolean("verified"))
+            assertEquals(verified.getString("build_sha256"), receipt.getString("build_sha256"))
         }
     }
 
@@ -56,8 +55,8 @@ class NormalBaselineTest {
         val runtime = context.wiring.engine.runtime()
         runtime.warmUp().get(10, TimeUnit.MINUTES)
         val receipt = requireNotNull(context.wiring.engine.liveReceipt())
-        assertEquals(Baseline.STREAM_DICTIONARY, receipt.baseline)
-        assertTrue(receipt.verified)
+        assertEquals("candidate-a-stream-dictionary", receipt.getString("baseline"))
+        assertTrue(receipt.getBoolean("verified"))
         val rows = JSONArray()
         val delivery = Executors.newSingleThreadExecutor()
         try {
@@ -94,7 +93,7 @@ class NormalBaselineTest {
                 rows.put(JSONObject().put("id", id).put("output_sha256", outputHash).put("commits", commits))
             }
             File(lab, "normal-baseline-result.json").writeText(JSONObject().put("protocol", "normal-baseline-parity-v1")
-                .put("identity", receipt.json()).put("takes", rows).put("passed", true).toString(2))
+                .put("identity", receipt).put("takes", rows).put("passed", true).toString(2))
         } finally { delivery.shutdown() }
     }
 }

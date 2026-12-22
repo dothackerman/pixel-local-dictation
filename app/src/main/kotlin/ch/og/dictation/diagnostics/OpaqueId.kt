@@ -8,11 +8,5 @@ class OpaqueId private constructor(private val value: String) {
     fun numbered(number: Int) = OpaqueId("$value:$number")
 
     companion object {
-        fun random() = OpaqueId(UUID.randomUUID().toString())
-
-        fun sha256(hex: String): OpaqueId {
-            require(hex.matches(Regex("[a-f0-9]{64}"))) { "not a SHA-256" }
-            return OpaqueId(hex)
-        }
-    }
+        fun random() = OpaqueId(UUID.randomUUID().toString())    }
 }

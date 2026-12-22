@@ -1,6 +1,5 @@
 package ch.og.dictation.labrun
 
-import ch.og.dictation.diagnostics.LabReceipts
 import ch.og.dictation.wiring
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.history.HistoryStore
@@ -98,7 +97,7 @@ class RecoveryTimingTest {
                     event.revision?.let { row.put("revision", it) }
                 }.toString()
         }
-        LabReceipts.append(file, lines.joinToString("\n", postfix = "\n"))
+        file.appendText(lines.joinToString("\n", postfix = "\n"))
     }
 
     private class PacedFixtureCapture(private val audio: FloatArray) : TakeCapture {

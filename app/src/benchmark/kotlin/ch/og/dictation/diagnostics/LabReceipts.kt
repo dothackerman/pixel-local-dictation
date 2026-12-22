@@ -4,6 +4,9 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import org.json.JSONObject
+
+sealed interface LabRow { fun json(): JSONObject }
 
 object LabReceipts {
     const val MAX_BYTES = 2L * 1024 * 1024
@@ -16,8 +19,8 @@ object LabReceipts {
 
     fun previous(file: File): File = File(file.parentFile, "${file.nameWithoutExtension}.prev.${file.extension}")
 
-    @Synchronized fun append(file: File, text: String, maxBytes: Long = MAX_BYTES): Boolean = try {
-        val bytes = text.toByteArray(Charsets.UTF_8)
+    @Synchronized fun append(file: File, row: LabRow, maxBytes: Long = MAX_BYTES): Boolean = try {
+        val bytes = (row.json().toString() + "\n").toByteArray(Charsets.UTF_8)
         require(bytes.size <= maxBytes) { "${file.name} row exceeds the ${maxBytes}-byte cap" }
         file.parentFile?.mkdirs()
         if (file.length() + bytes.size > maxBytes) {

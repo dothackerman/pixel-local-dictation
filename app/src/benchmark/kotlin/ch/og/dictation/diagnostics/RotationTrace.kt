@@ -8,6 +8,10 @@ import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 class RotationTrace(private val file: File, private val maxBytes: Long = LabReceipts.MAX_BYTES) {
+    private class Row(private val row: JSONObject) : LabRow {
+        override fun json() = row
+    }
+
     companion object {
         private val process = UUID.randomUUID().toString()
         private val services = AtomicLong()
@@ -161,9 +165,8 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
             is TraceDetail.ChunkRecognized -> row.put("sampleStart", detail.sampleStart)
             null -> Unit
         }
-        val line = row.toString() + "\n"
         writer.execute {
-            if (!failed && !LabReceipts.append(file, line, maxBytes)) failed = true
+            if (!failed && !LabReceipts.append(file, Row(row), maxBytes)) failed = true
         }
     }
 

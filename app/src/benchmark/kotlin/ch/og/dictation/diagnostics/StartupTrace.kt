@@ -1,5 +1,6 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.recognition.BaselineIdentity
 import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.TimelineEvent
 import android.os.Process
@@ -13,6 +14,10 @@ class StartupTrace(private val lab: File) {
         private val processId = OpaqueId.random()
         private val writer = Executors.newSingleThreadExecutor { Thread(it, "startup-receipts") }
     }
+    private class Row(private val row: JSONObject) : LabRow {
+        override fun json() = row
+    }
+
     private val serviceId = OpaqueId.random()
     private var takeNumber = 0
 
@@ -85,7 +90,7 @@ class StartupTrace(private val lab: File) {
     }
 
     private fun append(receipt: LabReceipt, row: () -> JSONObject) = writer.execute {
-        runCatching { row().toString() + "\n" }
+        runCatching { Row(row()) }
             .onSuccess { LabReceipts.append(File(lab, "${receipt.file}.jsonl"), it) }
             .onFailure { Diagnostics.log(LogEvent.RECEIPT_ROW_FAILED, LogFact(LogKey.RECEIPT, receipt), failure = it) }
     }

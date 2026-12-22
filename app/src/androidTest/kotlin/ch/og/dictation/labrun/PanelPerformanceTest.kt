@@ -1,7 +1,6 @@
 package ch.og.dictation.labrun
 
 import ch.og.dictation.diagnostics.TracePhase
-import ch.og.dictation.diagnostics.Baseline
 import ch.og.dictation.wiring
 import ch.og.dictation.recognition.ArtifactFiles
 import ch.og.dictation.recognition.DictationRuntime
@@ -78,9 +77,9 @@ class PanelPerformanceTest {
             val runtime = context.wiring.engine.runtime()
             runtime.warmUp().get(10, TimeUnit.MINUTES)
             val identity = requireNotNull(context.wiring.engine.liveReceipt())
-            assertEquals(Baseline.STREAM_DICTIONARY, identity.baseline)
-            assertTrue(identity.verified)
-            report.put("identity", identity.json())
+            assertEquals("candidate-a-stream-dictionary", identity.getString("baseline"))
+            assertTrue(identity.getBoolean("verified"))
+            report.put("identity", identity)
             var warmed = false
             val results = JSONArray()
             report.put("takes", results)

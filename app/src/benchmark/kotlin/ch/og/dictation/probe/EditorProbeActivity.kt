@@ -1,6 +1,7 @@
 package ch.og.dictation.probe
 
 import ch.og.dictation.wiring
+import ch.og.dictation.diagnostics.EditorRow
 import ch.og.dictation.diagnostics.LabReceipts
 import ch.og.dictation.history.message
 import android.app.Activity
@@ -159,9 +160,9 @@ class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
     }
 
     private fun enqueue(values: EditorValues) {
-        val line = editorRow(startNs, System.nanoTime(), animationCallback, values).toString() + "\n"
+        val row = EditorRow(startNs, System.nanoTime(), animationCallback, values)
         writer.execute {
-            if (writeFailure.get() == null && !LabReceipts.append(File(wiring.storage.labFolder, "editor-geometry.jsonl"), line))
+            if (writeFailure.get() == null && !LabReceipts.append(File(wiring.storage.labFolder, "editor-geometry.jsonl"), row))
                 writeFailure.compareAndSet(null, "write failed; LabReceipts logged the cause")
         }
     }

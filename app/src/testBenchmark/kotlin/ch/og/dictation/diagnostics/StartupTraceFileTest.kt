@@ -2,6 +2,8 @@ package ch.og.dictation.diagnostics
 
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeResult
+import ch.og.dictation.recognition.BaselineIdentity
+import ch.og.dictation.recognition.ProvisionalBaseline
 import android.os.Process
 import java.io.File
 import java.nio.file.Files
@@ -26,16 +28,10 @@ class StartupTraceFileTest {
         throw AssertionError()
     }
 
-    private fun identity(): BaselineIdentity {
-        val hash = OpaqueId.sha256("a".repeat(64))
-        return BaselineIdentity(Baseline.STREAM_DICTIONARY, verified = true, plan = hash, configuration = hash,
-            testedConfiguration = hash, model = hash, dictionary = hash, testedDictionary = hash, runtime = hash,
-            artifacts = hash, historicalBuild = hash, build = null)
-    }
-
-    @Test fun aHashIdTakesOnlyASha256() {
-        for (text in listOf("some dictated words", "a".repeat(63), "A".repeat(64)))
-            assertThrows(IllegalArgumentException::class.java) { OpaqueId.sha256(text) }
+    private fun identity(root: File): BaselineIdentity {
+        File(root, "issue11-dictionary.txt").writeText("synthetic term")
+        val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+        return ProvisionalBaseline.load(root, manifest)!!.receipt()
     }
 
     @Test fun persistsCapturedClocksAndOwnProcessBounds() {
@@ -75,7 +71,7 @@ class StartupTraceFileTest {
             trace.geometry(TracePhase.PRE_DRAW, take, 7L, PanelGeometry(decorHeightPx = 2, decorTopScreenPx = 3,
                 panelMeasuredHeightPx = 1, panelHeightPx = 1, panelWidthPx = null, panelTopWindowPx = 4, panelTopScreenPx = 5,
                 bannerVisible = false, contentTopInsetsPx = 6, visibleTopInsetsPx = 7, touchableInsets = null))
-            val identity = identity()
+            val identity = identity(directory)
             trace.liveResult(take, identity,
                 TakeResult(TakeOutcome.COMPLETED, "never written", mapOf(TracePhase.FINAL_READY to 3L), true, true))
             val startup = rows(File(directory, "lab/startup.jsonl"), 1).single()
@@ -96,7 +92,7 @@ class StartupTraceFileTest {
             val live = File(directory, "lab/live-results.jsonl")
             val result = rows(live, 1).single()
             assertEquals("ime-candidate-live-v1", result.getString("protocol"))
-            assertEquals(identity.json().toString(), result.getJSONObject("identity").toString())
+            assertEquals(identity.toString(), result.getJSONObject("identity").toString())
             assertEquals("COMPLETED", result.getString("outcome"))
             assertEquals(3L, result.getJSONObject("eventsNs").getLong("finalReady"))
             assertFalse("no recognized text in receipts", live.readText().contains("never written"))
