@@ -7,9 +7,7 @@ class VadSegmenter(private val v: Variant, private val vadModel: ModelFiles) : S
     private var vad: Vad? = null
     private var chunker = newChunker()
 
-    private fun newChunker() = PauseChunker(
-        minSamples = (v.cutting.minChunkS * SAMPLE_RATE).toInt(), padSamples = (v.cutting.padS * SAMPLE_RATE).toInt(),
-        maxSamples = (v.cutting.maxChunkS * SAMPLE_RATE).toInt())
+    private fun newChunker() = PauseChunker.of(v.cutting)
 
     private fun vad(): Vad = vad ?: run {
         val config = VadModelConfig()
