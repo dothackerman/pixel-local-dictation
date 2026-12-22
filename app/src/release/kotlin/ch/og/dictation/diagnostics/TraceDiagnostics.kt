@@ -18,7 +18,7 @@ class TraceDiagnostics(lab: Lab) : TakeDiagnostics {
         fun beginStartupTake(): String?
         fun observeGeometry(take: String?)
         fun recordingEnabled(): Boolean
-        fun saveRecording(pcm: ByteArray, result: TakeResult)
+        fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?)
     }
     override val tracing = false
     val attachable = false

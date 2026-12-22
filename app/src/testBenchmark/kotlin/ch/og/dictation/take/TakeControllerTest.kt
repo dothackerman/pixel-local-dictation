@@ -132,7 +132,7 @@ class TakeControllerTest {
         override fun beginStartupTake(): String? = if (startupTrace) "startup-${++startupTakes}" else null
         override fun observeGeometry(take: String?) { geometryTakes += take }
         override fun recordingEnabled() = recordings
-        override fun saveRecording(pcm: ByteArray, result: TakeResult) { recordingSaves++ }
+        override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { recordingSaves++ }
     }
 
     private val log = object : TakeLog {

@@ -31,11 +31,11 @@ class BenchmarkStoreTest {
     @Test fun aRecordingsReceiptNamesTheTakesTimingOutcomeAndAcknowledgements() {
         val result = TakeResult(TakeOutcome.COMPLETED, "hello", linkedMapOf("captureStart" to 1_000_000_000L,
             "stopRequested" to 3_500_000_000L, "finalReady" to 3_740_000_000L), commitAccepted = true)
-        val receipt = org.json.JSONObject(BenchmarkStore.receipt("0.2.5", ByteArray(64_000), result))
+        val receipt = org.json.JSONObject(BenchmarkStore.receipt("0.2.5", ByteArray(64_000), result, "the take's recognizer"))
         assertEquals(setOf("app", "recognizer", "text", "audioSeconds", "recordingMs", "stopToFinalMs", "timingProtocol",
             "eventsNs", "outcome", "commitAccepted", "returnAccepted"), receipt.keys().asSequence().toSet())
         assertEquals("0.2.5", receipt.getString("app"))
-        assertEquals("parakeet-v3-matmul8 sherpa-onnx-1.13.8", receipt.getString("recognizer"))
+        assertEquals("the take's recognizer", receipt.getString("recognizer"))
         assertEquals("hello", receipt.getString("text"))
         assertEquals(2.0, receipt.getDouble("audioSeconds"), 0.0)
         assertEquals(2500L, receipt.getLong("recordingMs"))
@@ -45,8 +45,9 @@ class BenchmarkStoreTest {
         assertEquals("COMPLETED", receipt.getString("outcome"))
         assertTrue(receipt.getBoolean("commitAccepted"))
         assertTrue(receipt.isNull("returnAccepted"))
-        val missing = org.json.JSONObject(BenchmarkStore.receipt("0.2.5", ByteArray(0), result.copy(text = null, eventsNs = emptyMap())))
+        val missing = org.json.JSONObject(BenchmarkStore.receipt("0.2.5", ByteArray(0), result.copy(text = null, eventsNs = emptyMap()), null))
         assertTrue(missing.isNull("text"))
+        assertTrue("no recognizer is unknown, never a guess", missing.isNull("recognizer"))
         assertEquals("a missing event gives 0 ms", 0L, missing.getLong("recordingMs"))
         assertEquals(0L, missing.getLong("stopToFinalMs"))
     }

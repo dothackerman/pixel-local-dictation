@@ -16,6 +16,7 @@ class DictationRuntime(
     private val written: (String) -> String = { it },
     private val release: (Recognizer) -> Unit = {},
 ) {
+    val label = recognizerLabel(variant)
     private var recognizer: Recognizer? = null
     @Volatile private var closed = false
     private var retiring = false

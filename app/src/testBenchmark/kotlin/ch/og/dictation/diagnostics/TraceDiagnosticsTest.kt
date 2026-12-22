@@ -23,12 +23,13 @@ class TraceDiagnosticsTest {
     private val trace = RotationTrace(file)
     private var recordings = false
     private val saved = mutableListOf<TakeResult>()
+    private val recognizers = mutableListOf<String?>()
     private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
         override fun beginStartupTake(): String? = null
         override fun observeGeometry(take: String?) {}
         override fun recordingEnabled() = recordings
-        override fun saveRecording(pcm: ByteArray, result: TakeResult) { saved += result }
+        override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { saved += result; recognizers += recognizer }
     }
     private val diagnostics = TraceDiagnostics(lab).also { it.attach(trace) }
 
@@ -154,7 +155,8 @@ class TraceDiagnosticsTest {
         ineligible.finished(completed, ByteArray(4), TakeReceipt.None)
         on.finished(completed.copy(interrupted = true), ByteArray(4), TakeReceipt.None)
         assertEquals("nothing is built or saved for a take that saves nothing, nor for an interrupted one", emptyList<TakeResult>(), saved)
-        on.finished(completed, ByteArray(4), TakeReceipt.None)
+        on.finished(completed, ByteArray(4), LiveReceipt("the take's recognizer") { null })
         assertEquals(listOf(completed), saved)
+        assertEquals("the recording is saved under its own take's recognizer", listOf("the take's recognizer"), recognizers)
     }
 }

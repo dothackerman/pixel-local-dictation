@@ -47,6 +47,8 @@ History keeps ordinary-field transcripts on this device until you delete them. Y
 
 Audio stays in memory and is discarded after the take; the release build never writes it to storage. Benchmark recording exists only in the lab build used for phone tests, opt-in and visibly marked. Model downloads are separate from on-device inference.
 
+Each benchmark recording has a JSON receipt (timing protocol `dictation-session-v1`). Its `recognizer` names what the take’s own runtime opened, as live receipts do: `<model> family=<family> decoding=<method> beam=<paths|none> dictionary=<score|none> sherpa-onnx-<version>`, or null if none. Older receipts all say `parakeet-v3-matmul8 sherpa-onnx-1.13.8` whatever ran: that exact string means recognizer unknown, never `parakeet-v3-matmul8`.
+
 Personal recordings, transcripts, dictionaries, signing credentials and evaluation evidence stay outside Git. Private lab files belong in gitignored `corpus/`; do not include them in issues or pull requests.
 
 ## Contribute

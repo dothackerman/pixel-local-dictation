@@ -51,7 +51,9 @@ class OpenedTake(
 )
 
 interface TakeReceipt {
-    object None : TakeReceipt
+    val recognizer: String?
+
+    object None : TakeReceipt { override val recognizer: String? = null }
 }
 
 fun attachHistory(

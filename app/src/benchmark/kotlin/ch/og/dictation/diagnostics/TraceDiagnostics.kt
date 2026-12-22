@@ -15,7 +15,7 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
         fun beginStartupTake(): String?
         fun observeGeometry(take: String?)
         fun recordingEnabled(): Boolean
-        fun saveRecording(pcm: ByteArray, result: TakeResult)
+        fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?)
     }
 
     @Volatile private var rotation: RotationTrace? = null
@@ -62,7 +62,7 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
 
         override fun finished(result: TakeResult, pcm: ByteArray, receipt: TakeReceipt) {
             (receipt as? LiveReceipt)?.read?.invoke()?.let { lab.startup?.liveResult(startupTake, it, result) }
-            if (savesRecording && !result.interrupted && !RotationTrace.probeActive()) lab.saveRecording(pcm, result)
+            if (savesRecording && !result.interrupted && !RotationTrace.probeActive()) lab.saveRecording(pcm, result, receipt.recognizer)
         }
 
         override val observer: TimelineObserver? = if (startup == null && rotation == null) null else TimelineObserver { timed ->
