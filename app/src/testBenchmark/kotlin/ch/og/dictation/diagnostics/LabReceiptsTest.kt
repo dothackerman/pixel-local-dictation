@@ -8,10 +8,10 @@ import org.junit.Before
 import org.junit.Test
 
 class LabReceiptsTest {
-    private val notices = mutableListOf<Pair<String, Throwable?>>()
+    private val notices = mutableListOf<Pair<LogEvent, Throwable?>>()
     private val defaultNotice = LabReceipts.notice
 
-    @Before fun captureNotices() { LabReceipts.notice = { message, failure -> notices += message to failure } }
+    @Before fun captureNotices() { LabReceipts.notice = { event, failure -> notices += event to failure } }
     @After fun restoreNotices() { LabReceipts.notice = defaultNotice }
 
     private fun file() = Files.createTempDirectory("lab-receipts").resolve("lab/trace.jsonl").toFile()
@@ -22,7 +22,7 @@ class LabReceiptsTest {
         assertTrue(LabReceipts.append(file, "a2\n", maxBytes = 6))
         assertEquals("a1\na2\n", file.readText())
         assertFalse(LabReceipts.previous(file).exists())
-        assertEquals(emptyList<Pair<String, Throwable?>>(), notices)
+        assertEquals(emptyList<Pair<LogEvent, Throwable?>>(), notices)
     }
 
     @Test fun aRowCrossingTheCapRotatesAndKeepsOnlyOnePreviousGeneration() {
@@ -40,7 +40,7 @@ class LabReceiptsTest {
         val other = file()
         for (row in listOf("a1\n", "b1\n", "c1\n")) LabReceipts.append(file, row, maxBytes = 4)
         assertEquals(1, notices.size)
-        assertTrue(notices.single().first.contains("trace.prev.jsonl"))
+        assertEquals(LogEvent.LAB_RECEIPTS_ROTATED, notices.single().first)
         assertNull(notices.single().second)
         for (row in listOf("a1\n", "b1\n")) LabReceipts.append(other, row, maxBytes = 4)
         assertEquals("each file has its own notice", 2, notices.size)
@@ -54,6 +54,7 @@ class LabReceiptsTest {
         assertEquals("a1\n", file.readText())
         assertFalse(LabReceipts.previous(file).exists())
         assertEquals(1, notices.size)
+        assertEquals(LogEvent.LAB_RECEIPT_UNAVAILABLE, notices.single().first)
         assertNotNull(notices.single().second)
     }
 

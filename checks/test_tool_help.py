@@ -54,7 +54,7 @@ class ToolHelpTests(unittest.TestCase):
                     self.assertGreater(len(result.stdout.split()), 12)
 
     def test_the_checks_say_so_when_they_pass(self):
-        for name in ('tools/storage_guard.py', 'tools/device_classes.py'):
+        for name in ('tools/storage_guard.py', 'tools/log_guard.py', 'tools/device_classes.py'):
             with self.subTest(name):
                 result = self.run_tool([sys.executable, str(ROOT / name)])
                 self.assertEqual(result.returncode, 0, result.stderr)

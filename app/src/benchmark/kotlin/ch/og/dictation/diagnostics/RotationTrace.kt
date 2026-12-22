@@ -42,7 +42,7 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
         ) {
             require(caseName in allowedCases)
             require(minutes in 1..15)
-            require(runId.matches(Regex("[A-Za-z0-9-]{1,64}")))
+            require(runId.matches(Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")))
             synchronized(probeLock) {
                 check(deadline == 0L || System.nanoTime() >= deadline) { "probe already active" }
                 deadline = 0L
@@ -135,7 +135,7 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
                             view: Long? = null, take: Long? = null,
                             rotation: Int? = null, rotations: Long? = null,
                             configDiff: Int? = null, handledConfig: Int? = null,
-                            retention: EditorRetention? = null, detail: Map<String, Any>? = null) {
+                            retention: EditorRetention? = null, detail: TraceDetail? = null) {
         if (closed || (probeScoped && !probeActive())) return
         if (event == RotationEvent.CHUNK_RECOGNIZED && !recordsRecognition) return
         observe(service, event, take, active)
@@ -155,7 +155,13 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
         configDiff?.let { row.put("configDiff", it) }
         handledConfig?.let { row.put("handledConfig", it) }
         retention?.let { row.put("retention", it.name) }
-        detail?.forEach { (key, value) -> if (value is Boolean || value is Int || value is Long) row.put(key, value) }
+        when (detail) {
+            is TraceDetail.FieldJudged -> row.put("sameField", detail.sameField).put("typeNull", detail.typeNull)
+                .put("selValid", detail.selValid).put("connectionChanged", detail.connectionChanged)
+            is TraceDetail.CommitVerified -> row.put("verified", detail.verified).put("check", detail.check)
+            is TraceDetail.ChunkRecognized -> row.put("sampleStart", detail.sampleStart)
+            null -> Unit
+        }
         val line = row.toString() + "\n"
         writer.execute {
             if (!failed && !LabReceipts.append(file, line, maxBytes)) failed = true

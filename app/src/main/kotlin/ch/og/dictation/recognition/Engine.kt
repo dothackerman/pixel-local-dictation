@@ -1,18 +1,18 @@
 package ch.og.dictation.recognition
 
 import ch.og.dictation.R
+import ch.og.dictation.diagnostics.Diagnostics
+import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.dictionary.DictionarySnapshot
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.storage.Storage
 import ch.og.dictation.take.TakeSession
 import android.content.Context
-import android.util.Log
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-private const val TAG = "Recognizer"
 private const val ASSET_MODEL = "parakeet-v3"
 
 class Engine(
@@ -88,7 +88,7 @@ class Engine(
         val ready = try { runtime().warmUp() }
             catch (failure: Exception) { CompletableFuture.failedFuture<Unit>(failure) }
         return ready.whenComplete { _, failure ->
-            if (failure != null) Log.e(TAG, "model load failed", failure)
+            if (failure != null) Diagnostics.log(LogEvent.MODEL_LOAD_FAILED, failure = failure)
             else if (modelReadyNs == null) modelReadyNs = System.nanoTime()
         }
     }

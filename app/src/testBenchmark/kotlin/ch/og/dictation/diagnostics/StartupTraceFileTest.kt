@@ -30,9 +30,10 @@ class StartupTraceFileTest {
         val directory = Files.createTempDirectory("trace").toFile()
         try {
             val trace = StartupTrace(ch.og.dictation.storage.Storage.under(directory).labFolder)
-            trace.event("serviceCreate", ns = 123_000_000L, uptimeMs = 123L)
-            trace.event("panelDraw", "test-take")
-            trace.event("modelReady", ns = 456_000_000L)
+            val take = OpaqueId.random()
+            trace.event(TracePhase.SERVICE_CREATE, ns = 123_000_000L, uptimeMs = 123L)
+            trace.event(TracePhase.PANEL_DRAW, take)
+            trace.event(TracePhase.MODEL_READY, ns = 456_000_000L)
             val file = File(directory, "files/lab/startup.jsonl")
             val rows = rows(file, 3)
             assertEquals("all asynchronous receipts must reach disk", 3, rows.size)
@@ -42,7 +43,7 @@ class StartupTraceFileTest {
             assertEquals(Process.getStartRequestedUptimeMillis(), create.getLong("processStartRequestedUptimeMs"))
             assertEquals(Process.getStartUptimeMillis(), create.getLong("processStartUptimeMs"))
             val draw = rows[1]
-            assertEquals("test-take", draw.getString("takeId"))
+            assertEquals(take.toString(), draw.getString("takeId"))
             assertTrue(draw.getLong("uptimeMs") >= Process.getStartUptimeMillis())
             assertFalse(draw.has("processStartUptimeMs"))
             assertEquals(create.getString("processId"), draw.getString("processId"))
@@ -59,7 +60,9 @@ class StartupTraceFileTest {
         try {
             val trace = StartupTrace(File(directory, "lab"))
             val take = trace.beginTake(modelReady = true)
-            trace.geometry("preDraw", take, 7L, JSONObject().put("panelHeightPx", 1))
+            trace.geometry(TracePhase.PRE_DRAW, take, 7L, PanelGeometry(decorHeightPx = 2, decorTopScreenPx = 3,
+                panelMeasuredHeightPx = 1, panelHeightPx = 1, panelWidthPx = null, panelTopWindowPx = 4, panelTopScreenPx = 5,
+                bannerVisible = false, contentTopInsetsPx = 6, visibleTopInsetsPx = 7, touchableInsets = null))
             trace.liveResult(take, JSONObject().put("verified", true),
                 TakeResult(TakeOutcome.COMPLETED, "never written", mapOf("finalReady" to 3L), true, true))
             val startup = rows(File(directory, "lab/startup.jsonl"), 1).single()
@@ -68,7 +71,14 @@ class StartupTraceFileTest {
             assertTrue(startup.getBoolean("modelReadyAtPanelRequest"))
             val geometry = rows(File(directory, "lab/geometry.jsonl"), 1).single()
             assertEquals("ime-geometry-v1", geometry.getString("protocol"))
-            assertEquals(take, geometry.getString("takeId"))
+            assertEquals(take.toString(), geometry.getString("takeId"))
+            assertEquals("preDraw", geometry.getString("phase"))
+            val bounds = geometry.getJSONObject("geometry")
+            assertEquals(setOf("decorHeightPx", "decorTopScreenPx", "panelMeasuredHeightPx", "panelHeightPx", "panelWidthPx",
+                "panelTopWindowPx", "panelTopScreenPx", "bannerVisible", "contentTopInsetsPx", "visibleTopInsetsPx",
+                "touchableInsets"), bounds.keys().asSequence().toSet())
+            assertTrue(bounds.isNull("panelWidthPx"))
+            assertEquals(5, bounds.getInt("panelTopScreenPx"))
             assertEquals(7L, geometry.getLong("ns"))
             val live = File(directory, "lab/live-results.jsonl")
             val result = rows(live, 1).single()

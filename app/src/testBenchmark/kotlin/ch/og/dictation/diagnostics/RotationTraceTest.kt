@@ -66,6 +66,7 @@ class RotationTraceTest {
 }
 
 class RotationProbeCompletionTest {
+    private val RUN = "00000000-0000-4000-8000-000000000123"
     @Test fun completionRequiresViewTeardownAndTerminalAcknowledgement() {
         val file = Files.createTempDirectory("rotation-completion").resolve("trace.jsonl").toFile()
         RotationTrace.beginProbe("app-capture-rotation")
@@ -113,7 +114,7 @@ class RotationProbeCompletionTest {
 
     @Test fun requestedButNeverAcquiredCaptureCannotPass() {
         val file = Files.createTempDirectory("rotation-no-acquire").resolve("trace.jsonl").toFile()
-        RotationTrace.beginProbe("app-capture-rotation", "run-123")
+        RotationTrace.beginProbe("app-capture-rotation", RUN)
         try {
             val trace = RotationTrace(file)
             trace.event(RotationEvent.INPUT_VIEW_START)
@@ -132,7 +133,7 @@ class RotationProbeCompletionTest {
         RotationTrace.beginProbe("demo52-hidden", recordRecognition = true)
         try {
             val trace = RotationTrace(file)
-            trace.event(RotationEvent.CHUNK_RECOGNIZED, take = 1, detail = mapOf("sampleStart" to 32_000L))
+            trace.event(RotationEvent.CHUNK_RECOGNIZED, take = 1, detail = TraceDetail.ChunkRecognized(32_000L))
             assertTrue(trace.flush())
             val row = JSONObject(file.readLines().single())
             assertEquals(RotationEvent.CHUNK_RECOGNIZED.name, row.getString("event"))
@@ -142,14 +143,14 @@ class RotationProbeCompletionTest {
 
     @Test fun rowsIdentifyNamedRunWithoutContentFields() {
         val file = Files.createTempDirectory("rotation-metadata").resolve("trace.jsonl").toFile()
-        RotationTrace.beginProbe("app-finishing-rotation", "run-123")
+        RotationTrace.beginProbe("app-finishing-rotation", RUN)
         try {
             val trace = RotationTrace(file)
             trace.event(RotationEvent.INPUT_START)
             assertTrue(trace.flush())
             val row = JSONObject(file.readLines().single())
             assertEquals("app-finishing-rotation", row.getString("case"))
-            assertEquals("run-123", row.getString("run"))
+            assertEquals(RUN, row.getString("run"))
             assertEquals(setOf("protocol", "process", "service", "sequence", "ns", "event", "case", "run"),
                 row.keys().asSequence().toSet())
         } finally { RotationTrace.abortProbe() }
@@ -176,9 +177,13 @@ class RotationProbeCompletionTest {
         assertThrows(IllegalArgumentException::class.java) { RotationTrace.beginProbe("unknown") }
     }
 
+    @Test fun aRunIsAnOpaqueIdNotFreeText() {
+        assertThrows(IllegalArgumentException::class.java) { RotationTrace.beginProbe("app-focus", "some-dictated-words") }
+    }
+
     @Test fun guidedControlCasesAreAllowedWithBoundedLongerDeadlines() {
         for (name in listOf("signal-cancel-recording", "signal-cancel-finishing")) {
-            RotationTrace.beginProbe(name, "run-1", minutes = 12)
+            RotationTrace.beginProbe(name, RUN, minutes = 12)
             assertTrue(RotationTrace.probeActive())
             RotationTrace.abortProbe()
         }

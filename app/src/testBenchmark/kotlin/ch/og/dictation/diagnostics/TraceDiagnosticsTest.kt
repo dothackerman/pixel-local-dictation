@@ -25,8 +25,8 @@ class TraceDiagnosticsTest {
     private val saved = mutableListOf<TakeResult>()
     private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
-        override fun beginStartupTake(): String? = null
-        override fun observeGeometry(take: String?) {}
+        override fun beginStartupTake(): OpaqueId? = null
+        override fun observeGeometry(take: OpaqueId?) {}
         override fun recordingEnabled() = recordings
         override fun saveRecording(pcm: ByteArray, result: TakeResult) { saved += result }
     }

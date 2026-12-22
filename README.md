@@ -47,6 +47,8 @@ History keeps ordinary-field transcripts on this device until you delete them. Y
 
 Audio stays in memory and is discarded after the take; the release build never writes it to storage. Benchmark recording exists only in the lab build used for phone tests, opt-in and visibly marked. Model downloads are separate from on-device inference.
 
+Logs, traces and error reports contain no take text, dictionary terms, audio or editor identity. App code logs only through one diagnostics module, which takes a fixed event name with booleans, numbers and opaque ids, and writes an exception as its class and stack frames, never its message.
+
 Personal recordings, transcripts, dictionaries, signing credentials and evaluation evidence stay outside Git. Private lab files belong in gitignored `corpus/`; do not include them in issues or pull requests.
 
 ## Contribute
