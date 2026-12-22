@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-DESCRIPTION = 'Formatting-only token boundaries have zero cost. Other edits cost one word; number, listed-term and other counts partition that same alignment.'
+DESCRIPTION = 'Formatting-only token boundaries have zero cost. Other edits cost one word; number, listed-term and other counts partition that same alignment. Meaning-changing errors (negation, number value, name) are counted beside them.'
 import csv
 import re
 from collections import Counter
 from decimal import Decimal
+from difflib import SequenceMatcher
+from itertools import zip_longest
 
 import sys
 from pathlib import Path
@@ -14,6 +16,26 @@ from stop_wait_sweep import variant as variant_mod
 REVISION = 'dictionary-words-v3'
 
 STOP_WORDS = frozenset(('and', 'und', 'frau', 'herr', 'mrs', 'mr', 'station', 'chip', 'bahnhof'))
+
+NEGATIONS = {
+    'en': {**{word: word for word in ('not', 'no', 'never', 'none', 'nothing', 'nobody', 'nowhere',
+                                      'neither', 'nor', 'without')}, 'cannot': 'not'},
+    'de': {**{word: word for word in ('nicht', 'nichts', 'nie', 'niemand', 'nirgends', 'nein', 'ohne',
+                                      'weder', 'keinerlei', 'keineswegs')},
+           **dict.fromkeys(('kein', 'keine', 'keinen', 'keinem', 'keiner', 'keines'), 'kein'),
+           'niemals': 'nie', 'niemanden': 'niemand', 'niemandem': 'niemand', 'nirgendwo': 'nirgends',
+           'nirgendwohin': 'nirgends'},
+}
+NT_STEMS = frozenset('ain aren can couldn didn doesn don hadn hasn haven isn mightn mustn needn '
+                     'shan shouldn wasn weren won wouldn'.split())
+NEGATIONS['en'].update({stem + 't': 'not' for stem in NT_STEMS})
+OPENING = '"\'“„‘«('
+SENTENCE_END = re.compile(r'[.!?…][^\w\s]*$')
+PRONOUN_I = re.compile(r'I(?:[’\']\w+)?\W*$')
+TITLES = frozenset(('mr.', 'mrs.', 'ms.', 'dr.', 'prof.', 'st.'))
+NUMBER_WORDS = {'en': {'zero': '0', 'one': '1'}, 'de': {'null': '0', 'eins': '1'}}
+MULTIPLIERS = {'en': {'hundred': 100, 'thousand': 1000, 'million': 1000000},
+               'de': {'hundert': 100, 'tausend': 1000, 'million': 1000000, 'millionen': 1000000}}
 
 
 def normalise(text, language):
@@ -106,6 +128,85 @@ def _listed_words(dictionary, language):
     return listed
 
 
+def _negations(words, language):
+    values = []
+    for index, word in enumerate(words):
+        if language == 'en' and word == 't' and index and words[index - 1] in NT_STEMS:
+            values.append('not')
+        else:
+            values.append(NEGATIONS[language].get(word))
+    return values
+
+
+def _numbers(words, language):
+    values, skip = [], False
+    for index, word in enumerate(words):
+        following = words[index + 1] if index + 1 < len(words) else ''
+        number = NUMBER_WORDS[language].get(word, word)
+        multiplier = MULTIPLIERS[language].get(word)
+        if skip:
+            values.append(None); skip = False
+        elif re.fullmatch(r'\d+(\.\d+)?', number):
+            skip = following in MULTIPLIERS[language]
+            amount = Decimal(number) * MULTIPLIERS[language].get(following, 1)
+            values.append(format(amount.normalize(), 'f'))
+        else:
+            values.append(str(multiplier) if multiplier else None)
+    return values
+
+
+def _changed_rows(lost, added):
+    matcher = SequenceMatcher(None, [item[0] for item in lost], [item[0] for item in added], autojunk=False)
+    matched_lost, matched_added = set(), set()
+    for a, b, size in matcher.get_matching_blocks():
+        matched_lost.update(range(a, a + size))
+        matched_added.update(range(b, b + size))
+    lost = [item for index, item in enumerate(lost) if index not in matched_lost]
+    added = [item for index, item in enumerate(added) if index not in matched_added]
+    rows = set()
+    for before, after in zip_longest(lost, added):
+        if (before and after) or not (before or after)[2]:
+            rows.add((before or after)[1])
+    return rows
+
+
+def _value_changes(alignment, reference_values, hypothesis_values, optional=(frozenset(), frozenset())):
+    changed, lost, added, i, j = set(), [], [], 0, 0
+    for number, row in enumerate([*alignment, {'operation': 'equal', 'reference': [], 'hypothesis': []}]):
+        end_i, end_j = i + len(row['reference']), j + len(row['hypothesis'])
+        if row['operation'] == 'equal':
+            changed |= _changed_rows(lost, added)
+            lost, added = [], []
+        else:
+            for items, values, start, end, side in ((lost, reference_values, i, end_i, 0),
+                                                   (added, hypothesis_values, j, end_j, 1)):
+                items += [(values[k], number, k in optional[side]) for k in range(start, end) if values[k] is not None]
+        i, j = end_i, end_j
+    return changed
+
+
+def _capitalised_mid_sentence(text, words):
+    spelled, starts = [], True
+    for token in text.split():
+        bare = token.lstrip(OPENING)
+        name = not starts and bare[:1].isupper() and not PRONOUN_I.match(bare)
+        spelled += [(word, name) for word in normalise(token, 'en')]
+        starts = bool(SENTENCE_END.search(token)) and bare.lower() not in TITLES
+    matcher = SequenceMatcher(None, [word for word, _ in spelled], words, autojunk=False)
+    return {b + k for a, b, size in matcher.get_matching_blocks() for k in range(size) if spelled[a + k][1]}
+
+
+def _name_rows(alignment, listed, capitalised):
+    rows, i = set(), 0
+    for number, row in enumerate(alignment):
+        end = i + len(row['reference'])
+        if row['operation'] != 'equal' and (any(word in listed for word in row['reference'] + row['hypothesis'])
+                                            or not capitalised.isdisjoint(range(i, end))):
+            rows.add(number)
+        i = end
+    return rows
+
+
 def score_text(reference, hypothesis, language, dictionary=()):
     r, h = normalise(reference, language), normalise(hypothesis, language)
     alignment = align(r, h)
@@ -116,6 +217,15 @@ def score_text(reference, hypothesis, language, dictionary=()):
                   dictionary_insertions=0, dictionary_substitutions=0,
                   strict_listed_errors=0, strict_dictionary_insertions=0,
                   strict_dictionary_substitutions=0, alignment=alignment)
+    ones = tuple(frozenset(k for k, word in enumerate(words) if word in ('one', 'eins')
+                           and words[k + 1:k + 2] != ['million']) for words in (r, h))
+    changes = {'negation_errors': _value_changes(alignment, _negations(r, language), _negations(h, language)),
+               'number_errors': _value_changes(alignment, _numbers(r, language), _numbers(h, language), ones),
+               'name_errors': _name_rows(alignment, listed,
+                                         _capitalised_mid_sentence(reference, r) if language == 'en' else set())}
+    for field, rows in changes.items():
+        result[field] = len(rows)
+    result['meaning_changing_errors'] = len(set().union(*changes.values()))
     for row in alignment:
         operation = row['operation']
         if operation == 'equal':
@@ -168,7 +278,8 @@ def score_guard(reference, hypothesis, control, language, dictionary=()):
 
 COUNTS = ('errors', 'words', 'listed_errors', 'number_format_errors', 'other_errors',
           'dictionary_insertions', 'dictionary_substitutions',
-          'strict_listed_errors', 'strict_dictionary_insertions', 'strict_dictionary_substitutions')
+          'strict_listed_errors', 'strict_dictionary_insertions', 'strict_dictionary_substitutions',
+          'meaning_changing_errors', 'negation_errors', 'number_errors', 'name_errors')
 
 
 def _digest(value):
@@ -260,22 +371,24 @@ def scripted_references(root):
     return result
 
 
+def _clips(report, references):
+    result = {}
+    for row in report.get('guard', []):
+        key = row['id']
+        if key in result or key not in references or row['lang'] != references[key][0] or not isinstance(row.get('text'), str):
+            raise ValueError('invalid guard row: ' + key)
+        result[key] = row['text']
+    if set(result) != set(references):
+        raise ValueError('incomplete guard coverage')
+    return result
+
+
 def score_guard_report(report, references, dictionary=(), control=None):
-    def rows(source):
-        result = {}
-        for row in source['guard']:
-            key = row['id']
-            if key in result or key not in references or row['lang'] != references[key][0] or not isinstance(row.get('text'), str):
-                raise ValueError('invalid guard row: ' + key)
-            result[key] = row['text']
-        if set(result) != set(references):
-            raise ValueError('incomplete guard coverage')
-        return result
-    hypotheses = rows(report)
+    hypotheses = _clips(report, references)
     if control is not None and (not report.get('variant', {}).get('hotwords', {}).get('file')
                                 or not same_pipeline(report.get('variant'), control.get('variant'), dictionary_twin=True)):
         raise ValueError('control must use the same pipeline without dictionary')
-    controls = rows(control) if control is not None else None
+    controls = _clips(control, references) if control is not None else None
     totals = {}
     for key, (language, reference) in references.items():
         scored = score_text(reference, hypotheses[key], language, dictionary)
@@ -289,6 +402,46 @@ def score_guard_report(report, references, dictionary=(), control=None):
     return [totals[key] for key in sorted(totals)]
 
 
+def accuracy_guard(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):
+    dictionary = tuple(dictionary)
+    clip_references = clip_references or {}
+    if not clip_references and (report.get('guard') or control.get('guard')):
+        raise ValueError('report has public clips: clip references required')
+    runs, controls = _runs(report, references), _runs(control, references)
+    if set(runs) != set(controls):
+        raise ValueError('control take/feed coverage differs')
+    clips = _clips(report, clip_references) if clip_references else {}
+    control_clips = _clips(control, clip_references) if clip_references else {}
+
+    def count(language, reference, text, control_text):
+        counts = Counter()
+        for prefix, hypothesis in (('', text), ('control_', control_text)):
+            scored = score_text(reference, hypothesis, language, dictionary)
+            for field in ('errors', 'meaning_changing_errors'):
+                counts[prefix + field] += scored[field]
+        return language, counts
+
+    takes = {key: count(*references[key[0]], text, controls[key]) for key, text in runs.items()}
+    public = [count(*clip_references[key], text, control_clips[key]) for key, text in clips.items()]
+    totals = {}
+    for feed in sorted({feed for _, feed in runs}):
+        for language, counts in [*(value for key, value in takes.items() if key[1] == feed), *public]:
+            totals.setdefault((language, feed), Counter()).update(counts)
+    verdicts = {}
+    for (language, feed), counts in sorted(totals.items()):
+        meaning_worse = counts['meaning_changing_errors'] > counts['control_meaning_changing_errors']
+        words_worse = counts['errors'] * 100 > counts['control_errors'] * (100 + max_word_rise)
+        reason = (f"feed {feed}: meaning-changing errors {counts['meaning_changing_errors']} "
+                  f"vs {counts['control_meaning_changing_errors']}{' (worse)' if meaning_worse else ''}, "
+                  f"word errors {counts['errors']} vs {counts['control_errors']}"
+                  f"{f' (more than {max_word_rise:g}% worse)' if words_worse else ''}")
+        row = verdicts.setdefault(language, dict(language=language, admissible='yes', reason=[]))
+        row['reason'].append(reason)
+        if meaning_worse or words_worse:
+            row['admissible'] = 'no'
+    return [dict(row, reason='; '.join(row['reason'])) for row in verdicts.values()]
+
+
 def prepare_dictionary(terms, *, names=()):
     result = []
     for term in [*terms, *(part for name in names for part in name.split())]:
@@ -299,6 +452,11 @@ def prepare_dictionary(terms, *, names=()):
             if form not in result:
                 result.append(form)
     return result
+
+
+def clip_table(path):
+    with open(path, newline='', encoding='utf-8') as source:
+        return {row['id']: (row['lang'], row['reference']) for row in csv.DictReader(source, delimiter='\t')}
 
 
 def main():
@@ -323,6 +481,16 @@ def main():
     guard.add_argument('output')
     guard.add_argument('--dictionary')
     guard.add_argument('--control')
+    verdict = commands.add_parser('verdict', help='Accuracy guard: a run against a control; one CSV row per language')
+    verdict.add_argument('report')
+    verdict.add_argument('control')
+    verdict.add_argument('references', help='JSON mapping take filenames to [language, reference text]')
+    verdict.add_argument('output')
+    verdict.add_argument('--corpus', action='store_true', help='references argument is the scripted corpus directory')
+    verdict.add_argument('--clips', help='refs.tsv of the public clips in the reports')
+    verdict.add_argument('--dictionary')
+    verdict.add_argument('--max-word-rise', type=float, required=True,
+                         help='allowed relative rise in word errors, percent')
     dictionary = commands.add_parser('dictionary', help='Prepare plain bilingual dictionary entries')
     dictionary.add_argument('terms')
     dictionary.add_argument('output')
@@ -337,14 +505,15 @@ def main():
         terms = Path(args.dictionary).read_text().splitlines() if args.dictionary else ()
         control = json.loads(Path(args.control).read_text()) if args.control else None
         if args.command == 'guard':
-            with open(args.references, newline='', encoding='utf-8') as source:
-                refs = {row['id']: (row['lang'], row['reference']) for row in csv.DictReader(source, delimiter='\t')}
-            rows = score_guard_report(report, refs, terms, control)
+            rows = score_guard_report(report, clip_table(args.references), terms, control)
         else:
-            rows = score_report(report,
-                                scripted_references(args.references) if args.corpus else json.loads(Path(args.references).read_text()),
-                                terms, run_id=args.run_id, control=control,
-                                control_run_id=args.control_run_id)
+            refs = scripted_references(args.references) if args.corpus else json.loads(Path(args.references).read_text())
+            if args.command == 'verdict':
+                rows = accuracy_guard(report, control, refs, terms, max_word_rise=args.max_word_rise,
+                                      clip_references=clip_table(args.clips) if args.clips else None)
+            else:
+                rows = score_report(report, refs, terms, run_id=args.run_id, control=control,
+                                    control_run_id=args.control_run_id)
         with open(args.output, 'w', newline='') as destination:
             writer = csv.DictWriter(destination, fieldnames=list(rows[0]))
             writer.writeheader()

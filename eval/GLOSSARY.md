@@ -18,3 +18,11 @@ _Avoid_: judge, oracle
 
 **Feed size**:
 How many audio samples the laptop replay hands to the chunker at once; three sizes give the noise floor.
+
+**Meaning-changing error**:
+A word error that changes what was said: a negation added, lost or replaced, a number whose value differs, or a wrong name (a **Listed term**, or in English a word the reference text capitalises mid-sentence).
+_Avoid_: critical error, semantic error
+
+**Accuracy guard**:
+The verdict whether a run is admissible against a control on the same audio: per language, no more **Meaning-changing errors** and word errors at most a stated relative margin worse.
+_Avoid_: gate, threshold
