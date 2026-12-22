@@ -404,6 +404,64 @@ class DictionaryScoringTests(unittest.TestCase):
             with self.subTest(reference=reference, hypothesis=hypothesis):
                 result = dictionary_score.score_text(reference, hypothesis, 'de')
                 self.assertEqual((result['negation_errors'], result['meaning_changing_errors']), (1, 1))
+    def test_and_joins_a_number_only_where_number_words_allow_it(self):
+        self.assert_number_values([
+            ('en', 'between one hundred and two hundred people', 'between 100 and 200 people', 0),
+            ('en', 'between five hundred and one thousand', 'between 500 and 1000', 0),
+            ('en', 'between 100 and 5', 'between 105', 2),
+            ('en', 'between 100 and 5', 'between 100 and 5', 0),
+            ('en', 'between two thousand and three thousand', 'between 2000 and 3000', 0),
+            ('en', 'two thousand and five', '2005', 0),
+            ('en', 'one hundred and twenty one', '121', 0),
+            ('en', 'two hundred and twenty first', '221st', 0),
+            ('en', 'three point twenty five', '3.25', 0),
+        ])
+    def test_years_from_twenty_ten_are_one_number(self):
+        self.assert_number_values([
+            ('en', 'in twenty ten', 'in 2010', 0),
+            ('en', 'twenty nineteen', '2019', 0),
+            ('en', 'twenty twenty one', '2021', 0),
+            ('en', 'in twenty ten', 'in 2011', 1),
+            ('en', 'May twelfth twenty twenty', 'May 12th 2020', 0),
+        ])
+
+    def test_halves_are_read_as_values(self):
+        self.assert_number_values([
+            ('en', 'two and a half hours', '2.5 hours', 0),
+            ('en', 'two and a half million', '2500000', 0),
+            ('de', 'anderthalb Stunden', '1,5 Stunden', 0),
+            ('de', 'eineinhalb Stunden', '1,5 Stunden', 0),
+            ('de', 'zweieinhalb Stunden', '2,5 Stunden', 0),
+            ('en', 'two and a half hours', '2 hours', 1),
+        ])
+
+    def test_round_ordinals_match_their_figures(self):
+        english = ['twentieth', 'thirtieth', 'fortieth', 'fiftieth', 'sixtieth', 'seventieth', 'eightieth',
+                   'ninetieth', 'hundredth']
+        german = ['zwanzigste', 'dreissigste', 'vierzigste', 'fünfzigste', 'sechzigste', 'siebzigste',
+                  'achtzigste', 'neunzigste', 'hundertste']
+        figures = [20, 30, 40, 50, 60, 70, 80, 90, 100]
+        self.assert_number_values(
+            [('en', f'the {word} birthday', f'the {number}th birthday', 0) for word, number in zip(english, figures)]
+            + [('de', f'der {word} Geburtstag', f'der {number}. Geburtstag', 0) for word, number in zip(german, figures)]
+            + [('en', 'the fortieth birthday', 'the 50th birthday', 1),
+               ('en', 'the two hundredth time', 'the 200th time', 0)])
+
+    def test_a_lost_or_added_minus_sign_changes_the_value(self):
+        self.assert_number_values([
+            ('en', 'minus five degrees', '5 degrees', 1),
+            ('en', '-5 degrees', '5 degrees', 1),
+            ('de', 'minus fünf Grad', 'fünf Grad', 1),
+            ('en', 'minus five', '-5', 0),
+            ('de', 'minus fünf Grad', '-5 Grad', 0),
+            ('en', 'five minus two', '5-2', 0),
+            ('en', 'pages 5-10', 'pages 5 10', 0),
+        ])
+    def test_a_bare_factor_followed_by_a_number_word_is_readable(self):
+        self.assert_number_values([
+            ('en', 'thousand twenty cats', '1020 cats', 0),
+            ('en', 'hundred eighty', '180', 0),
+        ])
 
 if __name__ == '__main__':
     unittest.main()

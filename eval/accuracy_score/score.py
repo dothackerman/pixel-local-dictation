@@ -39,6 +39,14 @@ NUMBER_WORDS = {
     'de': {'null': (0, False),
            **dict.fromkeys(('ein', 'eine', 'einen', 'einem', 'einer', 'eines', 'eins'), (1, True))},
 }
+DIGITS = re.compile(r'\d+(\.\d+)?')
+EN_VALUES = {**normalization.NUM['en'], **normalization.EN_UNITS, **normalization.EN_ORDINAL_UNITS,
+             **normalization.EN_TENS, **dict(fortieth=40, fiftieth=50, sixtieth=60, seventieth=70, eightieth=80,
+                                             ninetieth=90)}
+ORDINAL_ENDINGS = ('st', 'nd', 'rd', 'th')
+GERMAN_HALF = re.compile(r'(?:anderthalb|(.*)einhalb)(?:e|en|er|es|em)?')
+MINUS_SIGN = re.compile(r'(?<![\w.,])[-−](?=[£€]?\d)')
+CURRENCIES = ('franken', 'pounds', 'euros')
 CONNECTORS = {'en': 'and', 'de': 'und'}
 DECIMAL_POINTS = {'en': 'point', 'de': 'komma'}
 THOUSANDS = {language: re.compile(rf'(?<![\d.,])[1-9]\d{{0,2}}(?:{separator}\d{{3}})+(?!\d)')
@@ -55,7 +63,7 @@ GERMAN_VALUES = {
     **{stem + ending: number for stem, number in GERMAN_ORDINAL_STEMS.items()
        for ending in ('e', 'en', 'er', 'es', 'em')},
 }
-MULTIPLIERS = {'en': {'hundred': 100, 'thousand': 10**3, 'million': 10**6, 'billion': 10**9},
+MULTIPLIERS = {'en': {'hundred': 100, 'hundredth': 100, 'thousand': 10**3, 'million': 10**6, 'billion': 10**9},
                'de': {'hundert': 100, 'tausend': 10**3, 'million': 10**6, 'millionen': 10**6,
                       'milliarde': 10**9, 'milliarden': 10**9, 'billion': 10**12, 'billionen': 10**12}}
 
@@ -66,7 +74,7 @@ class _Value(NamedTuple):
     optional: bool = False
 
 
-def normalise(text, language):
+def normalise(text, language, fold_numbers=True):
     protected = {}
 
     def decimal(match):
@@ -81,7 +89,9 @@ def normalise(text, language):
     text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
     text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
     text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + normalization.CURRENCY[m[1]], text)
-    words = [protected.get(word, word) for word in normalization.normalise(text, language)]
+    words = [protected.get(word, word) for word in normalization.normalise(text, language, fold_numbers)]
+    if not fold_numbers:
+        return words
     result, i = [], 0
     while i < len(words):
         if (i + 2 < len(words) and words[i].isdigit()
@@ -178,20 +188,46 @@ def _german_value(word):
     return None
 
 
+def _german_half(word):
+    match = GERMAN_HALF.fullmatch(word)
+    if not match:
+        return None
+    whole = match[1]
+    if whole is None:
+        return Decimal('1.5')
+    before = 0 if not whole else 1 if whole == 'ein' else _german_value(whole)
+    return None if before is None else before + Decimal('0.5')
+
+
 def _number_word(word, language):
-    if re.fullmatch(r'\d+(\.\d+)?', word):
+    if DIGITS.fullmatch(word):
         return Decimal(word), False
     if word in NUMBER_WORDS[language]:
         value, optional = NUMBER_WORDS[language][word]
         return Decimal(value), optional
-    value = _german_value(word) if language == 'de' else None
+    value = EN_VALUES.get(word) if language == 'en' else _german_half(word) or _german_value(word)
     return None if value is None else (Decimal(value), False)
 
 
-def _joining(words, index, language, limit):
-    number = _number_word(words[index], language) if index < len(words) else None
-    article = language == 'de' and number and number[1]
-    return number[0] if number and limit and number[0] < limit and not article else None
+def _tens_unit(words, index, language):
+    return (language == 'en' and 0 < index < len(words) and words[index - 1] in normalization.EN_TENS
+            and (words[index] in normalization.EN_UNITS or words[index] in normalization.EN_ORDINAL_UNITS))
+
+
+def _connects(words, index, language):
+    number = _number_word(words[index + 1], language) if index + 1 < len(words) else None
+    if words[index - 1] not in MULTIPLIERS[language] or not number or number[0] >= 100:
+        return False
+    after = index + 3 if _tens_unit(words, index + 2, language) else index + 2
+    article = language == 'de' and number[1]
+    return not article and (after >= len(words) or words[after] not in MULTIPLIERS[language])
+
+
+def _year(words, start, index, language):
+    first, second = (_number_word(words[k], language) for k in (start, index))
+    return (language == 'en' and index == start + 1 and first is not None and first[0] in range(11, 21) and second[0] in range(10, 100)
+            and not words[start].endswith(ORDINAL_ENDINGS)
+            and bool(DIGITS.fullmatch(words[start])) == bool(DIGITS.fullmatch(words[index])))
 
 
 def _decimals(words, start, language):
@@ -200,8 +236,17 @@ def _decimals(words, start, language):
         number = _number_word(words[end], language)
         if not number or number[0] != int(number[0]):
             break
-        digits, end = digits + str(int(number[0])), end + 1
+        value, end = int(number[0]), end + 1
+        if _tens_unit(words, end, language):
+            value, end = value + int(_number_word(words[end], language)[0]), end + 1
+        digits += str(value)
     return digits, end
+
+
+def _half(words, index, language):
+    if language == 'en' and words[index:index + 3] == ['and', 'a', 'half']:
+        return index + 3
+    return None
 
 
 def _phrase(words, start, language):
@@ -213,6 +258,9 @@ def _phrase(words, start, language):
             if current is not None and current >= 100:
                 break
             current, below = (1 if current is None else current) * factor, factor
+            if word == 'hundredth':
+                end += 1
+                break
         elif factor:
             if largest and factor >= largest:
                 if current is not None:
@@ -220,11 +268,12 @@ def _phrase(words, start, language):
                 break
             total += (1 if current is None else current) * factor
             current, largest, below, mark = None, factor, factor, end + 1
-        elif word == CONNECTORS[language]:
-            limit = below or (100 if current and not current % 100 else None)
-            if _joining(words, end + 1, language, limit) is None:
-                break
-            below = limit
+        elif end > start and _half(words, end, language):
+            current = Decimal(largest) / 2 if current is None else current + Decimal('0.5')
+            end, below = _half(words, end, language), None
+            continue
+        elif word == CONNECTORS[language] and end > start and _connects(words, end, language):
+            pass
         elif word == DECIMAL_POINTS[language] and current is not None and _decimals(words, end + 1, language)[0]:
             digits, end = _decimals(words, end + 1, language)
             current, below = current + Decimal('0.' + digits), None
@@ -233,10 +282,13 @@ def _phrase(words, start, language):
             number = _number_word(word, language)
             if number is None:
                 break
-            year = language == 'en' and end == start + 1 and current in range(11, 20) and number[0] in range(10, 100)
-            if year:
+            if end == start:
+                current = number[0]
+            elif _year(words, start, end, language):
                 current = current * 100 + number[0]
-            elif end == start or _joining(words, end, language, below) is not None:
+            elif _tens_unit(words, end, language):
+                current += number[0]
+            elif below and number[0] < below and not (language == 'de' and number[1]):
                 current = (current or 0) + number[0]
             else:
                 break
@@ -252,12 +304,35 @@ def _numbers(words, language):
     values, start = [], 0
     while start < len(words):
         phrase = _phrase(words, start, language)
-        if phrase:
-            values.append(phrase)
-            start = phrase.at[1]
-        else:
+        if not phrase:
             start += 1
-    return values
+            continue
+        values.append(phrase)
+        start = phrase.at[1]
+    return _signed(words, _prices(words, values))
+
+
+def _signed(words, values):
+    result = []
+    for value in values:
+        start, end = value.at
+        subtracted = result and result[-1].at[1] == start - 1
+        if start and words[start - 1] == 'minus' and not subtracted:
+            value = _Value(-value.value, (start - 1, end))
+        result.append(value)
+    return result
+
+
+def _prices(words, values):
+    result = []
+    for value in values:
+        before = result[-1] if result else None
+        if (before and before.at[1] + 1 == value.at[0] and words[before.at[1]] in CURRENCIES
+                and before.value == int(before.value) and value.value in range(100) and not value.optional):
+            result[-1] = _Value(before.value + value.value / 100, (before.at[0], value.at[1]))
+        else:
+            result.append(value)
+    return result
 
 
 def _positions(spelled, words):
@@ -268,8 +343,8 @@ def _positions(spelled, words):
 
 
 def _numbers_in(text, words, language):
-    grouped = THOUSANDS[language].sub(lambda match: re.sub(r'\D', '', match[0]), text)
-    spelled = normalise(grouped, language)
+    grouped = THOUSANDS[language].sub(lambda match: re.sub(r'\D', '', match[0]), MINUS_SIGN.sub(' minus ', text))
+    spelled = normalise(grouped, language, fold_numbers=False)
     positions = _positions(spelled, words)
     return [value._replace(at=(positions[value.at[0]], positions[value.at[1] - 1] + 1))
             for value in _numbers(spelled, language) if words]
