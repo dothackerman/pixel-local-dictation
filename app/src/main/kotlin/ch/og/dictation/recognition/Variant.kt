@@ -1,5 +1,6 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.BuildConfig
 import org.json.JSONObject
 
 data class Variant(
@@ -24,6 +25,27 @@ data class Variant(
     data class Post(val swissSs: Boolean = true, val seamCapitalize: Boolean = false, val skipSilentChunks: Boolean = false)
 
     val isDictionary: Boolean get() = hotwords.file.isNotEmpty()
+
+    val recognizerLabel: String get() {
+        val beam = decoding.maxActivePaths.takeIf { decoding.method == "modified_beam_search" } ?: "none"
+        val dictionary = hotwords.score.takeIf { isDictionary } ?: "none"
+        return "$model family=$family decoding=${decoding.method} beam=$beam dictionary=$dictionary " +
+            "sherpa-onnx-${BuildConfig.SHERPA_ONNX_VERSION} fingerprint=$fingerprint"
+    }
+
+    private val fingerprint: String get() {
+        val fields = listOf(
+            name, description, family, model, threads,
+            runtime.modelArena, runtime.modelPattern,
+            decoding.method, decoding.maxActivePaths, decoding.blankPenalty.toBits(),
+            hotwords.file, hotwords.score.toBits(),
+            cutting.minChunkS.toBits(), cutting.padS.toBits(), cutting.minSilenceS.toBits(),
+            cutting.minSpeechS.toBits(), cutting.vadMaxSpeechS.toBits(), cutting.maxChunkS.toBits(),
+            post.swissSs, post.seamCapitalize, post.skipSilentChunks,
+        )
+        val rendering = fields.joinToString("") { "${it.toString().length}:$it" }
+        return ArtifactFiles.hash(rendering.toByteArray()).take(8)
+    }
 
     companion object {
         const val SCHEMA = 4

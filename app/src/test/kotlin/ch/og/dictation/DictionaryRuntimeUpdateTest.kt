@@ -132,14 +132,7 @@ class DictionaryRuntimeUpdateTest {
         val old = engine.runtime()
         engine.warmUp().get(10, TimeUnit.SECONDS)
         assertEquals("candidate-a-stream-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
-        var live: () -> JSONObject? = { null }
-        val take = engine.openTake { runtime, receipt ->
-            live = receipt
-            runtime.open(capture, output, direct).also { it.start() }
-        }
-        val label = "parakeet-v3-fp32 family=parakeet decoding=modified_beam_search beam=8 dictionary=1.5 sherpa-onnx-1.13.8"
-        assertEquals("a live receipt names its recognizer", label, requireNotNull(live()).getString("recognizer"))
-        assertEquals("candidate-a-stream-dictionary", requireNotNull(live()).getString("baseline"))
+        val take = engine.openTake { runtime, _ -> runtime.open(capture, output, direct).also { it.start() } }
         try {
             assertEquals(listOf(original), runtimes.built)
             val saved = engine.saveDictionary(original, original.entries + "Quarzblütenexpress").get(10, TimeUnit.SECONDS)
@@ -152,7 +145,6 @@ class DictionaryRuntimeUpdateTest {
             assertSame(updated, engine.runtime())
             val receipt = requireNotNull(engine.liveReceipt())
             assertEquals("candidate-a-user-dictionary", receipt.getString("baseline"))
-            assertEquals(label, receipt.getString("recognizer"))
             assertTrue(receipt.getBoolean("verified"))
             assertEquals(saved.sha256, receipt.getString("dictionary_sha256"))
             assertThrows("the replaced runtime opens no further take", IllegalStateException::class.java) { old.open(capture, output, direct) }

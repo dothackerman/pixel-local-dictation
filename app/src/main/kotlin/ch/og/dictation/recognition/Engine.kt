@@ -76,14 +76,12 @@ class Engine(
             staged
         }, dictionaryQueue)
 
-    @Synchronized fun liveReceipt(): org.json.JSONObject? = if (receipts) baseline?.let { labelled(it, checkNotNull(runtime)) } else null
-
-    private fun labelled(identity: ProvisionalBaseline, opened: DictationRuntime) = identity.receipt().put("recognizer", opened.label)
+    @Synchronized fun liveReceipt(): org.json.JSONObject? = if (receipts) baseline?.receipt() else null
 
     @Synchronized fun openTake(open: (DictationRuntime, () -> org.json.JSONObject?) -> TakeSession): TakeSession {
         val current = runtime()
         val selected = baseline?.takeIf { receipts }
-        return open(current) { selected?.let { labelled(it, current) } }
+        return open(current) { selected?.receipt() }
     }
 
     fun warmUp(): CompletableFuture<Unit> {
