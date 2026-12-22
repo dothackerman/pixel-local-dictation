@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.diagnostics.Baseline
 import ch.og.dictation.dictionary.DictionaryActivity
 import ch.og.dictation.dictionary.DictionaryModel
 import ch.og.dictation.dictionary.DictionarySnapshot
@@ -131,7 +132,7 @@ class DictionaryRuntimeUpdateTest {
         }
         val old = engine.runtime()
         engine.warmUp().get(10, TimeUnit.SECONDS)
-        assertEquals("candidate-a-stream-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
+        assertEquals(Baseline.STREAM_DICTIONARY, requireNotNull(engine.liveReceipt()).baseline)
         val take = engine.openTake { runtime, _ -> runtime.open(capture, output, direct).also { it.start() } }
         try {
             assertEquals(listOf(original), runtimes.built)
@@ -144,9 +145,9 @@ class DictionaryRuntimeUpdateTest {
             assertNotSame(old, updated)
             assertSame(updated, engine.runtime())
             val receipt = requireNotNull(engine.liveReceipt())
-            assertEquals("candidate-a-user-dictionary", receipt.getString("baseline"))
-            assertTrue(receipt.getBoolean("verified"))
-            assertEquals(saved.sha256, receipt.getString("dictionary_sha256"))
+            assertEquals(Baseline.USER_DICTIONARY, receipt.baseline)
+            assertTrue(receipt.verified)
+            assertEquals(saved.sha256, receipt.dictionary.toString())
             assertThrows("the replaced runtime opens no further take", IllegalStateException::class.java) { old.open(capture, output, direct) }
             take.stop(); take.stop()
             assertEquals(TakeOutcome.COMPLETED, ended.get(10, TimeUnit.SECONDS).outcome)
@@ -159,7 +160,7 @@ class DictionaryRuntimeUpdateTest {
             val empty = engine.saveDictionary(removed, emptyList()).get(10, TimeUnit.SECONDS)
             assertTrue(empty.entries.isEmpty())
             assertEquals(listOf(original, saved, edited, removed, empty), runtimes.built)
-            assertEquals("candidate-a-user-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
+            assertEquals(Baseline.USER_DICTIONARY, requireNotNull(engine.liveReceipt()).baseline)
             assertSame(engine.runtime(), engine.runtime())
             assertEquals(empty, engine.dictionaryStore().read())
         } finally { if (take.active) take.cancel() }

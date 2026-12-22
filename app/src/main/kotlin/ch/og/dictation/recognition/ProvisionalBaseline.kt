@@ -1,5 +1,8 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.diagnostics.Baseline
+import ch.og.dictation.diagnostics.BaselineIdentity
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.dictionary.DictionaryModelUnavailable
 import ch.og.dictation.dictionary.DictionarySnapshot
 import java.io.File
@@ -26,7 +29,7 @@ class ProvisionalBaseline private constructor(private val root: File, private va
     private var buildHash: String? = null
 
     init {
-        require(manifest.getInt("schema") == 1 && manifest.getString("decision") == "owner-accepted-stop-wait-issue-28")
+        require(manifest.getInt("schema") == 1 && manifest.getString("decision") == BaselineIdentity.DECISION)
         require(variant.model == "parakeet-v3-fp32" && variant.family == "parakeet" && variant.threads == 4 &&
             variant.decoding == Variant.Decoding("modified_beam_search", 8) &&
             variant.hotwords.score == 1.5f && variant.isDictionary && variant.runtime == Variant.Runtime() &&
@@ -65,24 +68,26 @@ class ProvisionalBaseline private constructor(private val root: File, private va
         verified = true
     }
 
-    fun receipt() = JSONObject().also { result ->
-        for (key in listOf("plan_sha256", "configuration_sha256", "model_sha256", "dictionary_sha256", "runtime_sha256", "historical_build_sha256", "decision"))
-            result.put(key, manifest.getString(key))
-        result.put("baseline", "candidate-a-provisional").put("build_sha256", buildHash ?: JSONObject.NULL)
-            .put("verified", verified).put("artifacts", JSONObject(artifacts))
-        userDictionary?.let {
-            result.put("baseline", "candidate-a-user-dictionary")
-                .put("dictionary_schema", 1)
-                .put("tested_dictionary_sha256", manifest.getString("dictionary_sha256"))
-                .put("dictionary_sha256", it.sha256)
-                .put("configuration_sha256", ArtifactFiles.inventoryHash(mapOf(
-                    "accepted_configuration" to manifest.getString("configuration_sha256"), "user_dictionary" to it.sha256)))
-                .put("accuracy_validated", false)
-        }
-        if (userDictionary == null) result.put("baseline", "candidate-a-stream-dictionary")
-        result.put("dictionary_binding", "per-stream-v1")
-            .put("tested_configuration_sha256", manifest.getString("configuration_sha256"))
-            .put("configuration_sha256", ArtifactFiles.inventoryHash(mapOf(
-                "dictionary_configuration" to result.getString("configuration_sha256"), "dictionary_binding" to "per-stream-v1")))
+    fun receipt(): BaselineIdentity {
+        fun hash(key: String) = OpaqueId.sha256(manifest.getString(key))
+        val tested = manifest.getString("configuration_sha256")
+        val configured = userDictionary?.let {
+            ArtifactFiles.inventoryHash(mapOf("accepted_configuration" to tested, "user_dictionary" to it.sha256))
+        } ?: tested
+        return BaselineIdentity(
+            baseline = if (userDictionary != null) Baseline.USER_DICTIONARY else Baseline.STREAM_DICTIONARY,
+            verified = verified,
+            plan = hash("plan_sha256"),
+            configuration = OpaqueId.sha256(ArtifactFiles.inventoryHash(mapOf(
+                "dictionary_configuration" to configured, "dictionary_binding" to BaselineIdentity.DICTIONARY_BINDING))),
+            testedConfiguration = hash("configuration_sha256"),
+            model = hash("model_sha256"),
+            dictionary = userDictionary?.let { OpaqueId.sha256(it.sha256) } ?: hash("dictionary_sha256"),
+            testedDictionary = hash("dictionary_sha256"),
+            runtime = hash("runtime_sha256"),
+            artifacts = OpaqueId.sha256(ArtifactFiles.inventoryHash(artifacts)),
+            historicalBuild = hash("historical_build_sha256"),
+            build = buildHash?.let(OpaqueId::sha256),
+        )
     }
 }

@@ -10,8 +10,8 @@ object LabReceipts {
 
     private val noticed = mutableSetOf<String>()
 
-    @Volatile internal var notice: (event: LogEvent, failure: Throwable?) -> Unit = { event, failure ->
-        runCatching { Diagnostics.log(event, failure = failure) }
+    @Volatile internal var notice: (event: LogEvent, receipt: LabReceipt, failure: Throwable?) -> Unit = { event, receipt, failure ->
+        runCatching { Diagnostics.log(event, LogFact(LogKey.RECEIPT, receipt), failure = failure) }
     }
 
     fun previous(file: File): File = File(file.parentFile, "${file.nameWithoutExtension}.prev.${file.extension}")
@@ -22,12 +22,12 @@ object LabReceipts {
         file.parentFile?.mkdirs()
         if (file.length() + bytes.size > maxBytes) {
             Files.move(file.toPath(), previous(file).toPath(), REPLACE_EXISTING, ATOMIC_MOVE)
-            once(file, "rotated") { notice(LogEvent.LAB_RECEIPTS_ROTATED, null) }
+            once(file, "rotated") { notice(LogEvent.LAB_RECEIPTS_ROTATED, LabReceipt.of(file), null) }
         }
         file.appendBytes(bytes)
         true
     } catch (e: Exception) {
-        once(file, "failed") { notice(LogEvent.LAB_RECEIPT_UNAVAILABLE, e) }
+        once(file, "failed") { notice(LogEvent.LAB_RECEIPT_UNAVAILABLE, LabReceipt.of(file), e) }
         false
     }
 

@@ -66,7 +66,7 @@ class RotationTraceTest {
 }
 
 class RotationProbeCompletionTest {
-    private val RUN = "00000000-0000-4000-8000-000000000123"
+    private val RUN = OpaqueId.random()
     @Test fun completionRequiresViewTeardownAndTerminalAcknowledgement() {
         val file = Files.createTempDirectory("rotation-completion").resolve("trace.jsonl").toFile()
         RotationTrace.beginProbe("app-capture-rotation")
@@ -150,7 +150,7 @@ class RotationProbeCompletionTest {
             assertTrue(trace.flush())
             val row = JSONObject(file.readLines().single())
             assertEquals("app-finishing-rotation", row.getString("case"))
-            assertEquals(RUN, row.getString("run"))
+            assertEquals(RUN.toString(), row.getString("run"))
             assertEquals(setOf("protocol", "process", "service", "sequence", "ns", "event", "case", "run"),
                 row.keys().asSequence().toSet())
         } finally { RotationTrace.abortProbe() }
@@ -175,10 +175,6 @@ class RotationProbeCompletionTest {
 
     @Test fun rejectsUnknownCase() {
         assertThrows(IllegalArgumentException::class.java) { RotationTrace.beginProbe("unknown") }
-    }
-
-    @Test fun aRunIsAnOpaqueIdNotFreeText() {
-        assertThrows(IllegalArgumentException::class.java) { RotationTrace.beginProbe("app-focus", "some-dictated-words") }
     }
 
     @Test fun guidedControlCasesAreAllowedWithBoundedLongerDeadlines() {

@@ -1,5 +1,7 @@
 package ch.og.dictation.labrun
 
+import ch.og.dictation.diagnostics.TracePhase
+import ch.og.dictation.diagnostics.Baseline
 import ch.og.dictation.wiring
 import ch.og.dictation.recognition.ArtifactFiles
 import ch.og.dictation.recognition.DictationRuntime
@@ -76,9 +78,9 @@ class PanelPerformanceTest {
             val runtime = context.wiring.engine.runtime()
             runtime.warmUp().get(10, TimeUnit.MINUTES)
             val identity = requireNotNull(context.wiring.engine.liveReceipt())
-            assertEquals("candidate-a-stream-dictionary", identity.getString("baseline"))
-            assertTrue(identity.getBoolean("verified"))
-            report.put("identity", identity)
+            assertEquals(Baseline.STREAM_DICTIONARY, identity.baseline)
+            assertTrue(identity.verified)
+            report.put("identity", identity.json())
             var warmed = false
             val results = JSONArray()
             report.put("takes", results)
@@ -211,8 +213,8 @@ class PanelPerformanceTest {
                 .put("audioSeconds", samples.size.toDouble() / SAMPLE_RATE)
                 .put("outcome", result.outcome.name).put("commitAccepted", result.commitAccepted ?: false)
                 .put("output_sha256", result.text?.let { ArtifactFiles.hash(it.toByteArray()) } ?: JSONObject.NULL)
-                .put("stopCommitMs", result.eventsNs["commitAccepted"]?.let { end ->
-                    result.eventsNs["stopRequested"]?.let { start -> (end - start) / 1e6 }
+                .put("stopCommitMs", result.eventsNs[TracePhase.COMMIT_ACCEPTED]?.let { end ->
+                    result.eventsNs[TracePhase.STOP_REQUESTED]?.let { start -> (end - start) / 1e6 }
                 } ?: JSONObject.NULL)
                 .put("frames", frames).put("meanSoftwareDrawMs", if (frames == 0) 0.0 else drawNs / 1e6 / frames)
                 .put("maxSoftwareDrawMs", maxDrawNs / 1e6).put("maxFeedMs", maxFeedNs / 1e6)

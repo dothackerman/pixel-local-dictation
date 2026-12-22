@@ -1,6 +1,7 @@
 package ch.og.dictation.recognition
 
 import ch.og.dictation.R
+import ch.og.dictation.diagnostics.BaselineIdentity
 import ch.og.dictation.diagnostics.Diagnostics
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.dictionary.DictionarySnapshot
@@ -76,9 +77,9 @@ class Engine(
             staged
         }, dictionaryQueue)
 
-    @Synchronized fun liveReceipt(): org.json.JSONObject? = if (receipts) baseline?.receipt() else null
+    @Synchronized fun liveReceipt(): BaselineIdentity? = if (receipts) baseline?.receipt() else null
 
-    @Synchronized fun openTake(open: (DictationRuntime, () -> org.json.JSONObject?) -> TakeSession): TakeSession {
+    @Synchronized fun openTake(open: (DictationRuntime, () -> BaselineIdentity?) -> TakeSession): TakeSession {
         val current = runtime()
         val selected = baseline?.takeIf { receipts }
         return open(current) { selected?.receipt() }

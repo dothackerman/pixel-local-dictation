@@ -43,6 +43,11 @@ class DiagnosticsTest {
         written().forEach { assertNull("the platform would print the message", it.throwable) }
     }
 
+    @Test fun aReceiptIsLoggedByItsFixedName() {
+        Diagnostics.log(LogEvent.RECEIPT_ROW_FAILED, LogFact(LogKey.RECEIPT, LabReceipt.LIVE_RESULTS))
+        assertTrue(ShadowLog.getLogs().any { it.msg.contains("RECEIPT_ROW_FAILED receipt=live-results") })
+    }
+
     @Test fun aCauseThatLoopsBackIsWrittenOnce() {
         val first = IllegalStateException("marker")
         first.initCause(RuntimeException("marker", first))

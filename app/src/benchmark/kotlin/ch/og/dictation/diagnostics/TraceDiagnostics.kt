@@ -67,25 +67,23 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
 
         override val observer: TimelineObserver? = if (startup == null && rotation == null) null else TimelineObserver { timed ->
             val rotationEvent = when (timed.phase) {
-                "stopRequested" -> RotationEvent.STOP_REQUESTED
-                "captureStopped" -> RotationEvent.CAPTURE_STOPPED
-                "finalReady" -> RotationEvent.FINAL_READY
-                "takeEnded" -> RotationEvent.TAKE_ENDED
+                TracePhase.STOP_REQUESTED -> RotationEvent.STOP_REQUESTED
+                TracePhase.CAPTURE_STOPPED -> RotationEvent.CAPTURE_STOPPED
+                TracePhase.FINAL_READY -> RotationEvent.FINAL_READY
+                TracePhase.TAKE_ENDED -> RotationEvent.TAKE_ENDED
                 else -> null
             }
             if (rotationEvent != null) event(rotationEvent)
-            if (timed.phase == "chunkRecognized") timed.sampleStart?.let { start ->
+            if (timed.phase == TracePhase.CHUNK_RECOGNIZED) timed.sampleStart?.let { start ->
                 rotation?.event(RotationEvent.CHUNK_RECOGNIZED, take = take, detail = TraceDetail.ChunkRecognized(start))
             }
-            TracePhase.of(timed.phase)?.let { phase ->
-                if (phase in startupPhases) startup?.event(phase, startupTake, timed.ns)
-                if (phase in timingPhases) startup?.timing(startupTake, phase, timed)
-            }
+            if (timed.phase in startupPhases) startup?.event(timed.phase, startupTake, timed.ns)
+            if (timed.phase in timingPhases) startup?.timing(startupTake, timed.phase, timed)
         }
 
         private companion object {
             val startupPhases = setOf(TracePhase.CAPTURE_START, TracePhase.FIRST_AUDIO, TracePhase.TAKE_ENDED)
-            val timingPhases = setOf(TracePhase.SCENARIO, TracePhase.CAPTURE_START, TracePhase.CAPTURE_SAMPLE_ANCHOR,
+            val timingPhases = setOf(TracePhase.CAPTURE_START, TracePhase.CAPTURE_SAMPLE_ANCHOR,
                 TracePhase.CAPTURE_STOP_ANCHOR, TracePhase.CHUNK_READY, TracePhase.CHUNK_ENQUEUE,
                 TracePhase.CHUNK_WORKER_START, TracePhase.CHUNK_WORKER_END, TracePhase.CHECKPOINT_QUEUED,
                 TracePhase.CHECKPOINT_DURABLE, TracePhase.CHECKPOINT_FAILED, TracePhase.STOP_REQUESTED, TracePhase.PRODUCER_STOP,

@@ -4,14 +4,21 @@ import ch.og.dictation.R
 import ch.og.dictation.TakeBench
 import ch.og.dictation.dictionary.DictionarySnapshot
 import ch.og.dictation.dictionary.DictionaryStore
+import ch.og.dictation.probe.EditorProbeActivity
 import ch.og.dictation.recognition.ArtifactFiles
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.Engine
 import ch.og.dictation.recognition.ProvisionalBaseline
 import ch.og.dictation.take.FakeMicrophone
 import ch.og.dictation.wiring
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
 import java.io.File
 import java.nio.file.Files
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,8 +26,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
@@ -124,6 +134,28 @@ class PrivacyCanaryTest {
         assertTrue("CHUNK_RECOGNIZED" in files.getValue("rotation-probe.jsonl"))
         files.forEach { (name, text) -> assertNoMarker(name, text) }
         assertTrue(logged(), "RECORDING_STARTED" in logged() && "TAKE_FAILED" in logged())
+        assertNoMarker("the log", logged())
+    }
+
+    @Test fun theEditorProbeWritesNoWordOfTheEditorItMeasures() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val probe = Robolectric.buildActivity(EditorProbeActivity::class.java).setup()
+        val activity = probe.get()
+        fun views(view: View): Sequence<View> =
+            sequenceOf(view) + if (view is ViewGroup) (0 until view.childCount).asSequence().flatMap { views(view.getChildAt(it)) } else emptySequence()
+        val editor = views(activity.window.decorView).filterIsInstance<EditText>().single()
+        editor.setText("$said $listed")
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+        probe.pause().stop().destroy()
+
+        val receipt = activity.receipt.get(5, TimeUnit.SECONDS)
+        assertEquals("destroyed", receipt.reason)
+        assertTrue("the editor was measured", receipt.geometryRows > 0)
+        val rows = labFiles().single { it.name == "editor-geometry.jsonl" }.readText()
+        assertEquals(listOf("start", "geometry", "end"),
+            rows.lines().filter { it.isNotBlank() }.map { JSONObject(it).getString("phase") }.distinct())
+        assertNoMarker("editor-geometry.jsonl", rows)
         assertNoMarker("the log", logged())
     }
 

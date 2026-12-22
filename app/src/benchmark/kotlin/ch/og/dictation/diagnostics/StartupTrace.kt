@@ -22,15 +22,15 @@ class StartupTrace(private val lab: File) {
         return id
     }
 
-    fun liveResult(takeId: OpaqueId?, identity: JSONObject, result: TakeResult) = append("live-results") {
+    fun liveResult(takeId: OpaqueId?, identity: BaselineIdentity, result: TakeResult) = append(LabReceipt.LIVE_RESULTS) {
         JSONObject().put("protocol", "ime-candidate-live-v1").put("processId", processId.toString())
-            .put("serviceId", serviceId.toString()).put("takeId", takeId?.toString()).put("identity", identity)
-            .put("outcome", result.outcome.name).put("eventsNs", JSONObject(result.eventsNs))
+            .put("serviceId", serviceId.toString()).put("takeId", takeId?.toString()).put("identity", identity.json())
+            .put("outcome", result.outcome.name).put("eventsNs", JSONObject(result.eventsNs.mapKeys { it.key.wire }))
             .put("commitAccepted", result.commitAccepted ?: JSONObject.NULL)
             .put("returnAccepted", result.returnAccepted ?: JSONObject.NULL)
     }
 
-    fun geometry(phase: TracePhase, takeId: OpaqueId?, ns: Long, geometry: PanelGeometry) = append("geometry") {
+    fun geometry(phase: TracePhase, takeId: OpaqueId?, ns: Long, geometry: PanelGeometry) = append(LabReceipt.GEOMETRY) {
         JSONObject().put("protocol", "ime-geometry-v1")
             .put("clock", "CLOCK_MONOTONIC").put("processId", processId.toString())
             .put("serviceId", serviceId.toString()).put("takeId", takeId?.toString() ?: JSONObject.NULL).put("phase", phase.wire)
@@ -57,7 +57,7 @@ class StartupTrace(private val lab: File) {
         val pid = Process.myPid()
         val requestedUptimeMs = if (phase == TracePhase.SERVICE_CREATE) Process.getStartRequestedUptimeMillis() else null
         val startedUptimeMs = if (phase == TracePhase.SERVICE_CREATE) Process.getStartUptimeMillis() else null
-        append("startup") {
+        append(LabReceipt.STARTUP) {
             JSONObject().put("protocol", "ime-startup-v1")
                 .put("clock", "CLOCK_MONOTONIC").put("processId", processId.toString()).put("pid", pid)
                 .put("serviceId", serviceId.toString()).put("phase", phase.wire).put("ns", eventNs).also { row ->
@@ -70,7 +70,7 @@ class StartupTrace(private val lab: File) {
         }
     }
 
-    fun timing(takeId: OpaqueId?, phase: TracePhase, event: TimelineEvent) = append("recovery-timing") {
+    fun timing(takeId: OpaqueId?, phase: TracePhase, event: TimelineEvent) = append(LabReceipt.RECOVERY_TIMING) {
         JSONObject().put("protocol", "recovery-timing-v1").put("clock", "CLOCK_MONOTONIC")
             .put("processId", processId.toString()).put("serviceId", serviceId.toString())
             .put("takeId", takeId?.toString() ?: JSONObject.NULL).put("phase", phase.wire).put("ns", event.ns).also { row ->
@@ -84,9 +84,9 @@ class StartupTrace(private val lab: File) {
             }
     }
 
-    private fun append(name: String, row: () -> JSONObject) = writer.execute {
+    private fun append(receipt: LabReceipt, row: () -> JSONObject) = writer.execute {
         runCatching { row().toString() + "\n" }
-            .onSuccess { LabReceipts.append(File(lab, "$name.jsonl"), it) }
-            .onFailure { Diagnostics.log(LogEvent.STARTUP_RECEIPT_ROW_FAILED, failure = it) }
+            .onSuccess { LabReceipts.append(File(lab, "${receipt.file}.jsonl"), it) }
+            .onFailure { Diagnostics.log(LogEvent.RECEIPT_ROW_FAILED, LogFact(LogKey.RECEIPT, receipt), failure = it) }
     }
 }

@@ -37,12 +37,11 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
             "demo53-hidden-finishing-choice-before-decode", "demo53-hidden-finishing-choice-after-save")
 
         fun beginProbe(
-            caseName: String, runId: String = UUID.randomUUID().toString(), minutes: Long = 6,
+            caseName: String, runId: OpaqueId = OpaqueId.random(), minutes: Long = 6,
             recordRecognition: Boolean = false,
         ) {
             require(caseName in allowedCases)
             require(minutes in 1..15)
-            require(runId.matches(Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")))
             synchronized(probeLock) {
                 check(deadline == 0L || System.nanoTime() >= deadline) { "probe already active" }
                 deadline = 0L
@@ -55,7 +54,7 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
                 captureStarted = false
                 invalid = false
                 probeCase = caseName
-                probeRun = runId
+                probeRun = runId.toString()
                 this.recordRecognition = recordRecognition
                 acquired.clear()
                 pending.clear()

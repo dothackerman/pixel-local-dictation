@@ -1,5 +1,6 @@
 package ch.og.dictation.take
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
@@ -89,8 +90,8 @@ class TakeSessionTest {
         session.stop()
         capture.drained(Result.success(byteArrayOf()))
         val events = output.results.single().eventsNs
-        assertEquals(10L, events["captureStart"])
-        assertEquals(30L, events["firstAudio"])
+        assertEquals(10L, events[TracePhase.CAPTURE_START])
+        assertEquals(30L, events[TracePhase.FIRST_AUDIO])
     }
 
     @Test fun excludedRetentionDecisionIsLatchedIntoCompletedTakeWithoutBlockingDictation() {

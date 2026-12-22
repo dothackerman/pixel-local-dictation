@@ -42,7 +42,7 @@ class RecoveryTimingTest {
             val takeId = UUID.randomUUID().toString()
             val processId = "test-${android.os.Process.myPid()}-${UUID.randomUUID()}"
             val events = java.util.Collections.synchronizedList(mutableListOf<TimelineEvent>())
-            events += TimelineEvent("scenario", fixtureId = fixtureId)
+            val scenarioNs = System.nanoTime()
             val timeline = TimelineObserver { events.add(it) }
             val executor = Executors.newSingleThreadExecutor()
             val finished = CountDownLatch(1)
@@ -69,7 +69,7 @@ class RecoveryTimingTest {
             take.stop()
             check(finished.await(10, TimeUnit.MINUTES)) { "synthetic safe Stop did not finish" }
             check(requireNotNull(result).outcome == TakeOutcome.COMPLETED) { "synthetic take did not complete" }
-            appendReceipts(receipts, processId, takeId, events)
+            appendReceipts(receipts, processId, takeId, fixtureId, scenarioNs, events)
             HistoryIo.executor.submit<Boolean> { store.delete(takeId); true }.get(10, TimeUnit.SECONDS)
             } finally {
                 runCatching { HistoryIo.executor.submit {}.get(10, TimeUnit.SECONDS) }
@@ -81,12 +81,14 @@ class RecoveryTimingTest {
         File(lab, "labrun-scratch").deleteRecursively()
     }
 
-    private fun appendReceipts(file: File, processId: String, takeId: String, events: List<TimelineEvent>) {
+    private fun appendReceipts(file: File, processId: String, takeId: String, fixtureId: String, scenarioNs: Long,
+                               events: List<TimelineEvent>) {
         val rows = synchronized(events) { events.toList() }
-        val lines = rows.map { event ->
-            JSONObject().put("protocol", "recovery-timing-v1").put("clock", "CLOCK_MONOTONIC")
-                .put("processId", processId).put("takeId", takeId).put("phase", event.phase).put("ns", event.ns).also { row ->
-                    event.fixtureId?.let { row.put("fixtureId", it) }
+        fun row(phase: String, ns: Long) = JSONObject().put("protocol", "recovery-timing-v1").put("clock", "CLOCK_MONOTONIC")
+            .put("processId", processId).put("takeId", takeId).put("phase", phase).put("ns", ns)
+        val scenario = row("scenario", scenarioNs).put("fixtureId", fixtureId).toString()
+        val lines = listOf(scenario) + rows.map { event ->
+            row(event.phase.wire, event.ns).also { row ->
                     event.chunkId?.let { row.put("chunkId", it) }
                     event.samples?.let { row.put("samples", it) }
                     event.sampleStart?.let { row.put("sampleStart", it) }

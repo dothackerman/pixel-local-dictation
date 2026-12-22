@@ -1,5 +1,6 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.diagnostics.Baseline
 import java.io.File
 import java.nio.file.Files
 import org.json.JSONObject
@@ -25,9 +26,10 @@ class ProvisionalBaselineTest {
             assertEquals(Variant.HISTORICAL_INT8.cutting, selected.variant.cutting)
             assertThrows(IllegalArgumentException::class.java) { selected.verify(File(lab, "absent.apk")) }
             val unedited = selected.receipt()
-            assertEquals("candidate-a-stream-dictionary", unedited.getString("baseline"))
+            assertEquals(Baseline.STREAM_DICTIONARY, unedited.baseline)
+            assertFalse(unedited.json().has("accuracy_validated"))
             assertEquals(ArtifactFiles.inventoryHash(mapOf("dictionary_configuration" to manifest().getString("configuration_sha256"),
-                "dictionary_binding" to "per-stream-v1")), unedited.getString("configuration_sha256"))
+                "dictionary_binding" to "per-stream-v1")), unedited.configuration.toString())
         } finally { lab.deleteRecursively() }
     }
     @Test fun absentEmptyAndWhitespaceDictionaryUseTheUnchangedHistoricalControl() {

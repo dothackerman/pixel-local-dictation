@@ -8,10 +8,10 @@ import org.junit.Before
 import org.junit.Test
 
 class LabReceiptsTest {
-    private val notices = mutableListOf<Pair<LogEvent, Throwable?>>()
+    private val notices = mutableListOf<Triple<LogEvent, LabReceipt, Throwable?>>()
     private val defaultNotice = LabReceipts.notice
 
-    @Before fun captureNotices() { LabReceipts.notice = { event, failure -> notices += event to failure } }
+    @Before fun captureNotices() { LabReceipts.notice = { event, receipt, failure -> notices += Triple(event, receipt, failure) } }
     @After fun restoreNotices() { LabReceipts.notice = defaultNotice }
 
     private fun file() = Files.createTempDirectory("lab-receipts").resolve("lab/trace.jsonl").toFile()
@@ -22,7 +22,7 @@ class LabReceiptsTest {
         assertTrue(LabReceipts.append(file, "a2\n", maxBytes = 6))
         assertEquals("a1\na2\n", file.readText())
         assertFalse(LabReceipts.previous(file).exists())
-        assertEquals(emptyList<Pair<LogEvent, Throwable?>>(), notices)
+        assertEquals(emptyList<Triple<LogEvent, LabReceipt, Throwable?>>(), notices)
     }
 
     @Test fun aRowCrossingTheCapRotatesAndKeepsOnlyOnePreviousGeneration() {
@@ -41,9 +41,17 @@ class LabReceiptsTest {
         for (row in listOf("a1\n", "b1\n", "c1\n")) LabReceipts.append(file, row, maxBytes = 4)
         assertEquals(1, notices.size)
         assertEquals(LogEvent.LAB_RECEIPTS_ROTATED, notices.single().first)
-        assertNull(notices.single().second)
+        assertNull(notices.single().third)
         for (row in listOf("a1\n", "b1\n")) LabReceipts.append(other, row, maxBytes = 4)
         assertEquals("each file has its own notice", 2, notices.size)
+    }
+
+    @Test fun aNoticeNamesItsReceiptByAFixedName() {
+        val folder = file().parentFile!!
+        for (name in listOf("geometry", "startup", "trace")) {
+            for (row in listOf("a1\n", "b1\n")) LabReceipts.append(File(folder, "$name.jsonl"), row, maxBytes = 4)
+        }
+        assertEquals(listOf(LabReceipt.GEOMETRY, LabReceipt.STARTUP, LabReceipt.OTHER), notices.map { it.second })
     }
 
     @Test fun aRowLargerThanTheCapFailsOnceNoticedWithoutTouchingFiles() {
@@ -55,7 +63,7 @@ class LabReceiptsTest {
         assertFalse(LabReceipts.previous(file).exists())
         assertEquals(1, notices.size)
         assertEquals(LogEvent.LAB_RECEIPT_UNAVAILABLE, notices.single().first)
-        assertNotNull(notices.single().second)
+        assertNotNull(notices.single().third)
     }
 
     @Test fun aFailedRotationKeepsBothGenerationsAndIsNoticedOnce() {
@@ -68,7 +76,7 @@ class LabReceiptsTest {
         assertEquals("a1\n", file.readText())
         assertEquals("older", File(blocked, "keep").readText())
         assertEquals(1, notices.size)
-        assertNotNull(notices.single().second)
+        assertNotNull(notices.single().third)
     }
 
     @Test fun missingGenerationsReadAsEmpty() {

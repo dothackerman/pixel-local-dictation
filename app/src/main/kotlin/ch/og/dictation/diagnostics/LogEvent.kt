@@ -25,7 +25,22 @@ enum class LogEvent(val level: LogLevel) {
     COLLECTED_TAKE_SAVE_FAILED(LogLevel.ERROR),
     LAB_RECEIPTS_ROTATED(LogLevel.WARN),
     LAB_RECEIPT_UNAVAILABLE(LogLevel.ERROR),
-    STARTUP_RECEIPT_ROW_FAILED(LogLevel.ERROR),
+    RECEIPT_ROW_FAILED(LogLevel.ERROR),
+}
+
+enum class LabReceipt(val file: String) {
+    ROTATION_PROBE("rotation-probe"),
+    LIVE_RESULTS("live-results"),
+    GEOMETRY("geometry"),
+    STARTUP("startup"),
+    RECOVERY_TIMING("recovery-timing"),
+    EDITOR_GEOMETRY("editor-geometry"),
+    OTHER("other"),
+    ;
+
+    companion object {
+        fun of(file: java.io.File) = entries.firstOrNull { it.file == file.nameWithoutExtension } ?: OTHER
+    }
 }
 
 enum class LogKey(val wire: String) {
@@ -35,6 +50,7 @@ enum class LogKey(val wire: String) {
     DURATION_MS("durationMs"),
     AUDIO_MS("audioMs"),
     PID("pid"),
+    RECEIPT("receipt"),
 }
 
 class LogFact private constructor(val rendered: String) {
@@ -42,4 +58,5 @@ class LogFact private constructor(val rendered: String) {
     constructor(key: LogKey, value: Int) : this("${key.wire}=$value")
     constructor(key: LogKey, value: Long) : this("${key.wire}=$value")
     constructor(key: LogKey, value: OpaqueId) : this("${key.wire}=$value")
+    constructor(key: LogKey, value: LabReceipt) : this("${key.wire}=${value.file}")
 }
