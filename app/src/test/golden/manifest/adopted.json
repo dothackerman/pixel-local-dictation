@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "decision": "#157",
+  "modelDirectory": "models/parakeet-v3-fp32",
+  "model_sha256": "9de6e9945d6e2f65a15e118b784595a98624b15609c0f56f04cb4ef631104147",
+  "configuration_sha256": "5441be6050cc80ba4ab3392d25668f37b41113cba6e30d8c93acb6590cc06762",
+  "runtime_sha256": "949d75b04b61cd429aa83441178e75e626e22dcfb55b9db7e5b392a584f9ab24",
+  "variant": {
+    "schema": 4,
+    "runtime": {
+      "model_arena": true,
+      "model_pattern": true,
+      "lid_arena": true,
+      "lid_pattern": true,
+      "profile": false
+    },
+    "name": "beam4-chunk5",
+    "description": "",
+    "family": "parakeet",
+    "model": "parakeet-v3-fp32",
+    "threads": 4,
+    "decoding": {
+      "method": "modified_beam_search",
+      "max_active_paths": 4,
+      "blank_penalty": 0.0
+    },
+    "whisper": {
+      "language": "",
+      "tail_paddings": -1
+    },
+    "qwen3": {
+      "max_total_len": 1024,
+      "max_new_tokens": 256
+    },
+    "cohere": {
+      "language": "",
+      "use_punct": true,
+      "use_itn": true
+    },
+    "lid": {
+      "model": "",
+      "probe_seconds": 0.0,
+      "fallback": "en"
+    },
+    "hotwords": {
+      "file": "dictionary.txt",
+      "score": 1.5
+    },
+    "cutting": {
+      "min_chunk_s": 5.0,
+      "pad_s": 0.4,
+      "min_silence_s": 0.8,
+      "min_speech_s": 0.25,
+      "vad_max_speech_s": 20.0,
+      "max_chunk_s": 0.0
+    },
+    "post": {
+      "swiss_ss": true,
+      "seam_capitalize": false,
+      "skip_silent_chunks": true
+    }
+  },
+  "artifacts": {
+    "models/parakeet-v3-fp32/encoder.onnx": "b6365d5098285baf06a54da6b8a4b8fa48467e81ca39d24e369114bf795457d4",
+    "models/parakeet-v3-fp32/tokens.txt": "551e695f653b5fc77336accfa66d3395332f4dd83dd07321eee966d85bd0e0b7",
+    "silero_vad.onnx": "e11f917db817e572f945d71e5580d28b4f6ddb9f7ba811e429e82703aeb4320a",
+    "dictionary.txt": "5e6e1cf2fb43033be02679a16edc4178d0b94c6d2e9fdbed43d087153df54cd6"
+  },
+  "dictionary_sha256": "5e6e1cf2fb43033be02679a16edc4178d0b94c6d2e9fdbed43d087153df54cd6"
+}

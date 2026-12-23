@@ -1,5 +1,8 @@
 package ch.og.dictation.dictionary
 
+import ch.og.dictation.WiringOverride
+import ch.og.dictation.candidateAManifest
+import ch.og.dictation.overrideWiring
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import ch.og.dictation.recognition.Engine
@@ -46,10 +49,12 @@ class DictionaryEditorRecoveryTest {
     }
     private lateinit var app: Application
     private val owners = mutableListOf<ViewModelStore>()
+    private lateinit var scope: WiringOverride
 
     @Before fun provisionAvailabilityFixture() {
         app = RuntimeEnvironment.getApplication()
-        val manifest = JSONObject(app.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() })
+        scope = app.overrideWiring { it.with(engine = Engine.forApp(app, it.storage) { candidateAManifest() }) }
+        val manifest = JSONObject(candidateAManifest())
         val artifacts = manifest.getJSONObject("artifacts")
         for (path in artifacts.keys()) File(app.filesDir, "lab/$path").apply {
             parentFile!!.mkdirs()
@@ -72,7 +77,10 @@ class DictionaryEditorRecoveryTest {
         fail("Dictionary operation did not complete")
     }
 
-    @After fun clearModels() { owners.forEach { it.clear() } }
+    @After fun clearModels() {
+        owners.forEach { it.clear() }
+        scope.close()
+    }
 
     @Test fun staleEditorRefreshesBeforeRetryAndPreservesOtherEditorsAddition() {
         val first = model()
