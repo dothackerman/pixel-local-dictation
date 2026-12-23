@@ -15,15 +15,17 @@ object Diagnostics {
         failure?.let { trace(it).forEach { line -> Log.println(priority, TAG, line) } }
     }
 
-    private fun trace(failure: Throwable): List<String> {
+    internal fun causes(failure: Throwable): List<Throwable> {
         val chain = mutableListOf<Throwable>()
         var next: Throwable? = failure
         while (next != null && chain.none { it === next }) {
             chain.add(next)
             next = next.cause
         }
-        return chain.flatMapIndexed { index, cause ->
-            listOf((if (index == 0) "" else "Caused by: ") + cause.javaClass.name) + cause.stackTrace.map { "\tat $it" }
-        }
+        return chain
+    }
+
+    private fun trace(failure: Throwable): List<String> = causes(failure).flatMapIndexed { index, cause ->
+        listOf((if (index == 0) "" else "Caused by: ") + cause.javaClass.name) + cause.stackTrace.map { "\tat $it" }
     }
 }

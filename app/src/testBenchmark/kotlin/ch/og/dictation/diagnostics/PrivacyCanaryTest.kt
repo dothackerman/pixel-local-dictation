@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.TimeUnit
@@ -156,6 +157,14 @@ class PrivacyCanaryTest {
         assertEquals(listOf("start", "geometry", "end"),
             rows.lines().filter { it.isNotBlank() }.map { JSONObject(it).getString("phase") }.distinct())
         assertNoMarker("editor-geometry.jsonl", rows)
+        assertNoMarker("the log", logged())
+    }
+
+    @Test fun anUncaughtExceptionLogsItsClassesAndFramesAndNoWordOfItsMessage() {
+        val failure = IllegalStateException("could not insert $said $listed", IOException("editor $editorPackage"))
+        Thread { throw failure }.apply { start(); join() }
+        assertTrue(logged(), "java.lang.IllegalStateException" in logged() && "Caused by: java.io.IOException" in logged())
+        assertTrue(logged(), "\tat ch.og.dictation.diagnostics.PrivacyCanaryTest." in logged())
         assertNoMarker("the log", logged())
     }
 
