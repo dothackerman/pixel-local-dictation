@@ -48,6 +48,7 @@ class TakeState:
     review: dict | None = None
     hosted_costs: list = field(default_factory=list)
     owner_reviews: list = field(default_factory=list)
+    voters: list | None = None
 
     def encode(self):
         return _encode(asdict(self))
@@ -259,16 +260,16 @@ class OwnerCorpus:
             output = {**output, 'reported_language': reported_language}
         self._change(take_id, lambda state: replace(state, model_outputs={**state.model_outputs, model: output}))
 
-    def accept_reference_transcript(self, take_id, text):
+    def accept_reference_transcript(self, take_id, text, voters=None):
         if not isinstance(text, str):
             raise CorpusError(take_id + ': no Reference transcript to accept')
-        self._change(take_id, lambda state: _settled(take_id, state, text, None))
+        self._change(take_id, lambda state: replace(_settled(take_id, state, text, None), voters=voters))
 
-    def queue_for_review(self, take_id, review):
+    def queue_for_review(self, take_id, review, voters=None):
         def change(state):
             if state.reference_transcript is not None:
                 raise CorpusError(take_id + ': already has a Reference transcript')
-            return replace(state, review=review)
+            return replace(state, review=review, voters=voters)
 
         self._change(take_id, change)
 

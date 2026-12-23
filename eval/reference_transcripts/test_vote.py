@@ -5,7 +5,7 @@ import subprocess
 import sys
 from unittest import mock
 
-from reference_transcripts import cohere, mistral, qwen, run, vote
+from reference_transcripts import cohere, mistral, qwen, run, vote, voters
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, stored
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, DetectingModel, ReplayModel, captured
 
@@ -30,9 +30,15 @@ class HeardWorkspace(CorpusWorkspace):
 class VoteWorkspace(HeardWorkspace):
     def setUp(self):
         super().setUp()
-        known = mock.patch.object(vote, 'KNOWN_MODELS', {FIRST, SECOND, THIRD})
-        known.start()
-        self.addCleanup(known.stop)
+        self.seat(FIRST, SECOND, THIRD)
+        lineages = mock.patch.dict(voters.LINEAGES, {SECOND: 'second', THIRD: 'third'})
+        lineages.start()
+        self.addCleanup(lineages.stop)
+
+    def seat(self, *models):
+        slots = mock.patch.object(voters, 'SLOTS', tuple(voters.Slot(name, name, ()) for name in models))
+        slots.start()
+        self.addCleanup(slots.stop)
 
     def settled(self):
         [take] = self.corpus.takes()
@@ -99,9 +105,9 @@ class VoteTests(VoteWorkspace):
     def test_a_slot_the_first_model_cannot_time_takes_the_second_clock(self):
         self.add_takes('one')
         self.heard(FIRST, untimed('open the red door'), [])
-        self.heard(SECOND, timed('open the blue door', 0.125), [])
-        self.heard(THIRD, timed('open the blue door'), [])
-        vote.vote_corpus(self.corpus, second_clock=THIRD)
+        self.heard(SECOND, timed('open the blue door'), [])
+        self.heard(THIRD, timed('open the blue door', 0.125), [])
+        vote.vote_corpus(self.corpus)
         self.assertEqual(self.spans(), [(0.03125, 0.046875)])
 
     def test_the_first_model_times_a_slot_ahead_of_the_second_clock(self):
@@ -109,13 +115,13 @@ class VoteTests(VoteWorkspace):
         self.heard(FIRST, timed('open the red door'), [])
         self.heard(SECOND, timed('open the blue door', 0.125), [])
         self.heard(THIRD, timed('open the blue door', 0.125), [])
-        vote.vote_corpus(self.corpus, second_clock=SECOND)
+        vote.vote_corpus(self.corpus)
         self.assertEqual(self.spans(), [(0.03125, 0.046875)])
 
-    def test_a_model_that_is_no_clock_never_times_a_slot(self):
+    def test_the_model_of_the_hosted_slot_never_times_a_slot(self):
         self.add_takes('one')
         self.heard(FIRST, untimed('open the red door'), [])
-        self.heard(SECOND, timed('open the blue door'), [])
+        self.heard(SECOND, untimed('open the blue door'), [])
         self.heard(THIRD, timed('open the blue door'), [])
         vote.vote_corpus(self.corpus)
         self.assertEqual(self.spans(), [(0.0, 0.25)])
@@ -152,21 +158,21 @@ class VoteTests(VoteWorkspace):
         self.heard(SECOND, [('only', 0.0, 0.03125), ('50', 0.03125, 0.0625), ('percent', None, None),
                             ('here', 0.125, 0.15625)], [])
         self.heard(THIRD, untimed('only 50 percent here'), [])
-        vote.vote_corpus(self.corpus, second_clock=SECOND)
+        vote.vote_corpus(self.corpus)
         self.assertEqual(self.spans(), [(0.0625, 0.125)])
 
-    def heard_by_all(self, *texts, **clocks):
+    def heard_by_all(self, *texts):
         self.add_takes('one')
         for model, text in zip((FIRST, SECOND, THIRD), texts):
             self.heard(model, timed(text), [])
-        vote.vote_corpus(self.corpus, **clocks)
+        vote.vote_corpus(self.corpus)
 
     def alternatives(self):
         return [[(choice.text, choice.models) for choice in part.alternatives] if isinstance(part, DisputedSlot)
                 else part.text for part in self.review()]
 
     def test_a_word_only_the_second_clock_hears_is_a_slot_timed_by_it(self):
-        self.heard_by_all('do open', 'do not open', 'do open', second_clock=SECOND)
+        self.heard_by_all('do open', 'do not open', 'do open')
         self.assertEqual(self.alternatives(), ['do', [('', [FIRST, THIRD]), ('not', [SECOND])], 'open'])
         self.assertEqual(self.spans(), [(0.015625, 0.03125)])
 

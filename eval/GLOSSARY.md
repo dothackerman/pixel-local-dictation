@@ -13,8 +13,16 @@ The text the owner meant to say in a **Collected take**, settled either by the o
 _Avoid_: ground truth, gold, label
 
 **Reference model**:
-One of the three speech models outside the app whose votes propose a **Reference transcript**.
+A speech model outside the app whose vote can propose a **Reference transcript**; three of them vote on a take.
 _Avoid_: judge, oracle
+
+**Voter slot**:
+One of the three votes on a **Collected take**, held by its first **Reference model** or one of that model's fallbacks.
+_Avoid_: seat, position
+
+**Lineage**:
+The model family a **Reference model** is built on; two of one **Lineage** never vote together.
+_Avoid_: family, base
 
 **Batch**:
 The **Collected takes** one added folder brought into the **Owner corpus**; the stats and the review time are counted per **Batch**.

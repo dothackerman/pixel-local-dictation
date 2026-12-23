@@ -1,6 +1,7 @@
 import dataclasses
 import email
 import functools
+import http.client
 import io
 import json
 import os
@@ -10,13 +11,14 @@ import sys
 import traceback
 import types
 import wave
+import weakref
 from pathlib import Path
 from unittest import mock
 
 from owner_corpus.test_store import Workspace, recorded_writes
 from reference_transcripts import mistral, run
 from reference_transcripts.segment import Segment, Word
-from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, run_main, unused_segmenter
+from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured, run_main, unused_segmenter
 
 CONFIG = {'training_opt_out': True, 'zero_data_retention_requested': True,
           'endpoint': 'https://api.eu.mistral.ai', 'price_per_minute': 0.5, 'currency': 'USD'}
@@ -395,6 +397,22 @@ class RunTests(CorpusWorkspace):
         self.assertEqual((summary.done, send.requests), (1, []))
 
 
+def replaying(name):
+    def build():
+        model = ReplayModel(*[[('made', None, None)] for _ in range(8)])
+        model.name = name
+        return model
+
+    return build
+
+
+a_local_model, a_fallback_model = replaying('replayed-model'), replaying('Voxtral-Mini-3B-2507')
+
+
+def unloadable():
+    raise ImportError('No module named made_up')
+
+
 class CommandTests(CorpusWorkspace):
     def setUp(self):
         super().setUp()
@@ -444,7 +462,95 @@ class CommandTests(CorpusWorkspace):
         self.assertNotIn(KEY, output)
         self.assertNotIn('private', output)
 
-    def test_help_states_the_config_and_what_zero_data_retention_does_not_cover(self):
+    def run_with_an_outage(self, send, *arguments, fallback=None, local=None):
+        self.loaded = []
+        first = arguments[arguments.index('--model') + 1] if '--model' in arguments else 'cohere'
+
+        def load(name, folder):
+            self.loaded.append(name)
+            build = local or a_local_model if name == first else fallback or unloadable
+            return lambda pcm: HALVES, build()
+
+        hosted = functools.partial(mistral.open_model, environ={'MISTRAL_API_KEY': KEY}, send=send)
+        return captured(run.main, ['--mistral', *arguments], corpus=self.folder, load=load, open_hosted=hosted)
+
+    def test_an_unreachable_mistral_is_called_no_more_and_the_fallback_fills_the_hosted_slot(self):
+        self.configure()
+        self.add_takes('two')
+        outages = [mistral.NotSent('ConnectionRefusedError'), TimeoutError(), ConnectionResetError(),
+                   http.client.RemoteDisconnected(), http.client.IncompleteRead(b''), reply(status=500),
+                   reply(status=503), reply(status=599)]
+        for outage in outages:
+            with self.subTest(outage):
+                self.forget_outputs()
+                send = Transport(outage)
+                status, output = self.run_with_an_outage(send, fallback=a_fallback_model)
+                self.assertEqual((status, len(send.requests), self.loaded), (0, 1, ['cohere', 'voxtral-mini']))
+                self.assertEqual([list(take.state.model_outputs) for take in self.corpus.takes()],
+                                 [['replayed-model', 'Voxtral-Mini-3B-2507']] * 2)
+                self.assertIn('Mistral is unreachable', output)
+                self.assertIn('Filling the hosted slot with Voxtral-Mini-3B-2507 on this laptop', output)
+                self.assertIn('The reference run with Voxtral-Mini-3B-2507: 2 transcribed', output)
+
+    def test_an_answer_that_refuses_or_cannot_be_read_never_counts_as_unreachable(self):
+        self.configure()
+        self.add_takes('two')
+        for answer in (reply(status=400), reply(status=401), reply(status=404), reply(status=429),
+                       reply(status=600), (200, b'no transcript'), ValueError('made up')):
+            with self.subTest(answer):
+                self.forget_outputs()
+                send = Transport(answer, answer)
+                status, output = self.run_with_an_outage(send)
+                self.assertEqual((status, len(send.requests), self.loaded), (1, 2, ['cohere']))
+                self.assertNotIn('unreachable', output)
+
+    def test_the_fallback_leaves_alone_the_takes_mistral_had_already_answered(self):
+        self.configure()
+        self.add_takes('two')
+        status, output = self.run_with_an_outage(Transport(reply(), reply(), reply(status=503)),
+                                                 fallback=a_fallback_model)
+        self.assertEqual(status, 0)
+        self.assertEqual([list(take.state.model_outputs) for take in self.corpus.takes()],
+                         [['replayed-model', mistral.MODEL], ['replayed-model', 'Voxtral-Mini-3B-2507']])
+        self.assertIn('Takes left without its output: 1.', output)
+
+    def test_the_first_local_model_is_out_of_memory_before_the_fallback_is_loaded(self):
+        self.configure()
+        held, alive = [], []
+
+        def local():
+            model = a_local_model()
+            held.append(weakref.ref(model))
+            return model
+
+        def fallback():
+            alive.extend(reference() for reference in held)
+            return a_fallback_model()
+
+        status, _ = self.run_with_an_outage(Transport(TimeoutError()), local=local, fallback=fallback)
+        self.assertEqual((status, alive), (0, [None]))
+
+    def test_a_python_that_cannot_load_the_fallback_names_the_command_that_fills_the_slot(self):
+        self.configure()
+        status, output = self.run_with_an_outage(Transport(TimeoutError()), '--models', 'some where')
+        self.assertEqual((status, self.outputs()), (1, ['replayed-model']))
+        self.assertIn('Mistral is unreachable (TimeoutError)', output)
+        self.assertIn('this Python cannot load Voxtral-Mini-3B-2507: No module named made_up', output)
+        repository = Path(run.__file__).resolve().parents[2]
+        self.assertIn(f'To fill it, run: {repository}/models/reference-venv/bin/python '
+                      f"{repository}/eval/reference_transcripts/run.py --model voxtral-mini --models 'some where'\n",
+                      output)
+
+    def test_an_outage_with_nothing_left_to_fill_loads_no_fallback(self):
+        self.configure()
+        status, output = self.run_with_an_outage(
+            Transport(TimeoutError()), '--model', 'voxtral-mini', local=a_fallback_model)
+        self.assertEqual((status, self.loaded), (0, ['voxtral-mini']))
+        self.assertIn('No take is left for Voxtral-Mini-3B-2507 to fill in', output)
+
+    def forget_outputs(self):
+        for name in self.corpus.take_ids():
+            (self.folder / 'owner/takes' / name / 'take.json').write_text('{}')
         result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True)
         text = ' '.join(result.stdout.split())
         for stated in ('--mistral', 'corpus/mistral.json', 'MISTRAL_API_KEY', 'training_opt_out',

@@ -14,6 +14,7 @@ from owner_corpus.store import RATE, OwnerCorpus
 from reference_transcripts.segment import Word
 
 MODEL = 'voxtral-small-transcribe-3-0'
+LINEAGE = 'whisper'
 ENDPOINT = 'https://api.eu.mistral.ai'
 PATH = '/v1/audio/transcriptions'
 TIMEOUT_SECONDS = 600
@@ -33,6 +34,10 @@ class Refused(ValueError):
 
 
 class CallFailed(Exception):
+    pass
+
+
+class Unreachable(CallFailed):
     pass
 
 
@@ -109,7 +114,7 @@ class Voxtral:
         except NotSent as error:
             left_the_laptop = False
             self.usage.failures.append(f'not sent: {error}')
-            raise CallFailed(self.usage.failures[-1]) from None
+            raise Unreachable(self.usage.failures[-1]) from None
         except CallFailed as failure:
             self.usage.failures.append(str(failure))
             raise
@@ -124,8 +129,12 @@ class Voxtral:
             status, content = self._send(ENDPOINT + PATH, headers, body)
         except NotSent:
             raise
+        except (OSError, http.client.HTTPException) as error:
+            raise Unreachable(type(error).__name__) from None
         except Exception as error:
             raise CallFailed(type(error).__name__) from None
+        if 500 <= status <= 599:
+            raise Unreachable(f'HTTP {status}')
         if status != 200:
             raise CallFailed(f'HTTP {status}')
         return [Word(word, None, None) for word in _text(content).split()]

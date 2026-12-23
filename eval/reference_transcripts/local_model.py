@@ -6,6 +6,7 @@ from pathlib import Path
 @dataclass(frozen=True)
 class LocalModel:
     name: str
+    lineage: str
     environment: str
     files: tuple[str, ...]
     load: Callable[[Path], object]

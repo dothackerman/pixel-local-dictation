@@ -41,7 +41,7 @@ def load(models):
     return Cohere(processor, model.to(device), numpy.asarray)
 
 
-LOCAL = LocalModel(name=MODEL, environment='models/reference-venv',
+LOCAL = LocalModel(name=MODEL, lineage='cohere', environment='models/reference-venv',
                    files=tuple(f'{MODEL}/{name}' for name in MODEL_FILES), load=load)
 
 

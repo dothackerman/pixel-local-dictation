@@ -8,13 +8,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import normalization, score
 from owner_corpus import store
-from reference_transcripts import batch, cohere, mistral, qwen, review, run, triggers
+from reference_transcripts import batch, review, triggers, voters
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason
 
-VOTERS = 3
-KNOWN_MODELS = frozenset({mistral.MODEL, *(local.name for local in run.LOCAL_MODELS.values())})
-BASE_MODEL = cohere.MODEL
-SECOND_CLOCK = qwen.MODEL
 EDGE_PUNCTUATION = '.,;:!?…"\'“”„‘’‚«»‹›()[]{}-–—'
 DASHES = ('-', '–', '—')
 NUMBER_PART = re.compile(r'\d+|[^\W\d_]+(-[^\W\d_]+)*')
@@ -23,9 +19,13 @@ DESCRIPTION = ('The vote aligns the stored Reference model outputs of every Coll
                'unit, name or Listed term, or a model reports another language than its Take record. Every other '
                'transcribed take goes to the Review queue with its reasons. Settled takes are left alone. Counts only '
                'the Reference models it knows by name; other stored outputs are kept, ignored and named. Calls no '
-               'model. Takes --dictionary FILE or --no-dictionary.')
-EXIT_STATUS = ('Exit status: 0 no take failed; 1 a take failed, or the Owner corpus or the Dictionary could not be '
-               'read; 2 wrong usage.')
+               'model. Takes --dictionary FILE or --no-dictionary. '
+               f'The three slots are {voters.described()}. A slot votes with its fallback on a take its first model '
+               f'has no output for, and on every take if corpus/{voters.CONFIG} says so, for example '
+               '{"mistral": "voxtral-mini"}. Two models of one lineage never vote together: such a config is refused, '
+               'and a take that could only be voted that way is queued as missing output.')
+EXIT_STATUS = ('Exit status: 0 no take failed; 1 a take failed, or the voters config is refused, or the Owner corpus '
+               'or the Dictionary could not be read; 2 wrong usage.')
 
 
 @dataclass(frozen=True)
@@ -79,17 +79,19 @@ class Heard:
         return None if start is None or end is None else (start, end)
 
 
-def vote_corpus(corpus, second_clock=SECOND_CLOCK, dictionary=()):
-    clocks = BASE_MODEL, second_clock
+def vote_corpus(corpus, dictionary=()):
+    chosen = voters.configured(corpus.root.parent)
     ignored = set()
 
-    def vote_known(take):
+    def vote_slots(take):
         outputs = take.state.model_outputs
-        known = {name: output for name, output in outputs.items() if name in KNOWN_MODELS}
-        ignored.update(outputs.keys() - known.keys())
-        return _vote_take(corpus, replace(take, state=replace(take.state, model_outputs=known)), clocks, dictionary)
+        ignored.update(outputs.keys() - voters.known())
+        slots = voters.of_take(chosen, outputs)
+        voting = {name: outputs[name] for name in slots if name}
+        clocks = slots[:2]
+        return _vote_take(corpus, replace(take, state=replace(take.state, model_outputs=voting)), clocks, dictionary)
 
-    _, counts, failed = batch.each_take(corpus, vote_known)
+    _, counts, failed = batch.each_take(corpus, vote_slots)
     return Summary(counts['accepted'], counts['queued'], counts['settled'], counts['unheard'], failed,
                    tuple(sorted(ignored)))
 
@@ -101,16 +103,16 @@ def _vote_take(corpus, take, clocks, dictionary):
         return 'unheard'
     parts = _vote(take, clocks)
     if reasons := _reasons(take, parts, dictionary):
-        corpus.queue_for_review(take.id, review.stored(parts, reasons))
+        corpus.queue_for_review(take.id, review.stored(parts, reasons), list(take.state.model_outputs))
         return 'queued'
-    corpus.accept_reference_transcript(take.id, ' '.join(part.text for part in parts))
+    corpus.accept_reference_transcript(take.id, ' '.join(part.text for part in parts), list(take.state.model_outputs))
     return 'accepted'
 
 
 def _reasons(take, parts, dictionary):
     outputs = take.state.model_outputs.values()
     found = set()
-    if len(outputs) < VOTERS:
+    if len(outputs) < len(voters.SLOTS):
         found.add(Reason.MISSING_OUTPUT)
     if not any(output['normalised'] for output in outputs):
         found.add(Reason.NO_SPEECH)
@@ -129,7 +131,7 @@ def _reasons(take, parts, dictionary):
 
 def _vote(take, clocks):
     outputs, segments = take.state.model_outputs, take.state.segments
-    models = sorted(outputs, key=lambda name: name != BASE_MODEL)
+    models = list(outputs)
     by_segment = [{model: _heard(outputs[model], number, segment) for model in models}
                   for number, segment in enumerate(segments)]
     if not any(heard.tokens for segment in by_segment for heard in segment.values()):
@@ -290,6 +292,9 @@ def main(argv=None, corpus=store.CORPUS):
         return 1
     try:
         summary = vote_corpus(store.OwnerCorpus(corpus), dictionary=dictionary)
+    except voters.Refused as error:
+        print(f'The vote failed: {error}.', file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError, TypeError):
         print('The vote failed: unreadable Owner corpus.', file=sys.stderr)
         return 1

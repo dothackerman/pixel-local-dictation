@@ -52,7 +52,7 @@ def load(models):
     return Qwen(model, numpy.asarray)
 
 
-LOCAL = LocalModel(name=MODEL, environment='models/qwen-venv',
+LOCAL = LocalModel(name=MODEL, lineage='qwen', environment='models/qwen-venv',
                    files=(*(f'{MODEL}/{name}' for name in MODEL_FILES), *(f'{ALIGNER}/{name}' for name in ALIGNER_FILES)),
                    load=load)
 

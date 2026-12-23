@@ -302,12 +302,22 @@ class CommandTests(CorpusWorkspace):
                         'Qwen3-ForcedAligner-0.6B/model.safetensors'):
             self.assertIn(str(models / missing), output)
 
+    def test_each_fallback_is_a_local_model_with_its_own_weights(self):
+        models = self.root / 'models'
+        for name, weights in (('whisper', 'whisper-large-v3/model.safetensors'),
+                              ('voxtral-mini', 'Voxtral-Mini-3B-2507/model-00002-of-00002.safetensors')):
+            with self.subTest(name):
+                status, output = captured(run.main, ['--model', name, '--models', str(models)], corpus=self.folder)
+                self.assertEqual(status, 1)
+                self.assertIn(str(models / weights), output)
+
     def test_help_says_what_it_does_and_how_it_exits(self):
         result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True,
-                                env={**os.environ, 'COLUMNS': '200'})
+                                env={**os.environ, 'COLUMNS': '400'})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Exit status', result.stdout)
         self.assertIn('reference run', result.stdout)
         self.assertNotIn('Reference run', result.stdout)
-        self.assertIn('cohere: models/reference-venv, qwen: models/qwen-venv', ' '.join(result.stdout.split()))
+        self.assertIn('cohere: models/reference-venv, qwen: models/qwen-venv, whisper: models/reference-venv, '
+                      'voxtral-mini: models/reference-venv', ' '.join(result.stdout.split()))
         self.assertNotIn('models/venv', result.stdout)
