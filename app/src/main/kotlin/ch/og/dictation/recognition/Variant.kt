@@ -69,7 +69,7 @@ data class Variant(
         fun parse(o: JSONObject): Variant {
             checkKeys(o, "")
             for (section in KEYS.keys.filter { it.isNotEmpty() }) {
-                if (o.has(section) && o.opt(section) !is JSONObject) reject(Fault.SECTION_NOT_OBJECT, section)
+                if (o.has(section) && o.opt(section) !is JSONObject) reject("variant section is not an object: $section")
                 o.optJSONObject(section)?.let { checkKeys(it, section) }
             }
             val legacyDefaults = mapOf(
@@ -83,19 +83,19 @@ data class Variant(
                 for ((key, expected) in defaults) if (obj.has(key)) {
                     val actual = obj.get(key)
                     val matches = if (actual is Number && expected is Number) actual.toDouble() == expected.toDouble() else actual == expected
-                    if (!matches) reject(Fault.RETIRED_SETTING, "$section.$key")
+                    if (!matches) reject("retired variant setting: $section.$key")
                 }
             }
             val schema = o.optInt("schema", SCHEMA)
-            if (schema !in 1..SCHEMA) reject(Fault.UNSUPPORTED_SCHEMA, "$schema")
+            if (schema !in 1..SCHEMA) reject("unsupported variant schema: $schema")
             val rt = o.optJSONObject("runtime") ?: JSONObject()
             fun runtimeBool(key: String): Boolean {
                 if (!rt.has(key)) return key != "profile"
-                if (rt.get(key) !is Boolean) reject(Fault.NOT_BOOLEAN, "runtime.$key")
+                if (rt.get(key) !is Boolean) reject("variant setting must be boolean: runtime.$key")
                 return rt.getBoolean(key)
             }
             for (key in listOf("lid_arena", "lid_pattern", "profile")) {
-                if (runtimeBool(key) != (key != "profile")) reject(Fault.RETIRED_SETTING, "runtime.$key")
+                if (runtimeBool(key) != (key != "profile")) reject("retired variant setting: runtime.$key")
             }
             val d = o.optJSONObject("decoding") ?: JSONObject()
             val h = o.optJSONObject("hotwords") ?: JSONObject()
@@ -125,12 +125,13 @@ data class Variant(
             return v
         }
 
-        private fun reject(fault: Fault, subject: String): Nothing = throw ConfigurationRejected(fault, listOf(subject))
+        private fun reject(detail: String): Nothing = throw ConfigurationRejected(detail)
 
         private fun checkKeys(o: JSONObject, section: String) {
             val unknown = o.keys().asSequence().filter { it !in KEYS.getValue(section) }.toList()
             if (unknown.isNotEmpty()) {
-                throw ConfigurationRejected(Fault.UNKNOWN_KEY, unknown.map { if (section.isEmpty()) it else "$section.$it" })
+                val named = unknown.joinToString { if (section.isEmpty()) it else "$section.$it" }
+                reject("unknown variant key: $named")
             }
         }
     }

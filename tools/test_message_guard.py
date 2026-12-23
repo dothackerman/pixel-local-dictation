@@ -138,6 +138,41 @@ class GuardTests(unittest.TestCase):
         self.refused('throw Unheard(text)')
         self.passes('class Lost : Exception("lost")', 'throw Lost()')
 
+    def test_a_property_of_our_own_exception_that_stays_out_of_the_superclass_is_accepted(self):
+        declared = 'class Rejected(val detail: String) : IllegalArgumentException("rejected")'
+        self.passes(declared, 'throw Rejected("no unique file: $pattern")')
+        self.refused('class Rejected(val detail: String) : IllegalArgumentException(detail)')
+
+    def test_a_fully_qualified_library_exception_is_checked_whatever_our_classes_are_called(self):
+        declared = 'class TimeoutException(val after: Int = 0) : Exception("late")'
+        self.refused_after(declared, call='throw java.util.concurrent.TimeoutException(t)')
+        self.refused_after(declared, call='val a = java.util.concurrent.TimeoutException(t)')
+        self.passes(declared, 'throw x.TimeoutException(n)', 'throw Outer.TimeoutException(n)')
+
+    def test_every_class_header_form_still_gets_its_body_checked(self):
+        for header in ('class Lost(val what: String) : Marker by marker, Exception("lost")',
+                       'class Lost<T>(val what: T) : Exception("lost") where T : Any, T : Comparable<T>',
+                       'class Lost @Named("a") constructor(val what: String) : Exception("lost")',
+                       'class Lost @Inject(at = [1]) private constructor(val what: String) : Exception("lost")'):
+            self.refused(header + ' { override val message get() = what }')
+        self.passes('class Lost : Exception("lost")', 'class View(val a: Int) { override fun toString() = "$a" }')
+        self.passes('val e = fail(object : Exception("lost"), x)', 'fun f(a: Int) { override(a) }')
+
+    def test_modifiers_in_any_order_hide_no_data_exception(self):
+        for line in ('data private class Lost(val a: Int) : Exception("lost")',
+                     'private data class Lost(val a: Int) : Exception("lost")',
+                     'data @Stable internal class Lost(val a: Int) : Exception("lost")',
+                     'data object Lost : Exception("lost")'):
+            self.refused(line)
+        self.passes('val data = 1', 'private class Lost : Exception("lost")')
+
+    def test_an_overridden_message_is_found_however_it_is_written(self):
+        for member in ('override public val message: String get() = what',
+                       'override final val message get() = what',
+                       'override val `message`: String get() = what',
+                       'public override fun `toString`() = what'):
+            self.refused('class Lost(val what: String) : Exception("lost") { ' + member + ' }')
+
     def test_a_reference_that_passes_a_message_in_is_refused(self):
         for line in ('value.orElseThrow(::IllegalStateException)', 'reasons.forEach(::error)'):
             self.refused(line)
