@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import io
 import random
 import subprocess
@@ -30,15 +31,17 @@ class HeardWorkspace(CorpusWorkspace):
 class VoteWorkspace(HeardWorkspace):
     def setUp(self):
         super().setUp()
-        self.seat(FIRST, SECOND, THIRD)
+        self.name_voters(FIRST, SECOND, THIRD)
         lineages = mock.patch.dict(voters.LINEAGES, {SECOND: 'second', THIRD: 'third'})
         lineages.start()
         self.addCleanup(lineages.stop)
 
-    def seat(self, *models):
-        slots = mock.patch.object(voters, 'SLOTS', tuple(voters.Slot(name, name, ()) for name in models))
-        slots.start()
-        self.addCleanup(slots.stop)
+    def name_voters(self, *models):
+        named = tuple(dataclasses.replace(slot, key=name, primary=name, fallbacks=())
+                      for slot, name in zip(voters.VOTER_SLOTS, models))
+        patched = mock.patch.object(voters, 'VOTER_SLOTS', named)
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def settled(self):
         [take] = self.corpus.takes()

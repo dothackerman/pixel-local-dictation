@@ -8,6 +8,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import traceback
 import types
 import wave
@@ -51,6 +52,9 @@ def fields(headers, body):
 
 PCM = b'\x01\x00\r\n\x02\x00' * 4000
 HALF_A_MINUTE = bytes(2 * 16000 * 30)
+
+
+REAL_CONNECT = socket.socket.connect
 
 
 def refuse_the_network(test):
@@ -220,10 +224,44 @@ class KeyTests(HostedWorkspace):
         self.assertNotIn(KEY, repr(model) + str(model))
 
 
+def _body(failures):
+    if 'body' in failures:
+        raise failures['body']
+    return b'moved'
+
+
 class SenderTests(HostedWorkspace):
     def setUp(self):
         super().setUp()
         self.configure()
+
+    def test_a_refusal_sent_before_the_body_was_read_is_never_an_outage(self):
+        listener = socket.create_server(('127.0.0.1', 0))
+        self.addCleanup(listener.close)
+
+        def refuse():
+            for _ in range(10):
+                connection, _ = listener.accept()
+                connection.recv(1024)
+                connection.sendall(b'HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                connection.close()
+
+        server = threading.Thread(target=refuse, daemon=True)
+        server.start()
+        loopback = mock.patch.object(socket.socket, 'connect', REAL_CONNECT)
+        loopback.start()
+        self.addCleanup(loopback.stop)
+        ends = []
+        for _ in range(10):
+            model = mistral.open_model(self.folder, environ={'MISTRAL_API_KEY': KEY})
+            with mock.patch.object(mistral, 'ENDPOINT', f'http://127.0.0.1:{listener.getsockname()[1]}'), \
+                    mock.patch('http.client.HTTPSConnection', http.client.HTTPConnection), \
+                    self.assertRaises(mistral.CallFailed) as failure:
+                model.transcribe(HALF_A_MINUTE, 'en')
+            ends.append((str(failure.exception), model.outage))
+        server.join(5)
+        self.assertEqual([outage for _, outage in ends], [None] * 10)
+        self.assertLessEqual({failed for failed, _ in ends}, {'HTTP 401', 'BrokenPipeError', 'ConnectionResetError'})
 
     def transcribe(self, **failures):
         opened = []
@@ -243,7 +281,9 @@ class SenderTests(HostedWorkspace):
                     raise failures['request']
 
             def getresponse(self):
-                return mock.Mock(status=307, read=lambda: b'moved')
+                if 'response' in failures:
+                    raise failures['response']
+                return mock.Mock(status=failures.get('status', 307), read=functools.partial(_body, failures))
 
             def close(self):
                 opened[-1].append('closed')
@@ -252,6 +292,7 @@ class SenderTests(HostedWorkspace):
             model = mistral.open_model(self.folder, environ={'MISTRAL_API_KEY': KEY})
             with self.assertRaises(mistral.CallFailed) as failure:
                 model.transcribe(HALF_A_MINUTE, 'en')
+        self.outage = model.outage
         [record] = self.hosted_runs()
         return str(failure.exception), record['audio_minutes'], opened
 
@@ -263,8 +304,48 @@ class SenderTests(HostedWorkspace):
         self.assertEqual(self.transcribe(connect=ConnectionRefusedError()), (
             'not sent: ConnectionRefusedError', 0, [['api.eu.mistral.ai', 'connect', 'closed']]))
 
-    def test_a_connection_lost_while_sending_counts_the_audio(self):
-        self.assertEqual(self.transcribe(request=BrokenPipeError())[:2], ('BrokenPipeError', 0.5))
+    def ends_as(self, **failures):
+        failed, minutes, opened = self.transcribe(**failures)
+        self.assertEqual(opened[0][-1], 'closed')
+        self.hosted_runs_path().unlink()
+        return failed, minutes, self.outage
+
+    def hosted_runs_path(self):
+        [path] = (self.folder / 'owner/hosted_runs').glob('*.json')
+        return path
+
+    def test_a_failure_before_any_answer_can_exist_is_an_outage(self):
+        for failure in (socket.gaierror(), ConnectionRefusedError(), TimeoutError()):
+            with self.subTest(failure):
+                name = type(failure).__name__
+                self.assertEqual(self.ends_as(connect=failure), (f'not sent: {name}', 0, f'not sent: {name}'))
+
+    def test_a_read_timeout_and_a_5xx_are_outages(self):
+        self.assertEqual(self.ends_as(response=TimeoutError()), ('TimeoutError', 0.5, 'TimeoutError'))
+        self.assertEqual(self.ends_as(status=200, body=TimeoutError()), ('TimeoutError', 0.5, 'TimeoutError'))
+        self.assertEqual(self.ends_as(status=503), ('HTTP 503', 0.5, 'HTTP 503'))
+
+    def test_an_answer_that_arrives_although_sending_failed_decides(self):
+        for sending in (BrokenPipeError(), ConnectionResetError(), TimeoutError()):
+            with self.subTest(sending):
+                self.assertEqual(self.ends_as(request=sending, status=401), ('HTTP 401', 0.5, None))
+                self.assertEqual(self.ends_as(request=sending, status=502), ('HTTP 502', 0.5, 'HTTP 502'))
+
+    def test_a_failed_send_with_nothing_to_read_fails_that_call_and_is_no_outage(self):
+        for sending in (BrokenPipeError(), ConnectionResetError(), TimeoutError()):
+            for reading in (ConnectionResetError(), http.client.RemoteDisconnected(), TimeoutError()):
+                with self.subTest(sending=sending, reading=reading):
+                    name = type(sending).__name__
+                    self.assertEqual(self.ends_as(request=sending, response=reading), (name, 0.5, None))
+
+    def test_a_connection_lost_instead_of_an_answer_fails_that_call_and_is_no_outage(self):
+        for reading in (ConnectionResetError(), http.client.RemoteDisconnected(), http.client.BadStatusLine('?')):
+            with self.subTest(reading):
+                self.assertEqual(self.ends_as(response=reading), (type(reading).__name__, 0.5, None))
+
+    def test_the_status_of_an_answer_decides_even_when_its_body_is_cut_off(self):
+        self.assertEqual(self.ends_as(status=401, body=ConnectionResetError()), ('HTTP 401', 0.5, None))
+        self.assertEqual(self.ends_as(status=200, body=http.client.IncompleteRead(b'')), ('IncompleteRead', 0.5, None))
 
 
 class CostTests(HostedWorkspace):
@@ -477,8 +558,7 @@ class CommandTests(CorpusWorkspace):
     def test_an_unreachable_mistral_is_called_no_more_and_the_fallback_fills_the_hosted_slot(self):
         self.configure()
         self.add_takes('two')
-        outages = [mistral.NotSent('ConnectionRefusedError'), TimeoutError(), ConnectionResetError(),
-                   http.client.RemoteDisconnected(), http.client.IncompleteRead(b''), reply(status=500),
+        outages = [mistral.NotSent('ConnectionRefusedError'), TimeoutError(), reply(status=500),
                    reply(status=503), reply(status=599)]
         for outage in outages:
             with self.subTest(outage):
@@ -489,14 +569,15 @@ class CommandTests(CorpusWorkspace):
                 self.assertEqual([list(take.state.model_outputs) for take in self.corpus.takes()],
                                  [['replayed-model', 'Voxtral-Mini-3B-2507']] * 2)
                 self.assertIn('Mistral is unreachable', output)
-                self.assertIn('Filling the hosted slot with Voxtral-Mini-3B-2507 on this laptop', output)
+                self.assertIn('Filling the hosted Voter slot with Voxtral-Mini-3B-2507 on this laptop', output)
                 self.assertIn('The reference run with Voxtral-Mini-3B-2507: 2 transcribed', output)
 
     def test_an_answer_that_refuses_or_cannot_be_read_never_counts_as_unreachable(self):
         self.configure()
         self.add_takes('two')
         for answer in (reply(status=400), reply(status=401), reply(status=404), reply(status=429),
-                       reply(status=600), (200, b'no transcript'), ValueError('made up')):
+                       reply(status=600), (200, b'no transcript'), ValueError('made up'), BrokenPipeError(),
+                       ConnectionResetError(), http.client.RemoteDisconnected(), http.client.IncompleteRead(b'')):
             with self.subTest(answer):
                 self.forget_outputs()
                 send = Transport(answer, answer)
@@ -513,6 +594,60 @@ class CommandTests(CorpusWorkspace):
         self.assertEqual([list(take.state.model_outputs) for take in self.corpus.takes()],
                          [['replayed-model', mistral.MODEL], ['replayed-model', 'Voxtral-Mini-3B-2507']])
         self.assertIn('Takes left without its output: 1.', output)
+
+    def test_the_printed_command_transcribes_only_the_takes_the_fill_would_have(self):
+        self.configure()
+        self.add_takes('two')
+        status, output = self.run_with_an_outage(Transport(reply(), reply(), reply(status=503)))
+        self.assertEqual(status, 1)
+        self.assertIn('--model voxtral-mini', output)
+        status, output, _ = run_main(self.folder, a_fallback_model(), '--model', 'voxtral-mini')
+        self.assertEqual(status, 0)
+        self.assertEqual([list(take.state.model_outputs) for take in self.corpus.takes()],
+                         [['replayed-model', mistral.MODEL], ['replayed-model', 'Voxtral-Mini-3B-2507']])
+        self.assertIn('Not transcribed, Voxtral-Mini-3B-2507 would not vote on them: 1.', output)
+
+    def without_the_local_model(self, send, *arguments):
+        self.loaded = []
+
+        def load(name, folder):
+            self.loaded.append(name)
+            if name:
+                unloadable()
+            return lambda pcm: HALVES, None
+
+        hosted = functools.partial(mistral.open_model, environ={'MISTRAL_API_KEY': KEY}, send=send)
+        return captured(run.main, list(arguments), corpus=self.folder, load=load, open_hosted=hosted)
+
+    def test_a_local_model_that_cannot_be_loaded_does_not_keep_the_takes_from_mistral(self):
+        self.configure()
+        status, output = self.without_the_local_model(Transport(reply(), reply()), '--mistral')
+        self.assertEqual((status, self.loaded, self.outputs()), (1, ['cohere', None], [mistral.MODEL]))
+        self.assertIn('The local model cohere cannot be loaded: No module named made_up', output)
+        self.assertIn('Sent to Mistral:', output)
+
+    def test_without_mistral_a_local_model_that_cannot_be_loaded_ends_the_run(self):
+        status, output = self.without_the_local_model(Transport())
+        self.assertEqual((status, self.loaded, self.outputs()), (1, ['cohere'], []))
+        self.assertIn('The reference run failed: No module named made_up', output)
+
+    def test_the_run_without_a_local_model_still_needs_the_voice_activity_model(self):
+        self.configure()
+        models = self.root / 'models'
+        hosted = functools.partial(mistral.open_model, environ={'MISTRAL_API_KEY': KEY}, send=Transport())
+        status, output = captured(run.main, ['--mistral', '--models', str(models)], corpus=self.folder,
+                                  open_hosted=hosted)
+        self.assertEqual((status, self.outputs()), (1, []))
+        self.assertIn(f'The reference run failed: missing model files: {models / "silero_vad.onnx"}\n', output)
+
+    def test_an_outage_is_filled_by_the_fallback_the_config_puts_in_the_hosted_voter_slot(self):
+        self.configure()
+        (self.folder / 'voters.json').write_text('{"mistral": "whisper"}')
+        status, output = self.run_with_an_outage(Transport(TimeoutError()),
+                                                 fallback=replaying('whisper-large-v3'))
+        self.assertEqual((status, self.loaded, self.outputs()),
+                         (0, ['cohere', 'whisper'], ['replayed-model', 'whisper-large-v3']))
+        self.assertIn('Filling the hosted Voter slot with whisper-large-v3 on this laptop', output)
 
     def test_the_first_local_model_is_out_of_memory_before_the_fallback_is_loaded(self):
         self.configure()
@@ -551,6 +686,8 @@ class CommandTests(CorpusWorkspace):
     def forget_outputs(self):
         for name in self.corpus.take_ids():
             (self.folder / 'owner/takes' / name / 'take.json').write_text('{}')
+
+    def test_help_states_the_config_and_what_zero_data_retention_does_not_cover(self):
         result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True)
         text = ' '.join(result.stdout.split())
         for stated in ('--mistral', 'corpus/mistral.json', 'MISTRAL_API_KEY', 'training_opt_out',

@@ -20,10 +20,11 @@ DESCRIPTION = ('The vote aligns the stored Reference model outputs of every Coll
                'transcribed take goes to the Review queue with its reasons. Settled takes are left alone. Counts only '
                'the Reference models it knows by name; other stored outputs are kept, ignored and named. Calls no '
                'model. Takes --dictionary FILE or --no-dictionary. '
-               f'The three slots are {voters.described()}. A slot votes with its fallback on a take its first model '
-               f'has no output for, and on every take if corpus/{voters.CONFIG} says so, for example '
+               f'The three Voter slots are {voters.described()}. A Voter slot votes with its fallback on a take its '
+               f'first model has no output for, and on every take if corpus/{voters.CONFIG} says so, for example '
                '{"mistral": "voxtral-mini"}. Two models of one lineage never vote together: such a config is refused, '
-               'and a take that could only be voted that way is queued as missing output.')
+               'and a take that could only be voted that way is queued as missing output. A take without Cohere or '
+               'Qwen output goes to the Review queue.')
 EXIT_STATUS = ('Exit status: 0 no take failed; 1 a take failed, or the voters config is refused, or the Owner corpus '
                'or the Dictionary could not be read; 2 wrong usage.')
 
@@ -86,9 +87,9 @@ def vote_corpus(corpus, dictionary=()):
     def vote_slots(take):
         outputs = take.state.model_outputs
         ignored.update(outputs.keys() - voters.known())
-        slots = voters.of_take(chosen, outputs)
-        voting = {name: outputs[name] for name in slots if name}
-        clocks = slots[:2]
+        voted = voters.of_take(chosen, outputs)
+        voting = {name: outputs[name] for name in voted if name}
+        clocks = [name for slot, name in zip(voters.VOTER_SLOTS, voted) if slot.clock and name]
         return _vote_take(corpus, replace(take, state=replace(take.state, model_outputs=voting)), clocks, dictionary)
 
     _, counts, failed = batch.each_take(corpus, vote_slots)
@@ -112,7 +113,7 @@ def _vote_take(corpus, take, clocks, dictionary):
 def _reasons(take, parts, dictionary):
     outputs = take.state.model_outputs.values()
     found = set()
-    if len(outputs) < len(voters.SLOTS):
+    if len(outputs) < len(voters.VOTER_SLOTS):
         found.add(Reason.MISSING_OUTPUT)
     if not any(output['normalised'] for output in outputs):
         found.add(Reason.NO_SPEECH)

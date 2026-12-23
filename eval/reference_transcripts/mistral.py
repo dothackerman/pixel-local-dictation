@@ -37,10 +37,6 @@ class CallFailed(Exception):
     pass
 
 
-class Unreachable(CallFailed):
-    pass
-
-
 class NotSent(Exception):
     pass
 
@@ -103,6 +99,7 @@ class Voxtral:
         started = datetime.now(timezone.utc)
         self._started = started.isoformat(timespec='seconds')
         self._run_id = f'{started:%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}'
+        self.outage = None
 
     def transcribe(self, audio, language):
         content_type, body = _multipart({'model': MODEL, 'language': language}, _wav(audio))
@@ -114,7 +111,7 @@ class Voxtral:
         except NotSent as error:
             left_the_laptop = False
             self.usage.failures.append(f'not sent: {error}')
-            raise Unreachable(self.usage.failures[-1]) from None
+            raise self._lost(self.usage.failures[-1]) from None
         except CallFailed as failure:
             self.usage.failures.append(str(failure))
             raise
@@ -127,17 +124,21 @@ class Voxtral:
     def _call(self, headers, body):
         try:
             status, content = self._send(ENDPOINT + PATH, headers, body)
-        except NotSent:
+        except (NotSent, CallFailed):
             raise
-        except (OSError, http.client.HTTPException) as error:
-            raise Unreachable(type(error).__name__) from None
+        except TimeoutError as error:
+            raise self._lost(type(error).__name__) from None
         except Exception as error:
             raise CallFailed(type(error).__name__) from None
         if 500 <= status <= 599:
-            raise Unreachable(f'HTTP {status}')
+            raise self._lost(f'HTTP {status}')
         if status != 200:
             raise CallFailed(f'HTTP {status}')
         return [Word(word, None, None) for word in _text(content).split()]
+
+    def _lost(self, reason):
+        self.outage = reason
+        return CallFailed(reason)
 
 
 def _post(url, headers, body):
@@ -148,11 +149,27 @@ def _post(url, headers, body):
             connection.connect()
         except Exception as error:
             raise NotSent(type(error).__name__) from None
-        connection.request('POST', address.path, body, headers)
-        answer = connection.getresponse()
-        return answer.status, answer.read()
+        try:
+            connection.request('POST', address.path, body, headers)
+        except OSError as failed:
+            try:
+                return _answer(connection)
+            except (OSError, http.client.HTTPException):
+                raise CallFailed(type(failed).__name__) from None
+        return _answer(connection)
     finally:
         connection.close()
+
+
+def _answer(connection):
+    answer = connection.getresponse()
+    try:
+        content = answer.read()
+    except (OSError, http.client.HTTPException):
+        if answer.status == 200:
+            raise
+        content = b''
+    return answer.status, content
 
 
 def open_model(corpus, environ=os.environ, send=_post):

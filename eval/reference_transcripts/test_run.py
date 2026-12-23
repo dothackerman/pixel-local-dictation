@@ -311,6 +311,46 @@ class CommandTests(CorpusWorkspace):
                 self.assertEqual(status, 1)
                 self.assertIn(str(models / weights), output)
 
+    def transcribed_by(self, name, *arguments):
+        model = ReplayModel(*[[] for _ in range(4)])
+        model.name = name
+        status, output, _ = run_main(self.folder, model, *arguments)
+        return status, len(model.calls) // len(HALVES), output
+
+    def test_a_fallback_transcribes_only_the_takes_it_would_vote_on(self):
+        self.add_takes('one', 'two')
+        self.heard_by_mistral()
+        self.add_takes('three')
+        self.assertEqual(self.transcribed_by('Voxtral-Mini-3B-2507', '--model', 'voxtral-mini')[:2], (0, 1))
+        status, count, output = self.transcribed_by('whisper-large-v3', '--model', 'whisper')
+        self.assertEqual((status, count), (0, 0))
+        self.assertIn('Not transcribed, whisper-large-v3 would not vote on them: 3.', output)
+
+    def test_a_fallback_the_config_puts_in_the_hosted_voter_slot_transcribes_every_take(self):
+        self.add_takes('one', 'two')
+        self.heard_by_mistral()
+        (self.folder / 'voters.json').write_text('{"mistral": "voxtral-mini"}')
+        self.assertEqual(self.transcribed_by('Voxtral-Mini-3B-2507', '--model', 'voxtral-mini')[:2], (0, 2))
+
+    def heard_by_mistral(self):
+        model = ReplayModel(*[[] for _ in range(4)])
+        model.name = 'voxtral-small-transcribe-3-0'
+        run.run_corpus(self.corpus, lambda pcm: HALVES, model)
+
+    def test_a_refused_voters_config_stops_the_run_before_any_model_is_loaded(self):
+        self.add_takes('one')
+        (self.folder / 'voters.json').write_text('{"cohere": "whisper"}')
+        status, output, loaded = run_main(self.folder, ReplayModel())
+        self.assertEqual((status, loaded), (1, []))
+        self.assertIn('The reference run failed: voters.json cannot set "cohere"', output)
+
+    def test_help_says_which_takes_go_to_review_and_what_a_fallback_transcribes(self):
+        result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True,
+                                env={**os.environ, 'COLUMNS': '1000'})
+        text = ' '.join(result.stdout.split())
+        self.assertIn('A take without Cohere or Qwen output goes to the Review queue.', text)
+        self.assertIn('A fallback model transcribes only the takes it would vote on.', text)
+
     def test_help_says_what_it_does_and_how_it_exits(self):
         result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True,
                                 env={**os.environ, 'COLUMNS': '400'})

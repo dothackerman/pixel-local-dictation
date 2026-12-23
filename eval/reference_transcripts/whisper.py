@@ -1,5 +1,5 @@
 from owner_corpus.store import RATE
-from reference_transcripts.local_model import LocalModel
+from reference_transcripts.local_model import LocalModel, load_speech_model
 from reference_transcripts.segment import pcm_to_samples, timed_words
 
 MODEL = 'whisper-large-v3'
@@ -23,14 +23,9 @@ class Whisper:
 
 
 def load(models):
-    folder = models / MODEL
     import numpy
-    import torch
-    from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
-    device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(
-        folder, local_files_only=True, dtype='auto' if device == 'cuda' else torch.float32)
+    from transformers import pipeline
+    processor, model, device = load_speech_model(models / MODEL)
     return Whisper(pipeline('automatic-speech-recognition', model=model, tokenizer=processor.tokenizer,
                             feature_extractor=processor.feature_extractor, device=device), numpy.asarray)
 

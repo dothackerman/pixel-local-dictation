@@ -1,6 +1,6 @@
 import unicodedata
 
-from reference_transcripts.local_model import LocalModel
+from reference_transcripts.local_model import LocalModel, load_speech_model
 from reference_transcripts.segment import pcm_to_samples, timed_words
 
 MODEL = 'cohere-transcribe-2.0'
@@ -30,14 +30,8 @@ class Cohere:
 
 
 def load(models):
-    folder = models / MODEL
     import numpy
-    import torch
-    from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
-    device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(
-        folder, local_files_only=True, dtype='auto' if device == 'cuda' else torch.float32)
+    processor, model, device = load_speech_model(models / MODEL)
     return Cohere(processor, model.to(device), numpy.asarray)
 
 
