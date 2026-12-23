@@ -15,15 +15,19 @@ MODEL_PACKAGE_DE_WAV_ITEMS = [('Alles', (0.0, 0.16)), ('hat', (0.24, 0.48)), ('e
 
 
 class ReplayQwen:
-    def __init__(self, text, times):
+    def __init__(self, text, times, detected=''):
         self.text = text
         self.times = times
+        self.detected = detected
         self.requests = []
+        self.bounds = []
+        self.max_new_tokens = 512
 
-    def transcribe(self, audio, language, return_time_stamps):
+    def transcribe(self, audio, language, return_time_stamps=False):
         self.requests.append((audio, language, return_time_stamps))
+        self.bounds.append(self.max_new_tokens)
         items = [types.SimpleNamespace(text=word, start_time=start, end_time=end) for word, (start, end) in self.times]
-        return [types.SimpleNamespace(language=language, text=self.text, time_stamps=items or None)]
+        return [types.SimpleNamespace(language=language or self.detected, text=self.text, time_stamps=items or None)]
 
 
 def adapter(replay):
@@ -63,6 +67,19 @@ class QwenTests(unittest.TestCase):
                   '"reference_transcripts.run") if name in sys.modules])')
         result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True)
         self.assertEqual(result.stdout, '[]\n', result.stderr)
+
+    def test_detection_is_asked_for_without_a_forced_language_or_context_and_only_for_the_opening_tokens(self):
+        replay = ReplayQwen('', [], detected='German')
+        heard = adapter(replay)
+        heard.detect_language(array.array('h', [16384, -32768]).tobytes())
+        heard.transcribe(b'', 'en')
+        self.assertEqual(replay.requests[0], (([0.5, -1.0], 16000), None, False))
+        self.assertEqual(replay.bounds, [4, 512])
+
+    def test_a_detected_language_is_named_by_its_take_record_code_and_any_other_as_reported(self):
+        detected = {name: adapter(ReplayQwen('', [], detected=name)).detect_language(b'')
+                    for name in ('German', 'English', 'French', '')}
+        self.assertEqual(detected, {'German': 'de', 'English': 'en', 'French': 'French', '': None})
 
     def test_silence_is_no_words(self):
         self.assertEqual(adapter(ReplayQwen('', [])).transcribe(b'', 'en'), [])

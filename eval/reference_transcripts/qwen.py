@@ -12,6 +12,8 @@ MODEL_FILES = (*SHARED_FILES, 'model.safetensors.index.json', 'model-00001-of-00
                'model-00002-of-00002.safetensors')
 ALIGNER_FILES = (*SHARED_FILES, 'model.safetensors')
 LANGUAGE_NAMES = {'de': 'German', 'en': 'English'}
+LANGUAGE_CODES = {name: code for code, name in LANGUAGE_NAMES.items()}
+DETECTION_TOKENS = 4
 
 
 class Qwen:
@@ -21,9 +23,20 @@ class Qwen:
         self.model = model
         self.array = array
 
+    def detect_language(self, audio):
+        bound, self.model.max_new_tokens = self.model.max_new_tokens, DETECTION_TOKENS
+        try:
+            [result] = self.model.transcribe(self._waveform(audio), language=None)
+        finally:
+            self.model.max_new_tokens = bound
+        return LANGUAGE_CODES.get(result.language, result.language) or None
+
+    def _waveform(self, audio):
+        return self.array(pcm_to_samples(audio)), RATE
+
     def transcribe(self, audio, language):
         [result] = self.model.transcribe(
-            (self.array(pcm_to_samples(audio)), RATE), language=LANGUAGE_NAMES[language], return_time_stamps=True)
+            self._waveform(audio), language=LANGUAGE_NAMES[language], return_time_stamps=True)
         aligned = [(item.text, (item.start_time, item.end_time)) for item in result.time_stamps or []]
         return timed_words(result.text.split(), aligned, _form)
 

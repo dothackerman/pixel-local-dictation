@@ -15,7 +15,8 @@ MODELS = Path(__file__).resolve().parents[2] / 'models'
 LOCAL_MODELS = {'cohere': cohere.LOCAL, 'qwen': qwen.LOCAL}
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
                'transcribes them with one local Reference model, in the language of its Take record. Takes that model '
-               'has already done are skipped. Start it with the Python of the environment of that model (see --model). '
+               'has already done are skipped. A model that can detect the spoken language also reports it, heard on the '
+               'longest segment of each take. Start it with the Python of the environment of that model (see --model). '
                'With --mistral the same segments also go to the hosted Reference model.')
 EXIT_STATUS = ('Exit status: 0 no take failed, skipped takes included; 1 a take failed, or the model or the '
                'Owner corpus could not be read, or the Mistral gate refused; 2 wrong usage.')
@@ -43,6 +44,14 @@ class LocalMeter:
         self.heard += len(audio) / 2 / store.RATE
         return words
 
+    def detected_language(self, audio):
+        if (detect := getattr(self.model, 'detect_language', None)) is None:
+            return None
+        started = self.clock()
+        language = detect(audio)
+        self.spent += self.clock() - started
+        return language
+
     def speed(self):
         return {'run_seconds': self.spent, 'audio_seconds': self.heard}
 
@@ -57,6 +66,9 @@ class HostedMeter:
 
     def transcribe(self, audio, language):
         return self.model.transcribe(audio, language)
+
+    def detected_language(self, audio):
+        return None
 
     def speed(self):
         return {}
@@ -100,10 +112,15 @@ def _run_take(corpus, take, segmenter, meter, language):
             words = [segment.place(word) for word in meter.transcribe(segment.audio(pcm), language)]
             raw += [{**asdict(word), 'segment': number} for word in words]
             normalised += [{**asdict(word), 'segment': number} for word in _normalised(words, language)]
+        reported = None
+        if segments:
+            longest = max(segments, key=lambda segment: segment.end - segment.start)
+            reported = meter.detected_language(longest.audio(pcm))
     finally:
         meter.save_cost(corpus, take.id)
     corpus.save_model_output(take.id, meter.model.name,
-                             {'language': language, 'raw': raw, 'normalised': normalised, **meter.speed()})
+                             {'language': language, 'raw': raw, 'normalised': normalised, **meter.speed()},
+                             reported_language=reported)
 
 
 def _scored_words(words, language):

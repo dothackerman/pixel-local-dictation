@@ -28,6 +28,17 @@ class ReplayModel:
 HALVES = [Segment(0, 4000), Segment(4000, 8000)]
 
 
+class DetectingModel(ReplayModel):
+    def __init__(self, detected, *segments):
+        super().__init__(*segments)
+        self.detected = detected
+        self.detections = []
+
+    def detect_language(self, audio):
+        self.detections.append(audio)
+        return self.detected
+
+
 def unused_segmenter(pcm):
     raise AssertionError('segmented again')
 
@@ -79,6 +90,38 @@ class RunTests(CorpusWorkspace):
         [take] = self.corpus.takes()
         output = take.state.model_outputs['replayed-model']
         self.assertEqual((output['run_seconds'], output['audio_seconds']), (0.75, 0.5))
+
+    def test_a_model_that_can_detect_hears_the_longest_segment_once_and_reports_that_language(self):
+        samples = b'\x01\x00' * 2000 + b'\x02\x00' * 6000
+        self.add_takes('one', audio=wav_bytes()[:-len(samples)] + samples)
+        model = DetectingModel('de', [], [])
+        run.run_corpus(self.corpus, lambda pcm: [Segment(0, 2000), Segment(2000, 8000)], model)
+        [take] = self.corpus.takes()
+        self.assertEqual(model.detections, [samples[4000:]])
+        output = take.state.model_outputs['replayed-model']
+        self.assertEqual((output['language'], output['reported_language']), ('en', 'de'))
+
+    def test_a_model_that_cannot_detect_reports_no_language(self):
+        self.add_takes('one')
+        run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([], []))
+        [take] = self.corpus.takes()
+        self.assertNotIn('reported_language', take.state.model_outputs['replayed-model'])
+
+    def test_a_take_without_segments_is_not_detected_and_reports_no_language(self):
+        self.add_takes('one')
+        model = DetectingModel('de')
+        run.run_corpus(self.corpus, lambda pcm: [], model)
+        [take] = self.corpus.takes()
+        self.assertEqual(model.detections, [])
+        self.assertNotIn('reported_language', take.state.model_outputs['replayed-model'])
+
+    def test_detection_counts_as_time_the_model_took_but_not_as_more_audio(self):
+        self.add_takes('one')
+        ticks = iter([10.0, 10.5, 20.0, 20.25, 30.0, 31.0])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, DetectingModel('en', [], []), clock=lambda: next(ticks))
+        [take] = self.corpus.takes()
+        output = take.state.model_outputs['replayed-model']
+        self.assertEqual((output['run_seconds'], output['audio_seconds']), (1.75, 0.5))
 
     def test_the_kind_of_model_decides_its_meter(self):
         hosted = ReplayModel()

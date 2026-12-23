@@ -7,7 +7,7 @@ from unittest import mock
 
 from reference_transcripts import cohere, mistral, qwen, run, vote
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, stored
-from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured
+from reference_transcripts.test_run import HALVES, CorpusWorkspace, DetectingModel, ReplayModel, captured
 
 FIRST, SECOND, THIRD = cohere.Cohere.name, 'second-model', 'third-model'
 
@@ -53,6 +53,26 @@ class NamedModelVoteTests(CorpusWorkspace):
         [take] = self.corpus.review_queue()
         self.assertEqual([(part.start, part.end) for part in restore(take.state.review).parts
                           if isinstance(part, DisputedSlot)], [(0.15625, 0.171875)])
+
+
+class DetectedLanguageVoteTests(VoteWorkspace):
+    def reasons_after_a_run_that_detects(self, detected):
+        self.add_takes('one')
+        model = DetectingModel(detected, timed('all clear'), [])
+        model.name = FIRST
+        run.run_corpus(self.corpus, lambda pcm: HALVES, model)
+        self.heard(SECOND, timed('all clear'), [])
+        self.heard(THIRD, timed('all clear'), [])
+        vote.vote_corpus(self.corpus)
+        [take] = self.corpus.takes()
+        return reasons(take)
+
+    def test_a_detected_language_other_than_that_of_the_take_record_queues_the_take(self):
+        self.assertEqual(self.reasons_after_a_run_that_detects('de'), [Reason.LANGUAGE_MISMATCH])
+
+    def test_a_detected_language_that_agrees_leaves_the_take_accepted(self):
+        self.assertEqual(self.reasons_after_a_run_that_detects('en'), [])
+        self.assertEqual(self.settled(), 'all clear')
 
 
 class VoteTests(VoteWorkspace):
