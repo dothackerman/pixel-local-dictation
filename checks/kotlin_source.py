@@ -1,7 +1,23 @@
+import argparse
 from pathlib import Path
 import re
+import sys
 
 TEST_SOURCES = ('test', 'androidTest')
+EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
+
+
+def run_guard(name, description, problems, arguments=None):
+    if (sys.argv[1:] if arguments is None else arguments) in (['-h'], ['--help']):
+        argparse.ArgumentParser(description=description, epilog=EXIT_STATUS,
+                                formatter_class=argparse.RawDescriptionHelpFormatter).print_help()
+        return 0
+    found = problems()
+    if found:
+        print('\n'.join(found), file=sys.stderr)
+        return 1
+    print(f'{name} guard: ok')
+    return 0
 
 
 def app_sources(root):

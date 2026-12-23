@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
 
-import argparse
+from enum import Enum
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'checks'))
-from kotlin_source import app_sources
+from kotlin_source import app_sources, run_guard
 
 ROOT = Path(__file__).resolve().parents[1]
-DESCRIPTION = ('App source rule: an exception message is fixed text. It covers exceptions the app constructs or throws, error, '
-               'require, check, their not-null forms, assert and TODO, and an exception class of the app that overrides its '
-               'message. Device tests and host tests are not app sources.')
-EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
-FIXED, TEMPLATE = '""', '"$"'
+DESCRIPTION = """App source rule: an exception message is one string literal without a template (no $, no joining,
+no const). Device tests and host tests are not app sources.
+
+Checked: an exception constructed or thrown, also through a typealias or import alias; error and TODO;
+require, check, requireNotNull, checkNotNull and assert; Objects.requireNonNull. An exception class of
+the app may carry any values: it passes fixed text to its superclass, does not override message,
+localizedMessage or toString, and is not a data class.
+
+Not seen: a labelled lambda; override final val message; a second variable argument to a library
+exception; a library exception not named *Exception or *Error that is not thrown directly; a message a
+library writes itself; Java assert; reflection."""
 TOKEN = re.compile(r'''
     (?P<skip>\s+|//[^\n]*)
   | (?P<comment>/\*)
@@ -27,10 +34,21 @@ COMMENT_BOUND = re.compile(r'/\*|\*/')
 OPEN, CLOSE = ('(', '[', '{'), (')', ']', '}')
 EXCEPTION_NAME = re.compile(r'(?=[A-Z])\w*(?:Exception|Error)|Throwable')
 TRIMMED = ([], ['.', 'trimIndent', '(', ')'], ['.', 'trimMargin', '(', ')'])
-DIRECT = ('error', 'TODO')
+FAILING_FUNCTIONS = ('error', 'TODO')
+PRECONDITIONS = ('require', 'check', 'requireNotNull', 'checkNotNull', 'assert')
+JDK_PRECONDITION = 'requireNonNull'
 MODIFIERS = ('private', 'internal', 'protected', 'public', 'constructor')
 OVERRIDDEN = ('message', 'localizedMessage', 'toString', 'getMessage', 'getLocalizedMessage')
-LAZY = ('require', 'check', 'requireNotNull', 'checkNotNull', 'assert')
+
+
+class Literal(Enum):
+    FIXED = 'string literal'
+    TEMPLATE = 'string template'
+
+
+class Token(NamedTuple):
+    value: str | Literal
+    offset: int
 
 
 def end_of_comment(text, at):
@@ -45,16 +63,16 @@ def end_of_comment(text, at):
 def end_of_string(text, quote, streams):
     end = r'(?P<end>"""(?!"))' if quote.group().endswith('"""') else r'(?P<end>")|\\.'
     part = re.compile(end + r'|(?P<open>\$\{)|(?P<name>\$(?=[^\W\d]|`))', re.DOTALL)
-    fixed, at = True, quote.end()
+    kind, at = Literal.FIXED, quote.end()
     while found := part.search(text, at):
         at = found.end()
         if found['end']:
-            return fixed, at
+            return kind, at
         if found.lastgroup == 'open':
-            fixed, at = False, tokenize(text, streams, at, template=True)
+            kind, at = Literal.TEMPLATE, tokenize(text, streams, at, template=True)
         elif found.lastgroup == 'name':
-            fixed = False
-    return fixed, len(text)
+            kind = Literal.TEMPLATE
+    return kind, len(text)
 
 
 def tokenize(text, streams, at=0, template=False):
@@ -66,14 +84,19 @@ def tokenize(text, streams, at=0, template=False):
         if match.lastgroup == 'comment':
             at = end_of_comment(text, start)
         elif match.lastgroup == 'quote':
-            fixed, at = end_of_string(text, match, streams)
-            stream.append((FIXED if fixed else TEMPLATE, start))
+            kind, at = end_of_string(text, match, streams)
+            stream.append(Token(kind, start))
         elif match.lastgroup != 'skip':
             if template and value == '}' and not depth:
                 return at
             depth += {'{': 1, '}': -1}.get(value, 0)
-            stream.append((value, start))
+            stream.append(Token(value, start))
     return at
+
+
+def word(values, at):
+    value = values[at] if 0 <= at < len(values) else ''
+    return value if isinstance(value, str) else ''
 
 
 def arguments(values, opening):
@@ -90,78 +113,115 @@ def arguments(values, opening):
     return [*found, current], len(values)
 
 
-def is_fixed(expression):
-    return expression[:1] == [FIXED] and expression[1:] in TRIMMED
-
-
-def closing(values, opening):
+def past_brackets(values, opening):
     return arguments(values, opening)[1]
-
-
-def unnamed(argument):
-    return argument[2:] if argument[1:2] == ['='] else argument
-
-
-def is_fixed_lambda(expression):
-    return expression[:1] == ['{'] and expression[-1:] == ['}'] and is_fixed(expression[1:-1])
-
-
-def is_kotlin_call(values, at):
-    before = values[max(at - 2, 0):at]
-    if before[-1:] in (['.'], ['?.']):
-        return before[:1] == ['kotlin']
-    return before[-1:] != ['fun']
-
-
-def is_exception(name, ours):
-    return name in ours or bool(EXCEPTION_NAME.fullmatch(name))
 
 
 def past_generics(values, at):
     depth = 0
     while at < len(values):
-        depth += {'<': 1, '>': -1}.get(values[at], 0)
+        depth += {'<': 1, '>': -1}.get(word(values, at), 0)
         at += 1
         if not depth:
             break
     return at
 
 
+def is_fixed(expression):
+    return expression[:1] == [Literal.FIXED] and expression[1:] in TRIMMED
+
+
+def is_fixed_lambda(expression):
+    return expression[:1] == ['{'] and expression[-1:] == ['}'] and is_fixed(expression[1:-1])
+
+
+def is_named(argument):
+    return argument[1:2] == ['='] and argument[2:3] != ['=']
+
+
+def unnamed(argument):
+    return argument[2:] if is_named(argument) else argument
+
+
+def message_arguments(given, named):
+    if 'message' in named:
+        return [named['message']]
+    rest = [unnamed(argument) for argument in given if not (is_named(argument) and argument[0] == 'cause')]
+    return rest[:1] if len(given) == 2 else rest
+
+
+def is_kotlin_call(values, at):
+    if word(values, at - 1) in ('.', '?.'):
+        return word(values, at - 2) == 'kotlin'
+    return word(values, at - 1) != 'fun'
+
+
+def is_exception(name, ours):
+    return name in ours or bool(EXCEPTION_NAME.fullmatch(name))
+
+
+def qualified(values, at):
+    while word(values, at + 1) == '.':
+        at += 2
+    return at
+
+
+def type_aliases(values):
+    for at, value in enumerate(values):
+        if value == 'typealias':
+            end = at + 2
+            if word(values, end) == '<':
+                end = past_generics(values, end)
+            yield word(values, at + 1), word(values, qualified(values, end + 1))
+
+
+def import_aliases(values):
+    for at, value in enumerate(values):
+        if value == 'import':
+            end = qualified(values, at + 1)
+            if word(values, end + 1) == 'as':
+                yield word(values, end + 2), word(values, end)
+
+
+def resolve(name, aliases):
+    for _ in aliases:
+        name = aliases.get(name, name)
+    return name
+
+
 def class_header(values, at):
     def next_is(*options):
-        return at < len(values) and values[at] in options
+        return word(values, at) in options
 
     name, parents = '', []
     if not next_is(':', '(', '{'):
-        name, at = ''.join(values[at:at + 1]), at + 1
+        name, at = word(values, at), at + 1
     if next_is('<'):
         at = past_generics(values, at)
     while next_is('@', *MODIFIERS):
-        at += 2 if values[at] == '@' else 1
+        at += 2 if next_is('@') else 1
     if next_is('('):
-        at = closing(values, at)
+        at = past_brackets(values, at)
     while next_is(':', 'extends', ',', '.'):
-        at += 1
-        parents.append(''.join(values[at:at + 1]))
-        at += 1
+        parents.append(word(values, at + 1))
+        at += 2
         if next_is('<'):
             at = past_generics(values, at)
         if next_is('('):
-            at = closing(values, at)
+            at = past_brackets(values, at)
     return name, parents, at
 
 
 def declarations(values):
     for at, value in enumerate(values):
-        if value in ('class', 'object') and values[max(at - 1, 0):at] != ['::']:
+        if value in ('class', 'object') and word(values, at - 1) != '::':
             name, parents, end = class_header(values, at + 1)
-            if values[end:end + 1] == ['{']:
-                end = closing(values, end)
+            if word(values, end) == '{':
+                end = past_brackets(values, end)
             yield name, parents, at, end
 
 
-def our_exceptions(streams):
-    classes = [(name, parents) for values in streams for name, parents, _, _ in declarations(values)]
+def our_exceptions(classes):
     ours = set()
     while more := {name for name, parents in classes
                    if name and name not in ours and any(is_exception(parent, ours) for parent in parents)}:
@@ -169,43 +229,56 @@ def our_exceptions(streams):
     return ours
 
 
-def is_thrown(values, at):
-    while at > 1 and values[at - 1] == '.':
-        at -= 2
-    before = values[max(at - 2, 0):at]
-    return before[-1:] == ['throw'] or before == ['throw', 'new']
-
-
-def refused(values, ours):
-    spans = [(start, end) for _, parents, start, end in declarations(values)
-             if any(is_exception(parent, ours) for parent in parents)]
+def two_parameter_preconditions(values):
     for at, value in enumerate(values):
+        name = word(values, at + 1)
+        if value == 'fun' and name in PRECONDITIONS and word(values, at + 2) == '(':
+            if sum(':' in argument for argument in arguments(values, at + 2)[0]) == 2:
+                yield name
+
+
+def is_thrown(values, at):
+    while word(values, at - 1) == '.':
+        at -= 2
+    return word(values, at - 1) == 'throw' or (word(values, at - 1), word(values, at - 2)) == ('new', 'throw')
+
+
+def refused_positions(values, aliases, ours, paired):
+    spans = [(start, end) for _, parents, start, end in declarations(values)
+             if any(is_exception(resolve(parent, aliases), ours) for parent in parents)]
+    yield from (start for start, _ in spans if word(values, start - 1) == 'data')
+    for at in range(len(values)):
+        name = resolve(word(values, at), aliases)
         inside = any(start <= at < end for start, end in spans)
-        before = values[max(at - 1, 0):at]
-        if inside and value == 'override' and ''.join(values[at + 2:at + 3]) in OVERRIDDEN:
+        before = word(values, at - 1)
+        if inside and name == 'override' and word(values, at + 2) in OVERRIDDEN:
             yield at
-        if before == ['::'] and (value in DIRECT or is_exception(value, ours)):
+        if before == '::' and (name in FAILING_FUNCTIONS or name not in ours and is_exception(name, ours)):
             yield at
-        if values[at + 1:at + 2] != ['('] or before in (['class'], ['fun']):
+        opening = past_generics(values, at + 1) if word(values, at + 1) == '<' else at + 1
+        if word(values, opening) != '(' or before in ('class', 'fun'):
             continue
-        given, after = arguments(values, at + 1)
-        if value in DIRECT and is_kotlin_call(values, at):
+        given, after = arguments(values, opening)
+        named = {argument[0]: argument[2:] for argument in given if is_named(argument)}
+        if name in FAILING_FUNCTIONS and is_kotlin_call(values, at):
             if not all(map(is_fixed, map(unnamed, given))):
                 yield at
-        elif value in LAZY and is_kotlin_call(values, at):
-            if values[after:after + 1] == ['{']:
-                message = values[after:closing(values, after)]
+        elif name in PRECONDITIONS and is_kotlin_call(values, at) or name == JDK_PRECONDITION:
+            if word(values, after) == '{':
+                message = values[after:past_brackets(values, after)]
+            elif 'lazyMessage' in named:
+                message = named['lazyMessage']
             elif len(given) == 2:
                 message = unnamed(given[1])
+                if name in paired and message[:1] != ['{'] and '::' not in message:
+                    continue
             else:
                 continue
-            if not is_fixed_lambda(message):
+            if not (is_fixed_lambda(message) or name == JDK_PRECONDITION and is_fixed(message)):
                 yield at
-        elif (is_exception(value, ours) or value[:1].isupper() and is_thrown(values, at)
-              or inside and value == 'super'):
-            if len(given) == 2:
-                given = given[:1]
-            if not all(map(is_fixed, given)):
+        elif (name not in ours and (is_exception(name, ours) or name[:1].isupper() and is_thrown(values, at))
+              or inside and name == 'super'):
+            if not all(map(is_fixed, message_arguments(given, named))):
                 yield at
 
 
@@ -216,11 +289,19 @@ def problems(root=ROOT):
         text = path.read_text(encoding='utf-8')
         streams = []
         tokenize(text, streams)
-        sources.append((path.relative_to(root).as_posix(), text, streams))
-    ours = our_exceptions([[value for value, _ in stream] for _, _, streams in sources for stream in streams])
+        values = [[token.value for token in stream] for stream in streams]
+        sources.append((path.relative_to(root).as_posix(), text, streams, values))
+    typealiases = dict(pair for *_, values in sources for stream in values for pair in type_aliases(stream))
+    aliases = [{**typealiases, **dict(pair for stream in values for pair in import_aliases(stream))}
+               for *_, values in sources]
+    ours = our_exceptions([(name, [resolve(parent, names) for parent in parents])
+                           for (*_, values), names in zip(sources, aliases)
+                           for stream in values for name, parents, _, _ in declarations(stream)])
+    paired = {name for *_, values in sources for stream in values for name in two_parameter_preconditions(stream)}
     found = []
-    for name, text, streams in sources:
-        offsets = [stream[at][1] for stream in streams for at in refused([value for value, _ in stream], ours)]
+    for (name, text, streams, values), names in zip(sources, aliases):
+        offsets = [stream[at].offset for stream, plain in zip(streams, values)
+                   for at in refused_positions(plain, names, ours, paired)]
         lines = text.split('\n')
         for number in sorted({text.count('\n', 0, offset) + 1 for offset in offsets}):
             found.append(f'{name}:{number}: message not fixed text: {lines[number - 1].strip()}')
@@ -228,16 +309,7 @@ def problems(root=ROOT):
 
 
 def main():
-    if sys.argv[1:] in (['-h'], ['--help']):
-        argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
-                                formatter_class=argparse.RawDescriptionHelpFormatter).print_help()
-        return 0
-    found = problems()
-    if found:
-        print('\n'.join(found), file=sys.stderr)
-        return 1
-    print('message guard: ok')
-    return 0
+    return run_guard('message', DESCRIPTION, problems)
 
 
 if __name__ == '__main__':

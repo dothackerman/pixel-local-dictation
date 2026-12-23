@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 
-import argparse
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'checks'))
-from kotlin_source import app_sources, code
+from kotlin_source import app_sources, code, run_guard
 
 ROOT = Path(__file__).resolve().parents[1]
 DESCRIPTION = 'App source rule: only the diagnostics module logs. Device tests and host tests are not app sources.'
-EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
 DIAGNOSTICS = 'app/src/main/kotlin/ch/og/dictation/diagnostics/Diagnostics.kt'
 
 RULES = {name: re.compile(pattern) for name, pattern in {
@@ -36,16 +34,7 @@ def problems(root=ROOT):
 
 
 def main():
-    if sys.argv[1:] in (['-h'], ['--help']):
-        argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
-                                formatter_class=argparse.RawDescriptionHelpFormatter).print_help()
-        return 0
-    found = problems()
-    if found:
-        print('\n'.join(found), file=sys.stderr)
-        return 1
-    print('log guard: ok')
-    return 0
+    return run_guard('log', DESCRIPTION, problems)
 
 
 if __name__ == '__main__':

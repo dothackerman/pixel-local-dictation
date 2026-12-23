@@ -89,12 +89,54 @@ class GuardTests(unittest.TestCase):
                      'class Lost(val what: String) : Exception() { override fun toString() = what }'):
             self.refused(line)
 
-    def test_an_exception_of_our_own_is_checked_where_it_is_thrown_whatever_its_name(self):
-        declared = ('class Lost(reason: String = "lost") : IllegalStateException("lost")\n'
-                    'class Gone : Lost()\nthrow Gone(text)')
-        self.assertEqual([f'{SOURCE}:4: message not fixed text: throw Gone(text)'], self.found(declared))
+    def refused_after(self, *declarations, call):
+        number = len(declarations) + 2
+        with self.subTest(call=call, declarations=declarations):
+            self.assertEqual([f'{SOURCE}:{number}: message not fixed text: {call}'],
+                             self.found('\n'.join([*declarations, call])))
+
+    def passes(self, *lines):
+        with self.subTest(lines=lines):
+            self.assertEqual([], self.found('\n'.join(lines)))
+
+    def test_explicit_type_arguments_hide_nothing(self):
+        for line in ('requireNotNull<String>(y) { x }', 'checkNotNull<Any>(y) { "a $x" }',
+                     'kotlin.requireNotNull<Map<String, List<Int>>>(y, { x })', 'throw Lost<String>(x)'):
+            self.refused(line)
+        self.passes('requireNotNull<String>(y) { "fixed" }', 'val small = size < limit && limit > (x)')
+
+    def test_an_alias_of_a_library_exception_or_of_a_checked_function_is_checked(self):
+        self.refused_after('typealias Lost = IllegalStateException', call='val a = Lost(text)')
+        self.refused_after('typealias lost<T> = java.io.IOException', call='val a = lost(text)')
+        self.refused_after('import java.io.IOException as Boom', call='val a = Boom(text)')
+        self.refused_after('import kotlin.error as fail', call='fail(text)')
+        self.passes('typealias Lost = IllegalStateException', 'throw Lost("fixed")')
+
+    def test_the_jdk_not_null_check_takes_only_fixed_text(self):
+        for line in ('Objects.requireNonNull(y, x)', 'java.util.Objects.requireNonNull(y) { x }',
+                     'requireNonNull(y, "lost $x")'):
+            self.refused(line)
+        self.passes('Objects.requireNonNull(y)', 'Objects.requireNonNull(y, "fixed")', 'requireNonNull(y) { "fixed" }')
+
+    def test_named_arguments_and_a_function_of_our_own_raise_no_false_alarm(self):
+        self.passes('throw IOException(message = "fixed")', 'error(message = "fixed")',
+                    'require(lazyMessage = { "a" }, value = ok)', 'throw IOException(cause = e, message = "fixed")')
+        self.passes('fun check(left: Int, right: Map<String, Int>) = Unit', 'val c = check(a, b)')
+        for line in ('require(lazyMessage = { x }, value = ok)', 'throw IOException(message = x)',
+                     'throw IOException(cause = e, message = x)'):
+            self.refused(line)
+        self.refused_after('fun check(left: Int, right: Int) = Unit', call='check(a, { x })')
+
+    def test_an_exception_of_our_own_carries_any_values_beside_its_fixed_message(self):
+        declared = 'class Rejected(val keys: List<String>) : IllegalArgumentException("rejected")'
+        self.passes(declared, 'throw Rejected(keys)', 'val a = Rejected(unknown.toList())')
+        self.passes(declared, 'class Worse(keys: List<String>) : Rejected(keys)', 'throw Worse(keys)')
+        self.passes(declared, 'typealias Refused = Rejected', 'throw Refused(keys)')
+        self.refused('data class Lost(val what: String) : Exception("lost")')
+
+    def test_a_library_exception_is_checked_where_it_is_thrown_whatever_its_name(self):
         self.refused('throw Unheard(text)')
-        self.assertEqual([], self.found('class Lost : Exception("lost")\nthrow Lost()'))
+        self.passes('class Lost : Exception("lost")', 'throw Lost()')
 
     def test_a_reference_that_passes_a_message_in_is_refused(self):
         for line in ('value.orElseThrow(::IllegalStateException)', 'reasons.forEach(::error)'):

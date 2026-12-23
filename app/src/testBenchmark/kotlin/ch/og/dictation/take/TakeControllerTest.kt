@@ -83,7 +83,7 @@ class TakeControllerTest {
             return TakeScheduler.Cancellable { synchronized(queue) { queue.removeAll { it.action === action } } }
         }
         override val executor = Executor { add(0, it) }
-        override fun checkThread(what: String) { check(!wrongThread && Thread.currentThread() === thread) { "$what off the take's thread" } }
+        override fun checkThread() { check(!wrongThread && Thread.currentThread() === thread) { "take call off the take's thread" } }
         fun drain() { while (true) (next(synchronized(queue) { now }) ?: return).action.run() }
         fun advance(ms: Long) {
             val end = synchronized(queue) { now } + ms

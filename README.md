@@ -49,7 +49,7 @@ Audio stays in memory and is discarded after the take; the release build never w
 
 The logs, traces and error reports the app writes contain no take text, dictionary terms, audio or editor identity. App code logs only through one diagnostics module, which takes a fixed event name with booleans, numbers and opaque ids, and writes an exception as its class and stack frames, never its message.
 
-A crash is different: Android writes its own entry, exception message included, and the app cannot stop it, so it installs no crash handler. Instead, every exception message written in app code is fixed text, which the host gate checks. A library's own exception may still quote the input it failed on.
+A crash is different: Android writes its own entry, exception message included, and the app cannot stop it, so it installs no crash handler. Instead, every exception message written in app code is fixed text, which the host checks enforce for the forms listed by `python3 tools/message_guard.py --help`. A library's own exception may still quote the input it failed on.
 
 Personal recordings, transcripts, dictionaries, signing credentials and evaluation evidence stay outside Git. Private lab files belong in gitignored `corpus/`; do not include them in issues or pull requests.
 

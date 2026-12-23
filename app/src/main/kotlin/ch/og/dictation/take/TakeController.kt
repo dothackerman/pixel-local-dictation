@@ -478,7 +478,7 @@ class TakeController(
     }
 
     private fun commitForSession(record: Take, token: Long?, text: String, allowed: () -> Boolean = { true }, onAttempt: () -> Unit): Boolean {
-        scheduler.checkThread("commit")
+        scheduler.checkThread()
         rotationEvent(RotationEvent.COMMIT_ATTEMPT)
         val result = commitToInput(Insertion(session, token, text, allowed, requireLive = record.heldForRotation),
             EditorAccess(editor.live(), { editor.live() }, { it.textBeforeCursor(1) },

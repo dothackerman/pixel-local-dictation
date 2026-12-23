@@ -13,11 +13,14 @@ class ModelFiles(val assets: AssetManager?, private val dir: String, private val
     fun onnx(stem: String): String {
         val hits = names.filter { it.contains(stem) && it.endsWith(".onnx") }
         val pick = hits.singleOrNull() ?: hits.singleOrNull { it.contains(".int8.") }
-        return "$dir/" + requireNotNull(pick) { "no unique .onnx file for the stem in the model directory" }
+        return "$dir/" + (pick ?: absent("*$stem*.onnx"))
     }
 
-    fun tokens(): String = "$dir/" + requireNotNull(names.singleOrNull { it.endsWith("tokens.txt") }) { "no tokens.txt in the model directory" }
-    fun suffixed(suffix: String): String = "$dir/" + requireNotNull(names.singleOrNull { it.endsWith(suffix) }) { "no unique file with the suffix in the model directory" }
+    fun tokens(): String = "$dir/" + (names.singleOrNull { it.endsWith("tokens.txt") } ?: absent("tokens.txt"))
+    fun suffixed(suffix: String): String = "$dir/" + (names.singleOrNull { it.endsWith(suffix) } ?: absent("*$suffix"))
     fun file(name: String): String = "$dir/$name"
     fun root(): String = dir
+
+    private fun absent(pattern: String): Nothing =
+        throw ConfigurationRejected(Fault.NO_UNIQUE_FILE, listOf(pattern), dir, names)
 }
