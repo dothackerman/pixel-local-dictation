@@ -1,16 +1,18 @@
+import contextlib
+import io
 import random
 import subprocess
 import sys
 
 from reference_transcripts import run, sherpa, vote
-from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, restore_reasons
+from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, stored
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured
 
 FIRST, SECOND, THIRD = sherpa.Cohere.name, 'second-model', 'third-model'
 
 
 def reasons(take):
-    return restore_reasons(take.state.review_reasons or [])
+    return restore(take.state.review).reasons if take.state.review else []
 
 
 def untimed(text):
@@ -35,7 +37,7 @@ def timed(text, start=0.0):
 class VoteTests(VoteWorkspace):
     def review(self):
         [take] = self.corpus.review_queue()
-        return restore(take.state.review)
+        return restore(take.state.review).parts
 
     def test_three_models_that_agree_give_a_reference_transcript_with_raw_punctuation_and_casing(self):
         self.add_takes('one')
@@ -112,6 +114,10 @@ class VoteTests(VoteWorkspace):
         self.assertEqual(self.alternatives(), ['run', [
             ('5km', [FIRST]), ('9 km', [SECOND]), ('5 kilometer', [THIRD])], 'now'])
 
+    def test_no_take_is_queued_without_a_reason(self):
+        with self.assertRaisesRegex(ValueError, 'no reason to queue the take'):
+            stored([AgreedText('made up')], [])
+
     def test_fewer_than_three_outputs_are_never_accepted(self):
         self.add_takes('one')
         self.heard(FIRST, timed('All clear.'), [])
@@ -185,9 +191,40 @@ class VoteTests(VoteWorkspace):
             DisputedSlot(0.03125, 0.046875, [Alternative('blue', [SECOND, THIRD]), Alternative('red', [FIRST])]),
             AgreedText('door.')])
         [take] = self.corpus.review_queue()
-        self.assertEqual(take.state.review[1], {'start': 0.03125, 'end': 0.046875, 'alternatives': [
+        self.assertEqual(take.state.review['parts'][1], {'start': 0.03125, 'end': 0.046875, 'alternatives': [
             {'text': 'blue', 'models': [SECOND, THIRD]}, {'text': 'red', 'models': [FIRST]}],
             'delete_preselected': False})
+
+
+FAMILIES = {
+    'fractions': (Reason.NUMBER, {
+        'en': ('a third of it', 'two thirds', 'three quarters', 'a fifth', 'a hundredth', 'by halves'),
+        'de': ('ein drittel davon', 'ein viertel', 'dreiviertel voll', 'ein fünftel', 'zwei achtel',
+               'ein hundertstel', 'ein zwanzigstel', 'die hälfte', 'anderthalb', 'zweieinhalb')}),
+    'multiples': (Reason.NUMBER, {
+        'en': ('once a day', 'twice a day', 'thrice', 'double it', 'tripled', 'a twofold rise', 'a hundredfold'),
+        'de': ('zweimal am tag', 'einmal', 'dreimal', 'hundertmal', 'ein zweifaches', 'dreifach', 'doppelt so viel',
+               'das ist einmalig')}),
+    'collective numbers': (Reason.NUMBER, {
+        'en': ('hundreds of them', 'dozens', 'thousands', 'millions', 'the nineties', 'in her twenties', 'zeroes'),
+        'de': ('hunderte', 'dutzende', 'tausende', 'die neunziger', 'zu zweit', 'zu dritt', 'neunzehnhundert',
+               'zwo', 'millionen', 'zweihunderttausend')}),
+    'ordinals and ordinal adverbs': (Reason.NUMBER, {
+        'en': ('the zeroth case', 'firstly', 'secondly', 'thirdly', 'fourthly', 'the fortieth'),
+        'de': ('erstens', 'zweitens', 'drittens', 'zwanzigstens', 'der erste', 'die dritte', 'am siebten')}),
+    'units': (Reason.UNIT, {
+        'en': ('a ton', 'an inch', 'an ounce', 'a gram', 'some watts', 'a few feet', 'a pound', 'two tonnes',
+               'a square metre', 'some kilowatts', 'a gallon', 'per kilobyte'),
+        'de': ('ein pfund', 'viele tonnen', 'pro quadratmeter', 'ein stundenkilometer', 'ein kubikzentimeter',
+               'ein paar kilowattstunden', 'eine viertelstunde', 'ein megahertz', 'eine unze', 'die arbeitsstunden')}),
+    'weekdays and months': (Reason.DATE, {
+        'en': ('mondays', "monday's meeting", 'on saturdays', 'early september', 'sunday evening'),
+        'de': ('am freitagabend', 'montags', 'am montagmorgen', 'im jänner', 'am ostersonntag', 'anfang mai',
+               'die maifeier', 'ein aprilabend', 'im feber', 'jeden sonnabend')})}
+PLAIN = {
+    'en': ('the blue ones', 'give me the key', 'send it today', 'a twin room', 'we often went there', 'you may go'),
+    'de': ('ein haus und eine tür', 'erst dann', 'ganz einfach', 'das war einst so', 'wir sind einig',
+           'ein gutes programm', 'der parameter', 'der ton ist gut', 'die montage', 'mais und eier', 'eine einzige sache')}
 
 
 class SilenceTests(VoteWorkspace):
@@ -197,7 +234,7 @@ class SilenceTests(VoteWorkspace):
             self.heard(name, *[timed(text, start) for text, start in zip(segments, (0.0, 0.25))])
         vote.vote_corpus(self.corpus)
         [take] = self.corpus.review_queue()
-        return restore(take.state.review), reasons(take)
+        return restore(take.state.review).parts, reasons(take)
 
     def preselected(self, parts):
         return [[choice.text for choice in part.alternatives] for part in parts
@@ -220,6 +257,15 @@ class SilenceTests(VoteWorkspace):
         parts, why = self.heard_per_model(['all clear', ''])
         self.assertEqual((self.preselected(parts), why), ([], [Reason.MISSING_OUTPUT]))
 
+    def test_words_one_model_adds_inside_a_segment_are_preselected_for_deletion(self):
+        for lone in range(3):
+            with self.subTest(lone=lone):
+                self.setUp()
+                parts, why = self.heard_per_model(
+                    *[['all clear thank you' if model == lone else 'all clear', ''] for model in range(3)])
+                self.assertEqual(self.preselected(parts), [['', 'thank you']])
+                self.assertEqual(why, [Reason.TEXT_OVER_SILENCE, Reason.DISPUTED])
+
     def test_a_filler_is_silence(self):
         parts, _ = self.heard_per_model(['thank you', ''], ['um', ''], ['', ''])
         self.assertEqual(self.preselected(parts), [['', 'thank you']])
@@ -241,9 +287,43 @@ class TriggerTests(TriggerWorkspace):
                  'the fortieth time', 'half of it')
         self.assertEqual(self.reasons_after_the_vote(*texts), dict.fromkeys(texts, [Reason.NUMBER]))
 
+    def assert_family_is_queued(self, name):
+        reason, texts = FAMILIES[name]
+        for language, spoken in texts.items():
+            with self.subTest(language=language):
+                self.setUp()
+                voted = self.reasons_after_the_vote(*spoken, language=language)
+                self.assertEqual([text for text, found in voted.items() if reason not in found], [])
+
+    def test_fractions_are_numbers(self):
+        self.assert_family_is_queued('fractions')
+
+    def test_multiples_are_numbers(self):
+        self.assert_family_is_queued('multiples')
+
+    def test_collective_numbers_are_numbers(self):
+        self.assert_family_is_queued('collective numbers')
+
+    def test_ordinals_and_ordinal_adverbs_are_numbers(self):
+        self.assert_family_is_queued('ordinals and ordinal adverbs')
+
+    def test_units_are_found_alone_and_in_compounds(self):
+        self.assert_family_is_queued('units')
+
+    def test_weekdays_and_months_are_dates_in_every_form(self):
+        self.assert_family_is_queued('weekdays and months')
+
+    def test_words_that_only_look_covered_queue_nothing(self):
+        for language, spoken in PLAIN.items():
+            with self.subTest(language=language):
+                self.setUp()
+                voted = self.reasons_after_the_vote(*spoken, language=language)
+                self.assertEqual({text: found for text, found in voted.items() if found}, {})
+
     def test_a_unanimous_take_with_a_name_is_queued(self):
         names = ('we met Keller there', 'ask the Kubernetes team', 'see you. then call Anna', 'a chat with "Bob" later',
-                 'Mr. Smith left', 'talk to GitHub')
+                 'Mr. Smith left', 'talk to GitHub', 'ask my iPhone', 'macOS froze', 'iPhone sales rose',
+                 'it was us vs. Them', 'fruit etc. Apple', 'that is, i.e. Claude')
         plain = ('Then we left.', 'we left. Then we ate', 'and I think I\'m right', 'Was it late? Yes it was!')
         voted = self.reasons_after_the_vote(*names, *plain)
         self.assertEqual(voted, {**dict.fromkeys(names, [Reason.NAME]), **dict.fromkeys(plain, [])})
@@ -257,8 +337,12 @@ class TriggerTests(TriggerWorkspace):
         self.assertEqual(reasons(take), [Reason.NAME])
 
     def test_german_capitals_are_no_names(self):
-        self.assertEqual(self.reasons_after_the_vote('wir öffnen die Tür', language='de'),
-                         {'wir öffnen die Tür': []})
+        self.assertEqual(self.reasons_after_the_vote('wir öffnen die Tür', 'Die Tür ist auf', language='de'),
+                         {'wir öffnen die Tür': [], 'Die Tür ist auf': []})
+
+    def test_a_capital_inside_a_german_word_is_a_technical_term(self):
+        self.assertEqual(self.reasons_after_the_vote('wo ist mein iPhone', language='de'),
+                         {'wo ist mein iPhone': [Reason.NAME]})
 
     def reported(self, *languages):
         self.add_takes('one')
@@ -323,7 +407,7 @@ ALIKE = (
 
 
 class AgreementTests(VoteWorkspace):
-    def settled_after_the_vote(self, cases):
+    def disputed_after_the_vote(self, cases):
         names = [f'{number:03}' for number in range(len(cases))]
         for language in sorted({language for language, _ in cases}):
             self.add_takes(*[name for name, case in zip(names, cases) if case[0] == language],
@@ -339,11 +423,11 @@ class AgreementTests(VoteWorkspace):
                 for position in range(3)]
 
     def test_a_dissenter_in_any_position_keeps_a_take_from_being_accepted(self):
-        voted = self.settled_after_the_vote(self.with_one_dissenter(DIFFERENT))
+        voted = self.disputed_after_the_vote(self.with_one_dissenter(DIFFERENT))
         self.assertEqual([case for case, disputed in voted if not disputed], [])
 
     def test_only_the_listed_differences_are_ignored(self):
-        voted = self.settled_after_the_vote(self.with_one_dissenter(ALIKE))
+        voted = self.disputed_after_the_vote(self.with_one_dissenter(ALIKE))
         self.assertEqual([case for case, disputed in voted if disputed], [])
 
     def test_random_takes_are_disputed_exactly_when_more_than_the_writing_differs(self):
@@ -372,7 +456,7 @@ class AgreementTests(VoteWorkspace):
             texts = [' '.join(rewrite(word) if word in words else word for word in version if word)
                      for version in versions]
             cases.append(('en', texts, differs))
-        voted = self.settled_after_the_vote([(language, texts) for language, texts, _ in cases])
+        voted = self.disputed_after_the_vote([(language, texts) for language, texts, _ in cases])
         self.assertEqual([texts for (_, texts, differs), (_, disputed) in zip(cases, voted)
                           if disputed != differs], [])
 
@@ -384,7 +468,7 @@ class CommandTests(VoteWorkspace):
             self.heard(model, untimed('private words'), [], untimed('private words'), [])
 
     def run_command(self):
-        return captured(vote.main, [], corpus=self.folder)
+        return captured(vote.main, ['--no-dictionary'], corpus=self.folder)
 
     def test_the_summary_counts_takes_and_prints_no_transcript(self):
         self.two_takes()
@@ -392,6 +476,23 @@ class CommandTests(VoteWorkspace):
         self.assertEqual(status, 0)
         self.assertIn('2 accepted, 0 queued for review, 0 already settled, 0 not transcribed, 0 failed', output)
         self.assertNotIn('private', output)
+
+    def test_the_command_refuses_to_vote_until_told_about_the_dictionary(self):
+        self.two_takes()
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), self.assertRaises(SystemExit) as stop:
+            vote.main([], corpus=self.folder)
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn('--dictionary FILE, or --no-dictionary', output.getvalue())
+        self.assertIn('accepted unseen', output.getvalue())
+        self.assertEqual([take.state.reference_transcript for take in self.corpus.takes()], [None, None])
+        self.assertEqual(self.corpus.review_queue(), [])
+
+    def test_a_dictionary_and_no_dictionary_at_once_are_wrong_usage(self):
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), self.assertRaises(SystemExit) as stop:
+            vote.main(['--no-dictionary', '--dictionary', 'terms.txt'], corpus=self.folder)
+        self.assertEqual(stop.exception.code, 2)
 
     def test_the_dictionary_is_a_file_named_on_the_command_line(self):
         self.two_takes()

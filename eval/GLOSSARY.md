@@ -9,7 +9,7 @@ All **Collected takes** pulled to the laptop, each with its **Take record** and,
 _Avoid_: dataset, test set, personal data
 
 **Reference transcript**:
-The text the owner meant to say in a **Collected take**, settled either because the **Reference models** agree or by the owner in review.
+The text the owner meant to say in a **Collected take**, settled either by the owner in review, or without them when the **Reference models** agree and nothing in the take needs a person to check it.
 _Avoid_: ground truth, gold, label
 
 **Reference model**:

@@ -23,8 +23,7 @@ class TakeState:
     model_outputs: dict = field(default_factory=dict)
     reference_transcript: str | None = None
     segments: list | None = None
-    review: list | None = None
-    review_reasons: list | None = None
+    review: dict | None = None
 
     def encode(self):
         return _encode(asdict(self))
@@ -176,15 +175,13 @@ class OwnerCorpus:
         if not isinstance(text, str):
             raise CorpusError(take_id + ': no Reference transcript to accept')
         path, state = self._state(take_id)
-        self._store(path, replace(state, reference_transcript=text, review=None, review_reasons=None).encode())
+        self._store(path, replace(state, reference_transcript=text, review=None).encode())
 
-    def queue_for_review(self, take_id, review, reasons):
-        if not reasons:
-            raise CorpusError(take_id + ': no reason to queue it')
+    def queue_for_review(self, take_id, review):
         path, state = self._state(take_id)
         if state.reference_transcript is not None:
             raise CorpusError(take_id + ': already has a Reference transcript')
-        self._store(path, replace(state, review=review, review_reasons=reasons).encode())
+        self._store(path, replace(state, review=review).encode())
 
     def review_queue(self):
         return [take for take in self.takes()

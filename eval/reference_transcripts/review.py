@@ -34,15 +34,20 @@ class DisputedSlot:
     delete_preselected: bool = False
 
 
-def restore_reasons(reasons):
-    return [Reason(reason) for reason in reasons]
+@dataclass(frozen=True)
+class Review:
+    parts: list
+    reasons: list
 
 
-def stored(parts):
-    return [asdict(part) for part in parts]
+def stored(parts, reasons):
+    if not reasons:
+        raise ValueError('no reason to queue the take')
+    return {'parts': [asdict(part) for part in parts], 'reasons': [Reason(reason) for reason in reasons]}
 
 
 def restore(review):
-    return [DisputedSlot(part['start'], part['end'], [Alternative(**choice) for choice in part['alternatives']],
-                         part['delete_preselected'])
-            if 'alternatives' in part else AgreedText(**part) for part in review]
+    parts = [DisputedSlot(part['start'], part['end'], [Alternative(**choice) for choice in part['alternatives']],
+                          part['delete_preselected'])
+             if 'alternatives' in part else AgreedText(**part) for part in review['parts']]
+    return Review(parts, [Reason(reason) for reason in review['reasons']])

@@ -442,7 +442,7 @@ class SettlingTests(Workspace):
         self.corpus.add_batch(self.batch)
 
     def test_an_accepted_take_leaves_the_review_queue(self):
-        self.corpus.queue_for_review('one', [{'text': 'made up'}], ['disputed'])
+        self.corpus.queue_for_review('one', {'parts': [{'text': 'made up'}]})
         self.assertEqual([take.id for take in self.corpus.review_queue()], ['one'])
         self.corpus.accept_reference_transcript('one', 'made up words')
         self.assertEqual(self.corpus.review_queue(), [])
@@ -453,15 +453,10 @@ class SettlingTests(Workspace):
         self.assertEqual(self.corpus.take('one').state.model_outputs,
                          {'plain': {'language': 'en'}, 'detecting': {'language': 'en', 'reported_language': 'de'}})
 
-    def test_no_take_is_queued_without_a_reason(self):
-        with self.assertRaisesRegex(store.CorpusError, 'one: no reason to queue it'):
-            self.corpus.queue_for_review('one', [{'text': 'made up'}], [])
-        self.assertEqual(self.corpus.review_queue(), [])
-
     def test_neither_queueing_nor_accepting_nothing_clears_a_reference_transcript(self):
         self.corpus.accept_reference_transcript('one', 'made up words')
         with self.assertRaisesRegex(store.CorpusError, 'one: already has a Reference transcript'):
-            self.corpus.queue_for_review('one', [{'text': 'other words'}], ['disputed'])
+            self.corpus.queue_for_review('one', {'parts': [{'text': 'other words'}]})
         with self.assertRaisesRegex(store.CorpusError, 'one: no Reference transcript to accept'):
             self.corpus.accept_reference_transcript('one', None)
         self.assertEqual(self.corpus.take('one').state.reference_transcript, 'made up words')

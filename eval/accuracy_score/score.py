@@ -96,7 +96,7 @@ def align(reference, hypothesis):
     return result
 
 
-def _listed_words(dictionary, language):
+def listed_words(dictionary, language):
     listed = set()
     for entry in dictionary:
         words = normalise(entry, language)
@@ -109,7 +109,7 @@ def _listed_words(dictionary, language):
 def score_text(reference, hypothesis, language, dictionary=()):
     r, h = normalise(reference, language), normalise(hypothesis, language)
     alignment = align(r, h)
-    listed = _listed_words(dictionary, language)
+    listed = listed_words(dictionary, language)
     strict = listed - STOP_WORDS
     result = dict(revision=REVISION, errors=0, words=len(r), listed_errors=0,
                   number_format_errors=0, other_errors=0,
@@ -146,7 +146,7 @@ def score_guard(reference, hypothesis, control, language, dictionary=()):
     dictionary = tuple(dictionary)
     result = score_text(reference, hypothesis, language, dictionary)
     baseline = score_text(reference, control, language, dictionary)
-    listed = _listed_words(dictionary, language)
+    listed = listed_words(dictionary, language)
 
     def occurrences(scored, words):
         found = Counter()

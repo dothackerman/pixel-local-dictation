@@ -21,7 +21,7 @@ DESCRIPTION = ('The vote aligns the stored Reference model outputs of every Coll
                'on which three models agree everywhere gets its Reference transcript, unless it holds a number, date, '
                'unit, name or Listed term, or a model reports another language than its Take record. Every other '
                'transcribed take goes to the Review queue with its reasons. Settled takes are left alone. Calls no '
-               'model.')
+               'model. Takes --dictionary FILE or --no-dictionary.')
 EXIT_STATUS = ('Exit status: 0 no take failed; 1 a take failed, or the Owner corpus or the Dictionary could not be '
                'read; 2 wrong usage.')
 
@@ -89,7 +89,7 @@ def _vote_take(corpus, take, clocks, dictionary):
         return 'unheard'
     parts = _vote(take, clocks)
     if reasons := _reasons(take, parts, dictionary):
-        corpus.queue_for_review(take.id, review.stored(parts), reasons)
+        corpus.queue_for_review(take.id, review.stored(parts, reasons))
         return 'queued'
     corpus.accept_reference_transcript(take.id, ' '.join(part.text for part in parts))
     return 'accepted'
@@ -239,16 +239,21 @@ def _slot(heard, alternatives, clocks, segment):
     start, end = next((span for clock in clocks
                        if clock in heard and (span := heard[clock].span(alternatives[clock]))),
                       (segment['start'], segment['end']))
-    lone_text = len(heard) > 1 and sum(bool(one.tokens) for one in heard.values()) == 1
+    lone_text = len(heard) > 1 and sum(map(bool, alternatives.values())) == 1
     return DisputedSlot(start, end, [Alternative(heard[models[0]].text(alternatives[models[0]]), models)
                                      for models in ordered], lone_text)
 
 
 def main(argv=None, corpus=store.CORPUS):
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS)
-    parser.add_argument('--dictionary', type=Path,
-                        help='the Dictionary, one entry per line; takes with a Listed term go to the Review queue')
+    told = parser.add_mutually_exclusive_group()
+    told.add_argument('--dictionary', type=Path, metavar='FILE',
+                      help='the Dictionary, one entry per line; takes with a Listed term go to the Review queue')
+    told.add_argument('--no-dictionary', action='store_true', help='there is no Dictionary')
     args = parser.parse_args(argv)
+    if not args.dictionary and not args.no_dictionary:
+        parser.error('say --dictionary FILE, or --no-dictionary if there is none: without the Dictionary a take that '
+                     'matches it would be accepted unseen')
     try:
         dictionary = args.dictionary.read_text(encoding='utf-8').splitlines() if args.dictionary else ()
     except (OSError, ValueError):
