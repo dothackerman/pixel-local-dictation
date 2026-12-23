@@ -28,7 +28,8 @@ class TakeRecordStoreTest {
     private val clock = SetClock()
     private val io = ManualExecutor()
     private val failures = mutableListOf<Exception>()
-    private val store = TakeRecordStore(root, clock, io) { failures += it }
+    private val removalFailures = mutableListOf<Exception>()
+    private val store = TakeRecordStore(root, clock, io, { failures += it }, { removalFailures += it })
     private val record = TakeRecord(TakeRecordOutcome.STOP, inserted = true)
 
     @After fun tearDown() { folder.deleteRecursively() }
@@ -93,6 +94,63 @@ class TakeRecordStoreTest {
         File(root, "take-records-2026-12.jsonl").writeText("{\"sche")
         takeAt("2026-12-23T06:00:00Z")
         assertEquals("stop", JSONObject(files().values.single()).getString("take.outcome"))
+    }
+
+    private fun monthFiles(vararg months: String) {
+        root.mkdirs()
+        for (month in months) File(root, "take-records-$month.jsonl").writeText("{}\n")
+    }
+
+    private fun months() = files().keys.map { it.removePrefix("take-records-").removeSuffix(".jsonl") }.sorted()
+
+    @Test fun filesOfMonthsBeforeTheRetentionAreRemovedWhenATakeIsRecorded() {
+        monthFiles("2025-12", "2026-07", "2026-08")
+        takeAt("2026-12-23T06:00:00Z")
+        assertEquals(listOf("2026-12"), months())
+    }
+
+    @Test fun theFileExactlyThreeMonthsBackIsKeptAndTheOneBeforeItRemoved() {
+        monthFiles("2026-08", "2026-09")
+        takeAt("2026-12-01T00:00:00Z")
+        assertEquals(listOf("2026-09", "2026-12"), months())
+    }
+
+    @Test fun monthsAreCountedAcrossTheTurnOfAYear() {
+        monthFiles("2025-12", "2026-09", "2026-10", "2026-11", "2026-12")
+        takeAt("2026-12-31T23:00:00Z")
+        assertEquals(listOf("2026-10", "2026-11", "2026-12", "2027-01"), months())
+    }
+
+    @Test fun aClockSetBackRemovesNoLaterMonth() {
+        monthFiles("2025-11", "2026-01", "2026-12")
+        takeAt("2026-03-15T12:00:00Z")
+        assertEquals(listOf("2026-01", "2026-03", "2026-12"), months())
+    }
+
+    @Test fun aFileNotNamedAfterAMonthIsLeftAlone() {
+        root.mkdirs()
+        val others = listOf("take-records-2020-13.jsonl", "take-records-2020-01.jsonl.bak", "take-records.jsonl",
+            "take-records-20-01.jsonl", "notes-2020-01")
+        for (name in others) File(root, name).writeText("{}\n")
+        takeAt("2026-12-23T06:00:00Z")
+        assertEquals((others + "take-records-2026-12.jsonl").toSet(), files().keys)
+    }
+
+    private fun unremovableMonth(month: String) {
+        val folder = File(root, "take-records-$month.jsonl")
+        folder.mkdirs()
+        File(folder, "occupant").writeText("")
+    }
+
+    @Test fun aRemovalThatFailsIsReportedThrowsNothingAndLeavesTheRecordAndTheOtherRemovals() {
+        unremovableMonth("2025-01")
+        unremovableMonth("2025-02")
+        monthFiles("2025-03")
+        takeAt("2026-12-23T06:00:00Z")
+        assertEquals(2, removalFailures.size)
+        assertEquals(0, failures.size)
+        assertFalse(File(root, "take-records-2025-03.jsonl").exists())
+        assertEquals("stop", JSONObject(File(root, "take-records-2026-12.jsonl").readText()).getString("take.outcome"))
     }
 
     @Test fun aRecordThatCannotBeWrittenIsReportedAndThrowsNothing() {
