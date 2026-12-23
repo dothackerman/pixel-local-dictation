@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 DESCRIPTION = 'Formatting-only token boundaries have zero cost. Other edits cost one word; number, listed-term and other counts partition that same alignment. Meaning-changing errors (negation, number value, name) come from a second alignment, of whole number phrases, negations and words.'
+NUMBERS_HELP = 'Which number forms count as equal, and which changes are overcounted or missed: score.py numbers'
 import csv
 from collections import Counter
 
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from accuracy_score import meaning
+from accuracy_score import meaning, number_forms
 from accuracy_score.normalization import transcript_words
 from stop_wait_sweep import variant as variant_mod
 
@@ -329,7 +330,7 @@ def main():
     import json
     from pathlib import Path
 
-    parser = argparse.ArgumentParser(description=DESCRIPTION)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=NUMBERS_HELP)
     commands = parser.add_subparsers(dest='command', required=True)
     scoring = commands.add_parser('report', help='Score a pipeline report; write one CSV row per language/feed')
     scoring.add_argument('report')
@@ -346,7 +347,9 @@ def main():
     guard.add_argument('output')
     guard.add_argument('--dictionary')
     guard.add_argument('--control')
-    verdict = commands.add_parser('verdict', help='Accuracy guard: a run against a control; one CSV row per language')
+    commands.add_parser('numbers', help='Say which number forms the scorer reads, and its known limits')
+    verdict = commands.add_parser('verdict', help='Accuracy guard: a run against a control; one CSV row per language',
+                                  epilog=NUMBERS_HELP)
     verdict.add_argument('report')
     verdict.add_argument('control')
     verdict.add_argument('references', help='JSON mapping take filenames to [language, reference text]')
@@ -361,7 +364,9 @@ def main():
     dictionary.add_argument('output')
     dictionary.add_argument('--names', help='One full personal name per line; components become separate entries')
     args = parser.parse_args()
-    if args.command == 'dictionary':
+    if args.command == 'numbers':
+        print(number_forms.text())
+    elif args.command == 'dictionary':
         entries = prepare_dictionary(Path(args.terms).read_text().splitlines(),
                                      names=Path(args.names).read_text().splitlines() if args.names else ())
         Path(args.output).write_text('\n'.join(entries) + '\n')

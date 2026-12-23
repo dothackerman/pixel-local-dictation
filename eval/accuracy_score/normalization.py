@@ -133,8 +133,8 @@ def normalise(text, lang):
     words = _years(words, lang)
     i = 0
     while i < len(words) - 2:
-        if words[i + 1] == "uhr" and words[i].isdecimal() and (i == 0 or not words[i - 1].isdecimal()) \
-                and words[i + 2].isdecimal() and len(words[i + 2]) <= 2 \
+        if words[i + 1] == "uhr" and words[i].isdigit() and (i == 0 or not words[i - 1].isdigit()) \
+                and words[i + 2].isdigit() and len(words[i + 2]) <= 2 \
                 and (i + 3 >= len(words) or words[i + 3] not in ("minuten", "gramm", "kilometer", "liter", "franken")):
             words[i + 1], words[i + 2] = words[i + 2], "uhr"
             i += 3

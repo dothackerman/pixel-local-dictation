@@ -73,6 +73,7 @@ TIMES = {'once': 1, 'twice': 2, 'thrice': 3}
 SUBUNITS = ('cent', 'cents', 'pence', 'rappen')
 CONNECTORS = {'en': 'and', 'de': 'und'}
 DECIMAL_POINTS = {'en': 'point', 'de': 'komma'}
+ABSORBED = frozenset(('minus', 'a', 'oh', *SUBUNITS, *CONNECTORS.values(), *DECIMAL_POINTS.values()))
 THOUSANDS = {language: re.compile(rf'(?<![\d.,])[1-9]\d{{0,2}}(?:{separator}\d{{3}})+(?!\d|{separator}\d)')
              for language, separator in (('en', ','), ('de', r'\.'))}
 GERMAN_CARDINALS = {**normalization.NUM['de'], **normalization.GERMAN_NUMBERS, 'zwanzig': 20}
@@ -81,7 +82,9 @@ GERMAN_ORDINAL_STEMS = {
            elft=11, zwölft=12),
     **{word + ('t' if number < 20 else 'st'): number
        for word, number in GERMAN_CARDINALS.items() if number > 12},
+    **dict(tausendst=10**3, millionst=10**6, milliardst=10**9),
 }
+GERMAN_ORDINAL_TAILS = ('ste', 'sten', 'ster', 'stes', 'stem')
 GERMAN_VALUES = {
     **GERMAN_CARDINALS, 'eins': 1,
     **{stem + ending: number for stem, number in GERMAN_ORDINAL_STEMS.items()
@@ -89,8 +92,7 @@ GERMAN_VALUES = {
 }
 ENGLISH_ORDINALS = {word: number for word, number in EN_VALUES.items()
                     if number > 2 and word.endswith(ORDINAL_ENDINGS['en'])}
-GERMAN_PARTS = {**{stem + 'el': number for stem, number in GERMAN_ORDINAL_STEMS.items() if number > 2},
-                'tausendstel': 1000}
+GERMAN_PARTS = {stem + 'el': number for stem, number in GERMAN_ORDINAL_STEMS.items() if number > 2}
 DENOMINATORS = {'en': {'quarter': 4, 'quarters': 4, 'halves': 2,
                        **{word + 's': number for word, number in ENGLISH_ORDINALS.items()}},
                 'de': GERMAN_PARTS}
@@ -101,7 +103,7 @@ LONE_PARTS = {'en': {'quarter': Decimal('0.25'), 'half': Decimal('0.5')},
                      **{part: Decimal(1) / under for part, under in GERMAN_PARTS.items()},
                      **dict.fromkeys(HALVES['de'], Decimal('0.5'))}}
 MULTIPLIERS = {'en': {'hundred': 100, 'hundredth': 100, 'thousand': 10**3, 'million': 10**6, 'billion': 10**9,
-                      'bn': 10**9, 'trillion': 10**12},
+                      'bn': 10**9, 'trillion': 10**12, 'thousandth': 10**3, 'millionth': 10**6, 'billionth': 10**9},
                'de': {'hundert': 100, 'tausend': 10**3, 'million': 10**6, 'millionen': 10**6,
                       'mio': 10**6, 'milliarde': 10**9, 'milliarden': 10**9, 'mrd': 10**9,
                       'billion': 10**12, 'billionen': 10**12}}
@@ -161,7 +163,7 @@ def _german_value(word):
         if name in word:
             left, right = word.split(name, 1)
             before = 1 if left in ('', 'ein') else _german_value(left)
-            after = _german_value(right.removeprefix('und')) if right else 0
+            after = _german_value(right.removeprefix('und')) if right and right not in GERMAN_ORDINAL_TAILS else 0
             return None if before is None or after is None else before * factor + after
     return None
 
@@ -173,6 +175,7 @@ def _german_half(word):
     whole = match[1]
     if whole is None:
         return Decimal('1.5')
+    whole = whole.removesuffix('und')
     before = 0 if not whole else 1 if whole == 'ein' else _german_value(whole)
     return None if before is None else before + Decimal('0.5')
 
@@ -280,6 +283,9 @@ def _phrases(text, start):
                 break
             total += (Decimal(1) if current is None else current) * factor
             current, largest, below, mark, decimals = None, factor, factor, end + 1, None
+            if language == 'en' and word.endswith('th'):
+                end += 1
+                break
         elif end == start and word in LONE_PARTS[language]:
             current = LONE_PARTS[language][word]
             if following == 'a' and MULTIPLIERS[language].get(' '.join(words[end + 2:end + 3])):
@@ -366,12 +372,11 @@ def _token_step(token, after, rank=0):
 
 def _amounts(text, start):
     if start < len(text.words) and text.words[start].startswith(SIGN):
-        return [(phrase, phrase.end, (phrase.end, UNIT, start, phrase.end)) for phrase in _phrases(text, start + 1)]
+        return [(phrase, start) for phrase in _phrases(text, start + 1)]
     amounts = []
     for phrase in _phrases(text, start):
         price = _price(text, phrase)
-        amounts.append((price, phrase.end, (phrase.end, UNIT, phrase.end, price.end)) if price
-                       else (phrase, phrase.end, (phrase.end, AFTER_NUMBER)))
+        amounts.append((price, phrase.end) if price else (phrase, None))
     return amounts
 
 
@@ -382,11 +387,15 @@ def _signed(value, sign):
 
 
 def _number_steps(text, start, signs=(1,), first=None):
-    steps, at = [], start + (start < len(text.words) and text.words[start].startswith(SIGN))
+    steps = []
     for sign in signs:
-        for phrase, end, after in _amounts(text, start):
+        for phrase, currency in _amounts(text, start):
+            spoken = range(start if first is None else first, phrase.end)
+            absorbed = {index for index in spoken if index == currency or text.words[index] in ABSORBED}
+            units = tuple(index for index in spoken if index == currency or index in absorbed and text.named[index])
             token = _Token(NUMBER, _signed(phrase.value, sign), phrase.optional and sign == 1,
-                           any(text.named[at:end]), None)
+                           any(text.named[index] for index in spoken if index not in absorbed), None)
+            after = (phrase.end, UNIT, units) if units else (phrase.end, AFTER_NUMBER)
             steps.append(_token_step(token, after, len(steps)))
     return steps
 
@@ -394,8 +403,10 @@ def _number_steps(text, start, signs=(1,), first=None):
 def _steps(text, node, negations):
     position, reached = node[:2]
     if reached == UNIT:
-        word = text.words[node[2]].removeprefix(SIGN)
-        return [_token_step(_Token(WORD, word, False, text.named[node[2]], word), (node[3], AFTER_NUMBER))]
+        unit, *others = node[2]
+        word = text.words[unit].removeprefix(SIGN)
+        after = (position, UNIT, tuple(others)) if others else (position, AFTER_NUMBER)
+        return [_token_step(_Token(WORD, word, False, text.named[unit], word), after)]
     word = text.words[position]
     if word in ('minus', DASH):
         subtracted = reached == AFTER_NUMBER and position not in text.ends
@@ -554,6 +565,8 @@ def _align(reference, hypothesis):
 
 
 def changes(reference, hypothesis, language, listed):
+    if 'dollar' in listed:
+        listed = {*listed, 'dollars'}
     rows = _align(_stream(reference, language, listed, True), _stream(hypothesis, language, listed, False))
 
     def where(counts):

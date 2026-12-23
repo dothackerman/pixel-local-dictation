@@ -2,10 +2,13 @@ import functools
 import hashlib
 import json
 import random
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from accuracy_score import meaning, score
+from accuracy_score import meaning, number_forms, score
 
 FORMS = {
     'en': [
@@ -127,6 +130,29 @@ CROSSED = {
     'en': {'numbers': [('five', '5')], 'names': [('Aster', 'Aster')], 'negations': [('not', 'not'), ('never', 'never')]},
     'de': {'numbers': [('fünf', '5')], 'names': [('Aster', 'Aster')], 'negations': [('nicht', 'nicht'), ('nie', 'nie')]},
 }
+ABSORBING = {
+    'en': [('four pounds eighty pence', 'pence', ('£4.80', 'four pounds eighty', '4 pounds 80 cents')),
+           ('4 pounds and 80 pence', 'and', ('£4.80', '4 pounds 80 pence')),
+           ('five dollars and fifty cents', 'cents', ('$5.50', 'five dollars fifty')),
+           ('three point five', 'point', ('3.5',)), ('point five', 'point', ('0.5', 'half')),
+           ('one hundred and five', 'and', ('105', 'one hundred five')),
+           ('two million and five', 'and', ('2000005', '2 million five')),
+           ('half a million', 'a', ('500000', '0.5 million')),
+           ('two and a half', 'and', ('2.5', '2½')), ('two and a third', 'a', ('2 1/3', '2⅓')),
+           ('nineteen oh five', 'oh', ('1905',)), ('one point oh five', 'oh', ('1.05', 'one point zero five'))],
+    'de': [('4 Franken 80 Rappen', 'Rappen', ('4 Franken 80', '4.80 Franken')),
+           ('vier Euro und achtzig Cent', 'Cent', ('€4,80', 'vier Euro achtzig')),
+           ('vier Euro und achtzig Cent', 'und', ('€4,80', 'vier Euro achtzig Cent')),
+           ('drei Komma fünf', 'Komma', ('3,5', 'dreieinhalb')), ('hundert und fünf', 'und', ('105', 'hundertfünf')),
+           ('zwei und eine halbe', 'und', ('2,5', '2½'))],
+}
+LISTED_CURRENCIES = {
+    'en': [('4 pounds 80', '4 euros 80', 'Pounds'), ('£4.80', '€4.80', 'pounds'), ('$4.80', '£4.80', 'Dollar'),
+           ('four dollars eighty', 'four pounds eighty', 'dollars'), ('-$5', '-£5', 'Dollar')],
+    'de': [('4 Franken 80 Rappen', '4 Euro 80 Rappen', 'Franken'), ('€4,80', '£4,80', 'Euro')],
+}
+ODD_DIGITS = {'en': "² ³ 10² m² ½ ٣ one five 7 100 1000 am green birds".split(),
+              'de': "² ³ 10² m² ½ ٣ eins zwanzig 7 100 1000 Uhr Uhr Uhr tausend grün leute".split()}
 DICTIONARY = ['Aster', 'euros']
 WORD_FIELDS = ('errors', 'words', 'listed_errors', 'number_format_errors', 'other_errors', 'dictionary_insertions',
                'dictionary_substitutions', 'strict_listed_errors', 'strict_dictionary_insertions',
@@ -361,6 +387,56 @@ class MeaningInvariantTests(unittest.TestCase):
         self.assert_counts(swapped=True)
         self.assert_counts(swapped=True, changed=True)
 
+    def test_a_listed_word_inside_a_number_stays_a_unit_of_its_own(self):
+        for language, cases in ABSORBING.items():
+            for written, word, others in cases:
+                for frame in ('{}', 'home {} green', 'home, {}. 7'):
+                    for other in others:
+                        for before, after in ((written, other), (other, written)):
+                            texts = frame.format(before), frame.format(after), language
+                            for listed, expected in (((), 0), ((word,), 1), ((word.upper(),), 1)):
+                                result = score.score_text(*texts, listed)
+                                with self.subTest(texts=texts, listed=listed):
+                                    self.assertEqual((result['number_value_errors'], result['name_errors'],
+                                                      result['meaning_changing_errors']), (0, expected, expected))
+        for language, cases in LISTED_CURRENCIES.items():
+            for before, after, word in cases:
+                for texts in ((before, after), (after, before)):
+                    with self.subTest(texts=texts):
+                        self.assertEqual(score.score_text(*texts, language, (word,))['name_errors'], 1)
+
+    def test_an_unlisted_name_inside_a_number_stays_a_unit_of_its_own(self):
+        for reference, hypothesis in (('It cost four pounds eighty Pence today', 'It cost four pounds eighty cents today'),
+                                      ('It is Minus five today', 'It is -5 today'), ('We saw three Point five', 'We saw 3.5')):
+            with self.subTest(reference=reference):
+                self.assertEqual(self.counts(reference, hypothesis, 'en'), (0, 1, 0, 1))
+
+    def test_every_form_the_help_names_goes_the_way_it_says(self):
+        def count(language, before, after):
+            return self.counts(f'we saw {before} home', f'we saw {after} home', language)[3]
+        for _, groups in number_forms.READ:
+            for language, forms in groups:
+                for before in forms:
+                    self.assertGreater(count(language, before, ''), 0, before)
+                    self.assertGreater(count(language, before, '77'), 0, before)
+                    for after in forms:
+                        self.assertEqual(count(language, before, after), 0, (before, after))
+        counted = [*number_forms.COUNTED, *(entry[:3] for entry in number_forms.BOTH)]
+        missed = [*number_forms.MISSED, *((*entry[:2], entry[3]) for entry in number_forms.BOTH)]
+        for entries, wanted in ((counted, True), (missed, False)):
+            for title, language, pairs in entries:
+                for before, after in pairs:
+                    for texts in ((before, after), (after, before)):
+                        with self.subTest(title=title, texts=texts):
+                            self.assertEqual(count(language, *texts) > 0, wanted)
+
+    def test_the_scorer_says_which_number_forms_it_reads(self):
+        result = subprocess.run([sys.executable, str(Path(score.__file__)), 'numbers'], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, number_forms.text() + '\n'))
+        for arguments in (['--help'], ['verdict', '--help']):
+            result = subprocess.run([sys.executable, str(Path(score.__file__)), *arguments], capture_output=True, text=True)
+            self.assertIn('score.py numbers', ' '.join(result.stdout.split()))
+
     def test_reviewed_examples(self):
         for reference, hypothesis, expected in [
             ('I paid 4 euros 80 today', 'I paid 4 pounds 80 today', (0, 1, 1)),
@@ -499,6 +575,18 @@ class WordCountTests(unittest.TestCase):
         digest = hashlib.sha256(json.dumps(results, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         self.assertEqual(digest, PINNED_DIGEST)
 
+    def test_word_counts_of_odd_digits_equal_those_from_before_the_meaning_counts(self):
+        results = []
+        for language, words in ODD_DIGITS.items():
+            source = random.Random(f'odd {language}')
+            for _ in range(1500):
+                reference = source.choices(words, k=source.randint(1, 6))
+                hypothesis = [source.choice([word, word, source.choice(words)]) for word in reference]
+                result = score.score_text(' '.join(reference), ' '.join(hypothesis), language, DICTIONARY)
+                results.append({field: result[field] for field in WORD_FIELDS})
+        digest = hashlib.sha256(json.dumps(results, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        self.assertEqual(digest, PINNED_ODD_DIGEST)
+
     def test_word_counts_do_not_depend_on_the_meaning_stream(self):
         expected = self.word_level()
         with mock.patch.object(meaning, 'changes', return_value=meaning.Changes({0}, {1}, {2})) as changes:
@@ -525,6 +613,7 @@ PINNED_TOTALS = {
     'dictionary_substitutions': 404, 'strict_listed_errors': 318, 'strict_dictionary_insertions': 12,
     'strict_dictionary_substitutions': 404,
 }
+PINNED_ODD_DIGEST = '0738b8b34a4195c610a97efc651b4812b65deeeffc6655346c79f5751e545fd8'
 PINNED_DIGEST = '0b73805b88bf4b632a6445f95033aa936fbd9d76d35684f071fe3494c1d68e58'
 
 
