@@ -69,7 +69,7 @@ Run host checks with:
 python3 checks/quality.py
 ```
 
-This runs Python regression tests, Kotlin unit tests, instrumentation compilation and Android lint offline, not device tests. The pre-commit hook runs the staged version of this gate. Host checks alone do not establish recognition quality or keyboard usability.
+This runs Python regression tests, Kotlin unit tests, instrumentation compilation and Android lint offline, not device tests. The pre-commit hook runs the staged version of this gate, which skips Gradle when the build inputs equal those of the last passing Gradle run. Host checks alone do not establish recognition quality or keyboard usability.
 
 ### Install the gate
 
