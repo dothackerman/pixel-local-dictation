@@ -134,3 +134,11 @@ def normalise(text, lang):
         else:
             i += 1
     return words
+
+
+FILLERS = {"de": frozenset(("äh", "ähm", "öh", "öhm", "hm", "hmm")),
+           "en": frozenset(("uh", "um", "uhm", "erm", "hm", "hmm"))}
+
+
+def without_fillers(words, lang):
+    return [word for word in words if word not in FILLERS[lang]]

@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import wave
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 RATE = 16000
@@ -22,6 +22,7 @@ class TakeState:
     take_record: dict | None = None
     model_outputs: dict = field(default_factory=dict)
     reference_transcript: str | None = None
+    segments: list | None = None
 
     def encode(self):
         return _encode(asdict(self))
@@ -152,6 +153,23 @@ class OwnerCorpus:
     def take_records(self):
         return [json.loads(line) for name, known in sorted(self._index()['take_records'].items())
                 for line in (self.root / 'records' / name).read_bytes()[:known['bytes']].splitlines()]
+
+    def save_segments(self, take_id, segments):
+        path, state = self._state(take_id)
+        if state.segments is not None:
+            raise BatchError(take_id + ': segments are already stored')
+        self._store(path, replace(state, segments=segments).encode())
+
+    def save_model_output(self, take_id, model, output):
+        path, state = self._state(take_id)
+        outputs = {**state.model_outputs, model: output}
+        self._store(path, replace(state, model_outputs=outputs).encode())
+
+    def _state(self, take_id):
+        if take_id not in self._index()['takes']:
+            raise BatchError(take_id + ': not a take of the Owner corpus')
+        path = self.root / 'takes' / take_id / 'take.json'
+        return path, TakeState.decode(path.read_bytes())
 
     def _merge_records(self, records, index):
         merged, lines_added, skipped = {}, 0, []

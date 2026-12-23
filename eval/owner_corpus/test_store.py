@@ -268,6 +268,51 @@ class ContainmentTests(Workspace):
                 self.assertEqual(list(outside.iterdir()), [])
 
 
+class ResultTests(Workspace):
+    def setUp(self):
+        super().setUp()
+        self.take('one')
+        self.corpus.add_batch(self.batch)
+
+    def test_model_outputs_and_segments_are_kept_beside_each_other(self):
+        self.corpus.save_segments('one', [{'start': 0.0, 'end': 0.5}])
+        self.corpus.save_model_output('one', 'first', {'raw': 'x'})
+        self.corpus.save_model_output('one', 'second', {'raw': 'y'})
+        [take] = store.OwnerCorpus(self.folder).takes()
+        self.assertEqual(take.state, store.TakeState(model_outputs={'first': {'raw': 'x'}, 'second': {'raw': 'y'}},
+                                                     segments=[{'start': 0.0, 'end': 0.5}]))
+
+    def test_segments_are_stored_only_once(self):
+        self.corpus.save_segments('one', [])
+        with self.assertRaisesRegex(store.BatchError, 'one.*already'):
+            self.corpus.save_segments('one', [{'start': 0.0, 'end': 0.5}])
+        self.assertEqual(self.corpus.takes()[0].state.segments, [])
+
+    def test_a_result_for_an_unknown_take_is_refused(self):
+        for name in ('two', '../one'):
+            with self.subTest(name), self.assertRaisesRegex(store.BatchError, 'not a take'):
+                self.corpus.save_model_output(name, 'first', {})
+
+    def test_a_result_is_never_written_through_a_link_out_of_the_corpus_folder(self):
+        folder, outside = self.folder / 'owner/takes/one', self.root / 'outside'
+        os.rename(folder, outside)
+        folder.symlink_to(outside)
+        before = (outside / 'take.json').read_bytes()
+        with self.assertRaisesRegex(store.BatchError, 'link'):
+            self.corpus.save_model_output('one', 'first', {})
+        self.assertEqual((outside / 'take.json').read_bytes(), before)
+
+    def test_a_result_that_does_not_read_back_is_not_reported_as_stored(self):
+        replace = os.replace
+
+        def lossy(source, target):
+            Path(source).write_bytes(b'short')
+            replace(source, target)
+
+        with mock.patch('os.replace', lossy), self.assertRaisesRegex(store.BatchError, 'take.json'):
+            self.corpus.save_model_output('one', 'first', {})
+
+
 class CopyTests(Workspace):
     def test_a_copy_that_does_not_read_back_is_not_indexed(self):
         self.take('one')
