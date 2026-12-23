@@ -47,7 +47,9 @@ History keeps ordinary-field transcripts on this device until you delete them. Y
 
 Audio stays in memory and is discarded after the take; the release build never writes it to storage. Benchmark recording exists only in the lab build used for phone tests, opt-in and visibly marked. Model downloads are separate from on-device inference.
 
-Logs, traces and error reports contain no take text, dictionary terms, audio or editor identity. App code logs only through one diagnostics module, which takes a fixed event name with booleans, numbers and opaque ids, and writes an exception as its class and stack frames, never its message.
+The logs, traces and error reports the app writes contain no take text, dictionary terms, audio or editor identity. App code logs only through one diagnostics module, which takes a fixed event name with booleans, numbers and opaque ids, and writes an exception as its class and stack frames, never its message.
+
+A crash is different: Android writes its own entry, exception message included, and the app cannot stop it, so it installs no crash handler. Instead, every exception message written in app code is fixed text, which the host gate checks. A library's own exception may still quote the input it failed on.
 
 Personal recordings, transcripts, dictionaries, signing credentials and evaluation evidence stay outside Git. Private lab files belong in gitignored `corpus/`; do not include them in issues or pull requests.
 

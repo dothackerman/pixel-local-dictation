@@ -39,7 +39,7 @@ class ProvisionalBaseline private constructor(private val root: File, private va
     fun verify(apk: File) {
         verified = false
         for ((relative, digest) in artifacts) require(file(relative).isFile && ArtifactFiles.hash(file(relative)) == digest) {
-            "provisional baseline artifact changed: $relative"
+            "provisional baseline artifact changed"
         }
         userDictionary?.verify()
         val models = modelDirectory.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.toSet()
