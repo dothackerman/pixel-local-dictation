@@ -143,7 +143,7 @@ def _decide(corpus, take_id, form, seconds, at):
         text = '' if action == Action.EMPTY else compose(shown.parts, form, typed)
         if kind == DecisionKind.SPOT_CHECK:
             take = corpus.take(take_id)
-            language = take.state.take_record['language']
+            language = take.required_language()
             replaces = take.state.reference_transcript
             words_changed = _words(text, language) != _words(replaces, language)
             if text == replaces:

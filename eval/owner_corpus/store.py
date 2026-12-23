@@ -16,6 +16,7 @@ from pathlib import Path
 
 RATE = 16000
 CORPUS = Path(__file__).resolve().parents[2] / 'corpus'
+LANGUAGES = ('de', 'en')
 DESCRIPTION = ('Owner corpus store. add verifies one batch folder (Collected takes as NAME.wav with NAME.json, '
                'Take records as *.jsonl) and copies it into corpus/owner/ of this checkout. A batch with any '
                'problem stores nothing. The batch folder is left as it is, so keep it inside corpus/.')
@@ -41,7 +42,6 @@ class OwnerDecision:
 
 @dataclass(frozen=True)
 class TakeState:
-    take_record: dict | None = None
     model_outputs: dict = field(default_factory=dict)
     reference_transcript: str | None = None
     segments: list | None = None
@@ -54,7 +54,9 @@ class TakeState:
 
     @classmethod
     def decode(cls, content):
-        state = cls(**json.loads(content))
+        fields = json.loads(content)
+        fields.pop('take_record', None)
+        state = cls(**fields)
         return replace(state, owner_reviews=[OwnerDecision(**stored) for stored in state.owner_reviews])
 
 
@@ -63,7 +65,18 @@ class CollectedTake:
     id: str
     audio: Path
     app_transcript: str | None
+    take_record: dict | None
     state: TakeState
+
+    @property
+    def language(self):
+        language = (self.take_record or {}).get('language')
+        return language if language in LANGUAGES else None
+
+    def required_language(self):
+        if self.language is None:
+            raise MissingLanguage(f'its Take record names no language, {" or ".join(LANGUAGES)}')
+        return self.language
 
     @property
     def in_review_queue(self):
@@ -86,6 +99,10 @@ class Batch:
 
 
 class CorpusError(ValueError):
+    pass
+
+
+class MissingLanguage(CorpusError):
     pass
 
 
@@ -142,6 +159,8 @@ def _read_take(audio, sidecar):
             raise TypeError
     except (ValueError, KeyError, TypeError):
         raise CorpusError(sidecar.name + ': no readable app transcript') from None
+    if not isinstance(sidecar_fields.get('takeRecord', {}), dict):
+        raise CorpusError(sidecar.name + ': the Take record is not an object')
     seconds = _verify_audio(audio, audio_bytes)
     stated = sidecar_fields.get('audioSeconds')
     if stated is not None and (not isinstance(stated, (int, float)) or abs(stated - seconds) > 0.01):
@@ -341,7 +360,7 @@ class OwnerCorpus:
         folder = self.root / 'takes' / take_id
         sidecar = json.loads((folder / 'app.json').read_text(encoding='utf-8'))
         state = TakeState.decode((folder / 'take.json').read_bytes())
-        return CollectedTake(take_id, folder / 'audio.wav', sidecar['text'], state)
+        return CollectedTake(take_id, folder / 'audio.wav', sidecar['text'], sidecar.get('takeRecord'), state)
 
     def _index(self):
         path = self.root / 'index.json'

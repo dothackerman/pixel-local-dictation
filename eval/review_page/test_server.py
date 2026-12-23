@@ -133,6 +133,14 @@ class TakePageTests(ServerWorkspace):
         self.assertIn('action="/take/one"', body)
         self.assertIsNone(self.transcript())
 
+    def test_checking_a_take_without_a_language_is_refused_says_so_and_keeps_what_was_typed(self):
+        self.said('one', 'Open the blue door.')
+        (self.folder / 'owner/takes/one/app.json').write_text('{"text": "made up words"}')
+        fields = self.hidden('/take/one')
+        response = self.post('/take/one', {**fields, 'action': 'accept', 'text': 'what I <typed>\nby hand'})
+        self.assert_not_stored(response, 409, 'its Take record names no language, de or en')
+        self.assertEqual((self.transcript(), self.corpus.take('one').state.owner_reviews), ('Open the blue door.', []))
+
     def test_next_with_text_in_the_box_stays_and_keeps_it(self):
         self.disputed('one', 'two')
         fields = self.hidden('/take/one')

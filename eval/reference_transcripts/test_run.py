@@ -1,6 +1,5 @@
 import contextlib
 import io
-import json
 import os
 import subprocess
 import sys
@@ -52,10 +51,8 @@ class CorpusWorkspace(Workspace):
 
     def add_takes(self, *names, record={'language': 'en'}, audio=None):
         for name in names:
-            self.take(name, audio=audio)
+            self.take(name, audio=audio, **({} if record is None else {'takeRecord': record}))
         self.corpus.add_batch(self.batch)
-        for name in names:
-            (self.folder / 'owner/takes' / name / 'take.json').write_text(json.dumps({'take_record': record}))
 
 
 class RunTests(CorpusWorkspace):
@@ -157,7 +154,7 @@ class RunTests(CorpusWorkspace):
         (takes / 'a/take.json').write_text('{"take_record": ')
         (takes / 'b/app.json').write_bytes(b'\xff')
         (takes / 'c/take.json').unlink()
-        (takes / 'd/take.json').write_text('{"take_record": "en"}')
+        (takes / 'd/app.json').write_text('{"text": "x", "takeRecord": "en"}')
         summary = run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([], []))
         self.assertEqual(summary.failed, (('a', 'JSONDecodeError'), ('b', 'UnicodeDecodeError'),
                                           ('c', 'FileNotFoundError'), ('d', 'AttributeError')))
