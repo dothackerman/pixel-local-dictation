@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from quality import gradle, gradle_environment, jvm_environment, preparation_problem, staged_errors, test_environment
+from quality import gradle, gradle_environment, jvm_environment, main, preparation_problem, staged_errors, test_environment
 
 
-class StagedQualityTests(unittest.TestCase):
+class IsolatedGitTests(unittest.TestCase):
     def setUp(self):
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith('GIT_')}
@@ -19,6 +19,8 @@ class StagedQualityTests(unittest.TestCase):
         isolation.start()
         self.addCleanup(isolation.stop)
 
+
+class StagedQualityTests(IsolatedGitTests):
     def test_checkout_must_match_staged_source_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -38,9 +40,194 @@ class StagedQualityTests(unittest.TestCase):
             self.assertTrue(staged_errors(root))
 
 
-class PreparationTests(unittest.TestCase):
-    setUp = StagedQualityTests.setUp
+class GradleSkipTests(IsolatedGitTests):
+    passing = 'import unittest\n\n\nclass Pass(unittest.TestCase):\n    def test_pass(self):\n        pass\n'
 
+    def setUp(self):
+        super().setUp()
+        os.environ.pop('GRADLE_USER_HOME', None)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git('init', '-q')
+        self.write('.gitignore', '.gradle/\n__pycache__/\n')
+        for folder in ('checks', 'tools', 'eval'):
+            self.write(f'{folder}/test_{folder}_fixture.py', self.passing)
+        self.write('.gradle/robolectric/android-all-instrumented-test.jar', '')
+        (self.root / '.gradle/home').mkdir()
+        self.git('add', '-A')
+        self.commit()
+        self.builds = []
+
+    def git(self, *arguments):
+        subprocess.run(['git', *arguments], cwd=self.root, check=True)
+
+    def commit(self):
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x')
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def stage(self, *names):
+        for name in names:
+            self.write(name, self.passing)
+        self.git('add', '--', *names)
+
+    def gate(self, *arguments, build_code=0, during_build=lambda: None):
+        def run_build(root, environment):
+            self.builds.append(root)
+            during_build()
+            return build_code
+
+        out = io.StringIO()
+        saved = os.dup(2)
+        self.addCleanup(os.close, saved)
+        with open(os.devnull, 'w') as devnull:
+            os.dup2(devnull.fileno(), 2)
+            try:
+                with redirect_stdout(out):
+                    code = main(list(arguments), self.root, run_build)
+            finally:
+                os.dup2(saved, 2)
+        return code, out.getvalue()
+
+    def passed(self):
+        self.assertEqual(self.gate('--staged')[0], 0)
+        self.builds.clear()
+
+    def assert_next_commit_runs_gradle(self):
+        self.stage('eval/score.py')
+        code, out = self.gate('--staged')
+        self.assertEqual((code, self.builds), (0, [self.root]))
+        self.assertNotIn('skipped', out)
+
+    def test_a_fresh_checkout_runs_gradle_although_no_build_input_is_staged(self):
+        self.assert_next_commit_runs_gradle()
+
+    def test_an_eval_only_change_after_a_passing_run_skips_gradle_and_says_why(self):
+        self.passed()
+        self.stage('eval/score.py')
+        code, out = self.gate('--staged')
+        self.assertEqual((code, self.builds), (0, []))
+        self.assertIn('skipped Gradle and the build marker check: '
+                      'the build inputs equal those of the last passing Gradle run', out)
+
+    def test_markdown_outside_the_build_inputs_skips_gradle(self):
+        self.passed()
+        self.stage('README.md', 'eval/GLOSSARY.md', 'docs/a.md')
+        self.assertEqual((self.gate('--staged')[0], self.builds), (0, []))
+
+    def test_every_build_input_and_every_file_that_defines_the_gradle_run_runs_gradle(self):
+        for name in ('app/GLOSSARY.md', 'app/src/main/kotlin/A.kt', 'gradle/libs.toml', 'gradlew', 'build.gradle.kts',
+                     'settings.gradle.kts', 'gradle.properties', 'tools/build_marker.py', 'checks/quality.py',
+                     'checks/prepare_checkout.py'):
+            with self.subTest(name):
+                self.passed()
+                self.stage('eval/score.py', name)
+                self.assertEqual((self.gate('--staged')[0], self.builds), (0, [self.root]))
+                self.git('reset', '-q', '--hard')
+
+    def test_a_build_input_moved_out_of_the_app_runs_gradle(self):
+        self.stage('app/notes.md')
+        self.commit()
+        self.passed()
+        self.git('mv', 'app/notes.md', 'notes.md')
+        self.gate('--staged')
+        self.assertEqual(self.builds, [self.root])
+
+    def test_an_app_change_brought_by_an_automatic_merge_runs_gradle(self):
+        self.git('switch', '-q', '-c', 'side')
+        self.stage('app/Side.kt')
+        self.commit()
+        self.git('switch', '-q', '-')
+        self.passed()
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '--no-edit', 'side')
+        self.assert_next_commit_runs_gradle()
+
+    def test_an_app_change_committed_past_the_hook_runs_gradle(self):
+        self.passed()
+        self.stage('app/Bypass.kt')
+        self.commit()
+        self.assert_next_commit_runs_gradle()
+
+    def test_a_changed_ignored_library_runs_gradle(self):
+        self.write('.gitignore', '.gradle/\n__pycache__/\napp/libs/\n')
+        self.write('app/libs/runtime.aar', 'one')
+        self.git('add', '.gitignore')
+        self.commit()
+        self.passed()
+        self.write('app/libs/runtime.aar', 'other')
+        self.assert_next_commit_runs_gradle()
+
+    def test_an_unreadable_record_runs_gradle(self):
+        record = self.root / '.gradle/last-passing-gradle-inputs'
+        for damage in (lambda: record.write_bytes(b'\xff garbage'), lambda: (record.unlink(), record.mkdir())):
+            self.passed()
+            damage()
+            self.stage('eval/score.py')
+            code, out = self.gate('--staged', build_code=1)
+            self.assertEqual((code, self.builds), (1, [self.root]))
+            self.git('reset', '-q', '--hard')
+            self.builds.clear()
+
+    def test_a_record_that_cannot_be_written_never_fails_a_passing_run(self):
+        (self.root / '.gradle/last-passing-gradle-inputs').mkdir()
+        for arguments in (['--staged'], []):
+            with self.subTest(arguments):
+                self.assertEqual((self.gate(*arguments)[0], self.builds), (0, [self.root]))
+                self.builds.clear()
+
+    def test_a_wrapper_that_lost_its_executable_bit_runs_gradle(self):
+        self.write('gradlew', '#!/bin/sh\n')
+        (self.root / 'gradlew').chmod(0o755)
+        self.git('add', 'gradlew')
+        self.commit()
+        self.passed()
+        (self.root / 'gradlew').chmod(0o644)
+        self.git('add', 'gradlew')
+        self.assertEqual((self.gate('--staged', build_code=1)[0], self.builds), (1, [self.root]))
+
+    def test_a_failing_gradle_run_stores_nothing(self):
+        self.stage('app/Broken.kt')
+        self.assertEqual(self.gate('--staged', build_code=1)[0], 1)
+        self.builds.clear()
+        self.assertEqual((self.gate('--staged')[0], self.builds), (0, [self.root]))
+
+    def test_an_input_edited_while_gradle_ran_is_not_stored(self):
+        self.gate(during_build=lambda: self.write('app/Late.kt', 'late'))
+        (self.root / 'app/Late.kt').unlink()
+        self.builds.clear()
+        self.assert_next_commit_runs_gradle()
+
+    def test_without_staged_the_whole_gate_runs(self):
+        self.passed()
+        self.stage('eval/score.py')
+        self.assertEqual((self.gate()[0], self.builds), (0, [self.root]))
+
+    def test_a_skipping_commit_still_runs_every_python_test_folder(self):
+        for folder in ('checks', 'tools', 'eval'):
+            with self.subTest(folder):
+                self.passed()
+                self.stage(f'{folder}/test_broken.py')
+                self.write(f'{folder}/test_broken.py', self.passing.replace('        pass\n', '        self.fail()\n'))
+                self.git('add', '-A')
+                self.assertEqual((self.gate('--staged')[0], self.builds), (1, []))
+                self.git('reset', '-q', '--hard')
+
+
+class HelpTests(unittest.TestCase):
+    def test_help_names_the_comment_ban_and_how_the_eval_tests_run(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            main(['--help'])
+        self.assertIn('Comments and docstrings in Python or Kotlin source are refused', out.getvalue())
+        self.assertIn('PYTHONPATH=eval', out.getvalue())
+        self.assertIn('equal those of the last passing Gradle run', ' '.join(out.getvalue().split()))
+
+
+class PreparationTests(IsolatedGitTests):
     def repository(self, base):
         main = base / 'main'
         subprocess.run(['git', 'init', '-q', str(main)], check=True)

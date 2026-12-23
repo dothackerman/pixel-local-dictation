@@ -89,9 +89,13 @@ class ProvisionalBaseline private constructor(private val root: File, private va
     }
 }
 
-sealed interface BaselineIdentity { fun json(): JSONObject }
+sealed interface BaselineIdentity {
+    fun json(): JSONObject
+    fun recognizedBy(variant: Variant): BaselineIdentity
+}
 
 private class Receipt(private val row: String) : BaselineIdentity {
     override fun json() = JSONObject(row)
+    override fun recognizedBy(variant: Variant) = Receipt(json().put("recognizer", variant.recognizerLabel).toString())
     override fun toString() = row
 }

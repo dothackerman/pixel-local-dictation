@@ -1,5 +1,6 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.recognition.Variant
 import ch.og.dictation.take.CaptureReleaseUnconfirmed
 import ch.og.dictation.take.EditorRetention
 import ch.og.dictation.take.TakeCapture
@@ -23,12 +24,13 @@ class TraceDiagnosticsTest {
     private val trace = RotationTrace(file)
     private var recordings = false
     private val saved = mutableListOf<TakeResult>()
+    private val recognizers = mutableListOf<String?>()
     private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
         override fun beginStartupTake(): OpaqueId? = null
         override fun observeGeometry(take: OpaqueId?) {}
         override fun recordingEnabled() = recordings
-        override fun saveRecording(pcm: ByteArray, result: TakeResult) { saved += result }
+        override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { saved += result; recognizers += recognizer }
     }
     private val diagnostics = TraceDiagnostics(lab).also { it.attach(trace) }
 
@@ -154,7 +156,10 @@ class TraceDiagnosticsTest {
         ineligible.finished(completed, ByteArray(4), TakeReceipt.None)
         on.finished(completed.copy(interrupted = true), ByteArray(4), TakeReceipt.None)
         assertEquals("nothing is built or saved for a take that saves nothing, nor for an interrupted one", emptyList<TakeResult>(), saved)
-        on.finished(completed, ByteArray(4), TakeReceipt.None)
+        on.finished(completed, ByteArray(4), LiveReceipt(Variant.HISTORICAL_INT8) { null })
         assertEquals(listOf(completed), saved)
+        assertEquals("the recording is saved under its own take's recognizer",
+            listOf("parakeet-v3-matmul8 family=parakeet decoding=greedy_search beam=none dictionary=none sherpa-onnx-1.13.8 fingerprint=56811e53"),
+            recognizers)
     }
 }
