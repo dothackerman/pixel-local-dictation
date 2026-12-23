@@ -87,9 +87,22 @@ class CollectedTakeStoreTest {
         val dir = folder()
         val store = CollectedTakeStore(dir, savesRecordings = true)
         store.save(ByteArray(4), "one", record, "a")
-        for (name in listOf("b.wav", "c.json", "d.wav.part", "d.json.part", "notes.txt")) File(dir, name).writeText("left")
+        for (name in listOf("c.json", "d.wav.part", "d.json.part", "notes.txt")) File(dir, name).writeText("left")
         store.save(ByteArray(4), "two", record, "e")
         assertEquals(listOf("a.json", "a.wav", "e.json", "e.wav", "notes.txt"), names(dir))
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun aSaveNeverDeletesAudioWithoutASidecar() {
+        val dir = folder()
+        dir.mkdirs()
+        File(dir, "earlier.wav").writeText("audio of an earlier build")
+        val store = CollectedTakeStore(dir, savesRecordings = true)
+        store.save(ByteArray(4), "one", record, "a")
+        assertEquals("audio of an earlier build", File(dir, "earlier.wav").readText())
+        assertEquals(1, store.takeCount())
+        assertTrue(store.deleteAll())
+        assertFalse(dir.exists())
         dir.parentFile?.deleteRecursively()
     }
 

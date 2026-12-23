@@ -73,7 +73,6 @@ class CollectedTakeStore(
         files().filter {
             when (it.extension) {
                 "part" -> true
-                "wav" -> !sidecarFile(it.nameWithoutExtension).isFile
                 "json" -> !audioFile(it.nameWithoutExtension).isFile
                 else -> false
             }
