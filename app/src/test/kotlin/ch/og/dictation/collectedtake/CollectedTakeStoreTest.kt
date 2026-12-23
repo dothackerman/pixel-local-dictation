@@ -1,5 +1,7 @@
 package ch.og.dictation.collectedtake
 
+import ch.og.dictation.storage.Preferences
+import ch.og.dictation.storage.Storage
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -8,11 +10,19 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CollectedTakeStoreTest {
     private val record = JSONObject().put("take.configuration", JSONObject.NULL).put("take.outcome", "stop")
+
+    private fun countsBeside(dir: File) = Storage.under(dir.parentFile!!).collectedTakeCounts
+
+    private fun store(dir: File, counts: Preferences = countsBeside(dir)) = CollectedTakeStore(dir, counts)
+
+    private fun spoken(language: String?) =
+        JSONObject().put("take.configuration", JSONObject.NULL).put("language", language ?: JSONObject.NULL)
 
     @Test fun wavHeaderDescribes16kMonoPcm() {
         val pcm = ByteArray(32_000) { it.toByte() }
@@ -29,7 +39,7 @@ class CollectedTakeStoreTest {
 
     @Test fun saveCountDelete() {
         val dir = File(Files.createTempDirectory("collected").toFile(), "benchmark")
-        val store = CollectedTakeStore(dir, savesRecordings = true)
+        val store = store(dir)
         assertEquals(0, store.takeCount()); assertTrue(store.deleteAll())
         store.save(ByteArray(4), "one", record, "a")
         store.save(ByteArray(4), "two", record, "b")
@@ -56,7 +66,7 @@ class CollectedTakeStoreTest {
     @Test fun aSaveWhoseSidecarCannotBePutInPlaceLeavesNoAudio() {
         val dir = folder()
         obstruct(dir, "a.json")
-        val store = CollectedTakeStore(dir, savesRecordings = true)
+        val store = store(dir)
         assertTrue(runCatching { store.save(ByteArray(4), "one", record, "a") }.isFailure)
         assertFalse(File(dir, "a.wav").exists())
         assertEquals(0, store.takeCount())
@@ -66,7 +76,7 @@ class CollectedTakeStoreTest {
     @Test fun theSidecarIsPutInPlaceBeforeTheAudio() {
         val dir = folder()
         obstruct(dir, "a.wav")
-        val store = CollectedTakeStore(dir, savesRecordings = true)
+        val store = store(dir)
         assertTrue(runCatching { store.save(ByteArray(4), "one", record, "a") }.isFailure)
         assertEquals("one", JSONObject(File(dir, "a.json").readText()).getString("text"))
         assertEquals("a sidecar without its audio is no Collected take", 0, store.takeCount())
@@ -75,7 +85,7 @@ class CollectedTakeStoreTest {
 
     @Test fun onlyACompletePairCounts() {
         val dir = folder()
-        val store = CollectedTakeStore(dir, savesRecordings = true)
+        val store = store(dir)
         store.save(ByteArray(4), "one", record, "a")
         File(dir, "b.wav").writeBytes(ByteArray(4))
         File(dir, "c.json").writeText("{}")
@@ -85,7 +95,7 @@ class CollectedTakeStoreTest {
 
     @Test fun theNextSaveRemovesWhatABrokenSaveLeft() {
         val dir = folder()
-        val store = CollectedTakeStore(dir, savesRecordings = true)
+        val store = store(dir)
         store.save(ByteArray(4), "one", record, "a")
         for (name in listOf("c.json", "d.wav.part", "d.json.part", "notes.txt")) File(dir, name).writeText("left")
         store.save(ByteArray(4), "two", record, "e")
@@ -97,7 +107,7 @@ class CollectedTakeStoreTest {
         val dir = folder()
         dir.mkdirs()
         File(dir, "earlier.wav").writeText("audio of an earlier build")
-        val store = CollectedTakeStore(dir, savesRecordings = true)
+        val store = store(dir)
         store.save(ByteArray(4), "one", record, "a")
         assertEquals("audio of an earlier build", File(dir, "earlier.wav").readText())
         assertEquals(1, store.takeCount())
@@ -106,11 +116,82 @@ class CollectedTakeStoreTest {
         dir.parentFile?.deleteRecursively()
     }
 
-    @Test fun aBuildThatSavesNoRecordingsWritesNone() {
-        val dir = File(Files.createTempDirectory("collected-release").toFile(), "benchmark")
-        val store = CollectedTakeStore(dir, savesRecordings = false)
-        assertTrue(runCatching { store.save(ByteArray(4), "words", record) }.isFailure)
-        assertFalse(dir.exists())
+    private fun CollectedTakeStore.fills() = CollectionGroup.entries.map { fill(it) }
+
+    @Test fun eachTakeCountsForTheGroupOfItsRecordsLanguage() {
+        val dir = folder()
+        val store = store(dir)
+        assertEquals(listOf("GERMAN", "ENGLISH", "UNCLEAR"), CollectionGroup.entries.map { it.name })
+        store.save(ByteArray(4), "one", spoken("de"), "a")
+        store.save(ByteArray(4), "two", spoken("en"), "b")
+        store.save(ByteArray(4), "three", spoken("en"), "c")
+        store.save(ByteArray(4), "four", spoken(null), "d")
+        store.save(ByteArray(4), "five", JSONObject().put("take.configuration", JSONObject.NULL), "e")
+        store.save(ByteArray(4), "six", spoken("fr"), "f")
+        assertEquals(listOf(1, 2, 3), store(dir).fills())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun aFullGroupTakesNoMoreAndReplacesNothing() {
+        val dir = folder()
+        val counts = countsBeside(dir)
+        counts.setNumber("GERMAN", 299)
+        val store = store(dir, counts)
+        assertEquals("a", store.save(ByteArray(4), "one", spoken("de"), "a"))
+        assertNull(store.save(ByteArray(4), "two", spoken("de"), "b"))
+        assertEquals(listOf("a.json", "a.wav"), names(dir))
+        assertEquals(300, store.fill(CollectionGroup.GERMAN))
+        assertEquals("another group still takes", "c", store.save(ByteArray(4), "three", spoken("en"), "c"))
+        assertFalse(store.full())
+        counts.setNumber("ENGLISH", 300)
+        counts.setNumber("UNCLEAR", 300)
+        assertTrue(store.full())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun theFillLevelStaysWhenTheFilesLeaveAndDeletingResetsIt() {
+        val dir = folder()
+        val store = store(dir)
+        store.save(ByteArray(4), "one", spoken("de"), "a")
+        File(dir, "a.wav").delete()
+        File(dir, "a.json").delete()
+        assertEquals(listOf(1, 0, 0), store.fills())
+        assertTrue(store.deleteAll())
+        assertEquals(listOf(0, 0, 0), store.fills())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun aTakeIsCountedBeforeAnyOfItsFilesExists() {
+        val dir = folder()
+        val stored = countsBeside(dir)
+        val filesWhenCounted = mutableListOf<List<String>>()
+        val counts = object : Preferences by stored {
+            override fun setNumber(key: String, value: Int): Boolean {
+                filesWhenCounted += names(dir)
+                return stored.setNumber(key, value)
+            }
+        }
+        store(dir, counts).save(ByteArray(4), "one", spoken("de"), "a")
+        assertEquals(listOf(emptyList<String>()), filesWhenCounted)
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun aSaveThatFailsDoesNotCount() {
+        val dir = folder()
+        obstruct(dir, "a.wav")
+        val store = store(dir)
+        assertTrue(runCatching { store.save(ByteArray(4), "one", spoken("de"), "a") }.isFailure)
+        assertEquals(listOf(0, 0, 0), store.fills())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun nothingIsWrittenWhenTheCountCannotBeStored() {
+        val dir = folder()
+        val counts = object : Preferences by countsBeside(dir) {
+            override fun setNumber(key: String, value: Int) = false
+        }
+        assertTrue(runCatching { store(dir, counts).save(ByteArray(4), "one", spoken("de"), "a") }.isFailure)
+        assertEquals(emptyList<String>(), names(dir))
         dir.parentFile?.deleteRecursively()
     }
 }

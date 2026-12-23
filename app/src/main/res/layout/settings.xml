@@ -54,6 +54,40 @@
                 android:accessibilityHeading="true"
                 android:text="@string/benchmark_section" android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurface" />
             <View android:layout_width="match_parent" android:layout_height="2dp" android:background="?attr/colorOnSurface" />
+            <LinearLayout
+                android:id="@+id/collect_control" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/collect_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="16dp"
+                    android:paddingVertical="12dp"
+                    android:textColor="?attr/colorOnSurface"
+                    android:text="@string/collect_switch" />
+                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/colorOutlineVariant" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:paddingHorizontal="24dp"
+                    android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurfaceVariant"
+                    android:text="@string/collect_explanation" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/collect_fill_german" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingTop="16dp" android:paddingHorizontal="24dp"
+                android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
+            <TextView
+                android:id="@+id/collect_fill_english" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingHorizontal="24dp"
+                android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
+            <TextView
+                android:id="@+id/collect_fill_unclear" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingHorizontal="24dp"
+                android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
             <TextView
                 android:id="@+id/benchmark_stored"
                 android:layout_width="match_parent"

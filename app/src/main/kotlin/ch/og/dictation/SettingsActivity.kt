@@ -2,6 +2,8 @@ package ch.og.dictation
 
 import ch.og.dictation.wiring
 import ch.og.dictation.collectedtake.CollectedTakeStore
+import ch.og.dictation.collectedtake.CollectionGroup
+import ch.og.dictation.collectedtake.TAKES_PER_GROUP
 import ch.og.dictation.dictionary.DictionaryActivity
 import ch.og.dictation.history.HistoryActivity
 import ch.og.dictation.history.HistoryIo
@@ -17,6 +19,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.concurrent.Executors
 
 open class SettingsActivity : AppCompatActivity() {
@@ -42,17 +45,35 @@ open class SettingsActivity : AppCompatActivity() {
             text = SpannableString(getString(R.string.benchmark_delete)).also {
                 it.setSpan(UnderlineSpan(), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            setOnClickListener {
-                MaterialAlertDialogBuilder(this@SettingsActivity, R.style.ThemeOverlay_Dictation_Dialog_Destructive)
-                    .setTitle(R.string.benchmark_delete_title)
-                    .setMessage(R.string.benchmark_delete_confirm)
-                    .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(R.string.benchmark_delete) { _, _ ->
-                        if (!store.deleteAll()) stored?.setText(R.string.benchmark_delete_failed) else showStored()
-                    }
-                    .show()
+            setOnClickListener { askToDelete(R.string.benchmark_delete_confirm, R.string.cancel) }
+        }
+        showSwitch()
+    }
+
+    private fun showSwitch() {
+        val storage = wiring.storage
+        if (storage.alwaysCollects) findViewById<View>(R.id.collect_control).visibility = View.GONE
+        findViewById<MaterialSwitch>(R.id.collect_switch).apply {
+            isSaveEnabled = false
+            isChecked = storage.settings.flag(CollectedTakeStore.OPT_IN)
+            setOnCheckedChangeListener { _, on ->
+                storage.settings.setFlag(CollectedTakeStore.OPT_IN, on)
+                if (!on && store.keepsFiles()) askToDelete(R.string.collect_off_message, R.string.collect_keep)
             }
         }
+    }
+
+    private fun askToDelete(message: Int, refuse: Int) {
+        MaterialAlertDialogBuilder(this, R.style.ThemeOverlay_Dictation_Dialog_Destructive)
+            .setTitle(R.string.benchmark_delete_title)
+            .setMessage(message)
+            .setNegativeButton(refuse, null)
+            .setPositiveButton(R.string.benchmark_delete) { _, _ ->
+                val deleted = store.deleteAll()
+                showStored()
+                if (!deleted) stored?.setText(R.string.benchmark_delete_failed)
+            }
+            .show()
     }
 
     override fun onResume() { super.onResume(); showStored(); showHistoryCount(); showDictionaryCount() }
@@ -91,6 +112,14 @@ open class SettingsActivity : AppCompatActivity() {
     private fun showStored() {
         val count = store.takeCount()
         stored?.text = resources.getQuantityString(R.plurals.benchmark_stored, count, count)
+        for (group in CollectionGroup.entries) {
+            val (view, label) = when (group) {
+                CollectionGroup.GERMAN -> R.id.collect_fill_german to R.string.collect_fill_german
+                CollectionGroup.ENGLISH -> R.id.collect_fill_english to R.string.collect_fill_english
+                CollectionGroup.UNCLEAR -> R.id.collect_fill_unclear to R.string.collect_fill_unclear
+            }
+            findViewById<TextView>(view).text = getString(label, store.fill(group), TAKES_PER_GROUP)
+        }
     }
 
     private companion object { val counts = Executors.newSingleThreadExecutor() }

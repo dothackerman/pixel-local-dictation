@@ -22,6 +22,8 @@ FUTO's microphone key opens a take. Stop inserts the result once; Cancel inserts
 
 No network permission, no account. One bilingual dictionary supports words and multi-word terms without language selection. Existing takes retain their original dictionary; changes apply to subsequent takes. An empty dictionary means no vocabulary help with the same recognizer; the UI must not suggest otherwise. Historical experiment identities remain immutable. Every take leaves a content-free Take record on the phone (length, pauses, language, target app, Stop wait, outcome, configuration; no words, no audio), kept about three months, so that speed and accuracy work follows real use. It leaves the phone only by the owner's pull.
 
+Corpus collection ("Collect takes for development" in Settings) is off until the owner turns it on; the lab build always collects. While it is on, the panel marks the take and the app keeps each finished take's audio and transcript on the phone, at most 300 each for German, English and unclear language, never replacing one. Private-field, cancelled and discarded takes are never kept. The owner deletes them with Settings → Delete Collected takes, also offered on turning collection off; clearing History leaves them. They are excluded from backup and device transfer and leave the phone only by the owner's pull.
+
 ## Product Principles
 
 - Keep recording focused on recording.

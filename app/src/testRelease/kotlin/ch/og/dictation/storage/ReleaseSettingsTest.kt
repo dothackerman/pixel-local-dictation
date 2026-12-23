@@ -2,11 +2,17 @@ package ch.og.dictation.storage
 
 import ch.og.dictation.R
 import ch.og.dictation.SettingsActivity
+import ch.og.dictation.collectedtake.CollectedTakeStore
+import ch.og.dictation.collectedtake.CollectionGroup
+import ch.og.dictation.wiring
+import com.google.android.material.materialswitch.MaterialSwitch
 import android.content.DialogInterface
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import com.google.android.material.R as MaterialR
+import com.google.android.material.color.MaterialColors
 import android.os.Looper
 import android.view.View
-import android.view.ViewGroup
-import android.widget.CompoundButton
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import java.io.File
@@ -14,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -23,6 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
@@ -45,20 +53,99 @@ class ReleaseSettingsTest {
             File(recordings, "$name.json").writeText("{}")
         }
     }
-    @After fun clean() { recordings.deleteRecursively() }
+    @After fun clean() { recordings.deleteRecursively(); ShadowDialog.reset() }
 
     private fun open(): Page = Robolectric.buildActivity(Page::class.java).create().start().resume().visible().get()
 
-    private fun switches(view: View): Boolean =
-        view is CompoundButton || view is ViewGroup && (0 until view.childCount).any { switches(view.getChildAt(it)) }
+    private fun Page.switch() = findViewById<MaterialSwitch>(R.id.collect_switch)
 
-    @Test fun settingsHasNothingToSwitchOn() {
+    private fun Page.text(id: Int) = findViewById<TextView>(id).text.toString()
+
+    private fun Page.fills() = listOf(text(R.id.collect_fill_german), text(R.id.collect_fill_english), text(R.id.collect_fill_unclear))
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun optedIn() = app.wiring.storage.settings.flag(CollectedTakeStore.OPT_IN)
+
+    private fun offer(): AlertDialog? = (ShadowDialog.getLatestDialog() as AlertDialog?)?.takeIf { it.isShowing }
+
+    @Test fun theOwnersSwitchIsOffUntilTheOwnerTurnsItOnWhateverTheOldSettingSays() {
         val page = open()
-        assertFalse(switches(page.findViewById(R.id.settings_root)))
-        assertTrue(page.findViewById<View>(R.id.open_dictionary).isShown)
-        assertTrue(page.findViewById<View>(R.id.open_history).isShown)
-        assertTrue(page.findViewById<View>(R.id.benchmark_delete).isShown)
+        assertTrue(page.switch().isShown)
+        assertEquals("Collect takes for development", page.switch().text.toString())
+        assertFalse(page.switch().isChecked)
+        assertFalse(optedIn())
+        page.switch().performClick()
+        idle()
+        assertTrue(optedIn())
+        assertNull("turning it on asks nothing", offer())
+        assertTrue(open().switch().isChecked)
         assertTrue("the earlier build's setting is left as it was", app.getSharedPreferences("settings", 0).getBoolean("benchmark", false))
+    }
+
+    @Test fun turningItOffOffersToDeleteWhatIsKeptAndKeepingIsTheOtherAnswer() {
+        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, true)
+        app.wiring.storage.collectedTakeCounts.setNumber(CollectionGroup.GERMAN.name, 2)
+        val page = open()
+        page.switch().performClick()
+        idle()
+        assertFalse(optedIn())
+        assertEquals("nothing is deleted unasked", 4, recordings.list()!!.size)
+        val keep = offer()!!.getButton(DialogInterface.BUTTON_NEGATIVE)
+        assertEquals("Keep", keep.text.toString())
+        keep.performClick()
+        idle()
+        assertEquals(4, recordings.list()!!.size)
+        assertEquals("German: 2 of 300", page.text(R.id.collect_fill_german))
+        page.switch().performClick()
+        page.switch().performClick()
+        idle()
+        offer()!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        idle()
+        assertFalse(recordings.exists())
+        assertEquals("German: 0 of 300", page.text(R.id.collect_fill_german))
+    }
+
+    @Test fun turningItOffWithNothingKeptOffersNothing() {
+        recordings.deleteRecursively()
+        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, true)
+        val page = open()
+        page.switch().performClick()
+        idle()
+        assertFalse(optedIn())
+        assertNull(offer())
+    }
+
+    @Test @Config(qualifiers = "xxhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theSwitchIsTheSquareTrackWithAnInsetThumb() {
+        val switch = open().switch()
+        val dp = app.resources.displayMetrics.density
+        fun color(attr: Int) = MaterialColors.getColor(switch, attr)
+        for (checked in listOf(false, true)) {
+            switch.setOnCheckedChangeListener(null)
+            switch.isChecked = checked
+            switch.jumpDrawablesToCurrentState()
+            switch.measure(View.MeasureSpec.makeMeasureSpec(switch.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(switch.height, View.MeasureSpec.EXACTLY))
+            switch.layout(switch.left, switch.top, switch.right, switch.bottom)
+            val bitmap = Bitmap.createBitmap(switch.width, switch.height, Bitmap.Config.ARGB_8888)
+            switch.draw(Canvas(bitmap))
+            val track = switch.trackDrawable!!.bounds
+            assertEquals("track width, checked=$checked", (52 * dp).toInt(), track.width())
+            assertEquals("track height, checked=$checked", (32 * dp).toInt(), track.height())
+            val thumbX = if (checked) track.right - (16 * dp).toInt() else track.left + (16 * dp).toInt()
+            val (fill, thumb) = if (checked) color(MaterialR.attr.colorSecondary) to color(MaterialR.attr.colorOnSecondary)
+                else color(MaterialR.attr.colorSurfaceContainerHigh) to color(MaterialR.attr.colorOutline)
+            assertEquals("thumb, checked=$checked", Integer.toHexString(thumb), Integer.toHexString(bitmap.getPixel(thumbX, track.centerY())))
+            assertEquals("track above the thumb, checked=$checked", Integer.toHexString(fill), Integer.toHexString(bitmap.getPixel(thumbX, track.top + (4 * dp).toInt())))
+        }
+        assertTrue(switch.paddingTop >= (12 * dp).toInt() && switch.paddingBottom >= (12 * dp).toInt())
+    }
+
+    @Test fun settingsShowsHowFullEachLanguageGroupIs() {
+        val counts = app.wiring.storage.collectedTakeCounts
+        counts.setNumber(CollectionGroup.GERMAN.name, 12)
+        counts.setNumber(CollectionGroup.ENGLISH.name, 300)
+        assertEquals(listOf("German: 12 of 300", "English: 300 of 300", "Unclear language: 0 of 300"), open().fills())
     }
 
     @Test fun theDeleteControlCountsAndDeletesTheOldRecordings() {

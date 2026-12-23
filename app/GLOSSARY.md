@@ -62,7 +62,7 @@ The facts about one **Take** without any of its words or audio: when it started 
 _Avoid_: telemetry, usage log, receipt
 
 **Corpus collection**:
-Saving each finished **Take**'s audio, together with a copy of its History transcript, for the **Owner corpus**. In the **Lab build** every finished **Take** is collected; in the release build only during the owner's opt-in, until its language's cap is reached.
+Saving each finished **Take**'s audio, together with a copy of its History transcript, for the **Owner corpus**. In the **Lab build** every finished **Take** is collected; in the release build only during the owner's opt-in. In both, only until the cap of the **Take**'s language group (German, English, unclear) is reached.
 _Avoid_: recording switch, benchmark switch, dev mode
 
 **Collected take**:

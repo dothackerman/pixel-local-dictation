@@ -3,6 +3,7 @@ package ch.og.dictation.collectedtake
 import ch.og.dictation.diagnostics.Diagnostics
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.recognition.SAMPLE_RATE
+import ch.og.dictation.storage.Preferences
 import ch.og.dictation.storage.Storage
 import ch.og.dictation.takerecord.TakeRecordField
 import ch.og.dictation.wiring
@@ -19,13 +20,20 @@ import org.json.JSONObject
 
 class CollectedTakeStore(
     private val dir: File,
-    private val savesRecordings: Boolean,
+    private val counts: Preferences,
 ) : CollectedTakes {
     companion object {
-        fun collects(context: Context): Boolean =
-            context.wiring.storage.savesRecordings && context.wiring.engine.liveReceipt() == null
+        const val OPT_IN = "collect_takes"
 
-        fun of(storage: Storage) = CollectedTakeStore(storage.recordingsRoot, storage.savesRecordings)
+        private val lock = Any()
+
+        fun collects(context: Context): Boolean {
+            val storage = context.wiring.storage
+            return (storage.alwaysCollects || storage.settings.flag(OPT_IN)) && !of(storage).full() &&
+                context.wiring.engine.liveReceipt() == null
+        }
+
+        fun of(storage: Storage) = CollectedTakeStore(storage.recordingsRoot, storage.collectedTakeCounts)
 
         fun timestamp(now: Date = Date()): String =
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
@@ -48,15 +56,37 @@ class CollectedTakeStore(
         }
     }
 
-    fun save(pcm: ByteArray, transcript: String, takeRecord: JSONObject, name: String = timestamp()): String {
-        check(savesRecordings) { "this build saves no recordings" }
+    fun fill(group: CollectionGroup): Int = counts.number(group.name)
+
+    fun full(): Boolean = CollectionGroup.entries.all { fill(it) >= TAKES_PER_GROUP }
+
+    fun save(pcm: ByteArray, transcript: String, takeRecord: JSONObject, name: String = timestamp()): String? =
+        synchronized(lock) {
+            val group = CollectionGroup.of(takeRecord)
+            val kept = fill(group)
+            if (kept >= TAKES_PER_GROUP) return null
+            store(group, kept + 1)
+            var saved = false
+            try {
+                writePair(pcm, transcript, takeRecord, name)
+                saved = true
+            } finally {
+                if (!saved) store(group, kept)
+            }
+            name
+        }
+
+    private fun store(group: CollectionGroup, count: Int) {
+        check(counts.setNumber(group.name, count)) { "the fill level could not be stored" }
+    }
+
+    private fun writePair(pcm: ByteArray, transcript: String, takeRecord: JSONObject, name: String) {
         dir.mkdirs()
         removeBrokenSaves()
         val audio = File(dir, "$name.wav.part").apply { writeBytes(wav(pcm, SAMPLE_RATE)) }
         val description = File(dir, "$name.json.part").apply { writeText(sidecar(transcript, takeRecord)) }
         putInPlace(description, sidecarFile(name))
         putInPlace(audio, audioFile(name))
-        return name
     }
 
     private fun audioFile(name: String) = File(dir, "$name.wav")
@@ -81,8 +111,7 @@ class CollectedTakeStore(
 
     override fun keep(pcm: ByteArray, transcript: String, takeRecord: JSONObject) {
         try {
-            save(pcm, transcript, takeRecord)
-            Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVED)
+            if (save(pcm, transcript, takeRecord) != null) Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVED)
         } catch (e: Exception) {
             Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVE_FAILED, failure = e)
         } finally {
@@ -90,7 +119,13 @@ class CollectedTakeStore(
         }
     }
 
+    fun keepsFiles(): Boolean = files().isNotEmpty()
+
     fun takeCount(): Int = files().count { it.extension == "wav" && sidecarFile(it.nameWithoutExtension).isFile }
 
-    fun deleteAll(): Boolean = !dir.exists() || dir.deleteRecursively()
+    fun deleteAll(): Boolean = synchronized(lock) {
+        val gone = !dir.exists() || dir.deleteRecursively()
+        if (gone) CollectionGroup.entries.forEach { store(it, 0) }
+        gone
+    }
 }

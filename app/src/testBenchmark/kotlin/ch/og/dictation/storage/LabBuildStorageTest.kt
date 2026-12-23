@@ -36,7 +36,7 @@ class LabBuildStorageTest {
     }
 
     @Test fun theLabBuildSavesRecordings() {
-        assertTrue(app.wiring.storage.savesRecordings)
+        assertTrue(app.wiring.storage.alwaysCollects)
     }
 
     @Test fun copyStaysInTheAppAndNeverReachesTheSystemClipboard() {

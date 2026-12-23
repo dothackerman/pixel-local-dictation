@@ -1,6 +1,10 @@
 package ch.og.dictation.storage
 
 import ch.og.dictation.R
+import ch.og.dictation.SettingsActivity
+import ch.og.dictation.collectedtake.CollectedTakeStore
+import ch.og.dictation.collectedtake.CollectionGroup
+import ch.og.dictation.collectedtake.TAKES_PER_GROUP
 import ch.og.dictation.TakeBench
 import ch.og.dictation.dictionary.DictionarySnapshot
 import ch.og.dictation.dictionary.DictionaryStore
@@ -26,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -38,6 +43,13 @@ import org.robolectric.shadows.ShadowLog
 @LooperMode(LooperMode.Mode.PAUSED)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LabBuildCollectedTakesTest {
+    class Settings : SettingsActivity() {
+        override fun onCreate(savedInstanceState: android.os.Bundle?) {
+            setTheme(R.style.Theme_Dictation)
+            super.onCreate(savedInstanceState)
+        }
+    }
+
     private val app get() = RuntimeEnvironment.getApplication()
     private val collected get() = File(app.filesDir, "benchmark")
     private val bench = TakeBench()
@@ -83,6 +95,16 @@ class LabBuildCollectedTakesTest {
         val kept = sidecar().getJSONObject("takeRecord")
         assertEquals(TakeRecordField.entries.map { it.key }.toSet(), kept.keys().asSequence().toSet())
         assertEquals(record().values(), kept.values())
+    }
+
+    @Test fun theLabBuildCountsTowardTheSameCapAndOffersNoSwitch() {
+        app.wiring.storage.collectedTakeCounts.setNumber(CollectionGroup.UNCLEAR.name, TAKES_PER_GROUP - 1)
+        take()
+        assertEquals(listOf("json", "wav"), files().map { it.extension })
+        assertEquals(TAKES_PER_GROUP, CollectedTakeStore.of(app.wiring.storage).fill(CollectionGroup.UNCLEAR))
+        val settings = Robolectric.buildActivity(Settings::class.java).create().start().resume().visible().get()
+        assertEquals(View.GONE, settings.findViewById<View>(R.id.collect_control).visibility)
+        assertEquals("Unclear language: 300 of 300", settings.findViewById<TextView>(R.id.collect_fill_unclear).text.toString())
     }
 
     @Test fun discardedInterruptedFailedAndRefusedTakesAreNeverCollected() {

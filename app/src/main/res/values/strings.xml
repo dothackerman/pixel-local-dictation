@@ -21,10 +21,17 @@
     <string name="retention_field_off">History off for this field</string>
     <plurals name="benchmark_stored"><item quantity="one">%d recording saved</item><item quantity="other">%d recordings saved</item></plurals>
     <string name="benchmark_section">Corpus collection</string>
+    <string name="collect_switch">Collect takes for development</string>
+    <string name="collect_explanation">Keeps the audio and text of each finished take on this phone, at most 300 each for German, English and unclear language. Takes in password and private fields are never kept.</string>
+    <string name="collect_fill_german">German: %1$d of %2$d</string>
+    <string name="collect_fill_english">English: %1$d of %2$d</string>
+    <string name="collect_fill_unclear">Unclear language: %1$d of %2$d</string>
+    <string name="collect_off_message">Collection is off. Delete the Collected takes on this phone? This can’t be undone.</string>
+    <string name="collect_keep">Keep</string>
     <string name="benchmark_delete_title">Delete Collected takes?</string>
     <plurals name="settings_history_count"><item quantity="one">%d saved</item><item quantity="other">%d saved</item></plurals>
     <string name="benchmark_delete">Delete Collected takes</string>
-    <string name="benchmark_delete_confirm">Every stored recording and its result is deleted from this phone. This can’t be undone.</string>
+    <string name="benchmark_delete_confirm">Every stored recording and its result is deleted from this phone, and each language starts again at 0. This can’t be undone.</string>
     <string name="benchmark_delete_failed">Deleting failed</string>
     <string name="dictionary_title">Dictionary</string>
     <string name="dictionary_back">Back to Settings</string>
@@ -81,7 +88,7 @@
     <string name="history_clear_pending">Included in the pending clear. Retry to finish.</string>
     <string name="history_recording">Still recording</string>
     <string name="history_finishing">Preparing text</string>
-    <string name="history_explanation">Audio is not stored.</string>
+    <string name="history_explanation">History keeps no audio.</string>
     <string name="history_loading">Loading history…</string>
     <string name="history_empty">No saved transcripts.</string>
     <string name="history_retry">Retry</string>

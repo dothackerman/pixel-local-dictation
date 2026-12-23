@@ -69,6 +69,7 @@
         <item name="borderlessButtonStyle">@style/Widget.Dictation.Button.Text</item>
         <item name="materialIconButtonStyle">@style/Widget.Dictation.Button.Icon</item>
         <item name="extendedFloatingActionButtonStyle">@style/Widget.Dictation.ExtendedFab</item>
+        <item name="materialSwitchStyle">@style/Widget.Dictation.Switch</item>
         <item name="textInputStyle">@style/Widget.Dictation.TextInput</item>
         <item name="snackbarStyle">@style/Widget.Dictation.Snackbar</item>
         <item name="snackbarButtonStyle">@style/Widget.Dictation.Snackbar.Button</item>
@@ -131,6 +132,15 @@
         <item name="android:textColor">@color/commit_content</item>
         <item name="iconTint">@color/commit_content</item>
         <item name="android:textAppearance">@style/TextAppearance.Dictation.LabelLarge</item>
+    </style>
+
+    <style name="Widget.Dictation.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:thumb">@drawable/switch_thumb</item>
+        <item name="track">@drawable/switch_track</item>
+        <item name="trackDecoration">@null</item>
+        <item name="thumbTint">@null</item>
+        <item name="trackTint">@null</item>
+        <item name="android:textAppearance">@style/TextAppearance.Dictation.BodyLarge</item>
     </style>
 
     <style name="Widget.Dictation.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">

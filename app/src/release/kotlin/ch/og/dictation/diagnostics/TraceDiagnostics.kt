@@ -11,7 +11,7 @@ class StartupTrace(lab: File) {
     fun event(phase: TracePhase, takeId: OpaqueId? = null, ns: Long? = null, modelReady: Boolean? = null, uptimeMs: Long? = null) {}
     fun geometry(phase: TracePhase, takeId: OpaqueId?, ns: Long, geometry: PanelGeometry) {}
 }
-class TraceDiagnostics(lab: Lab) : TakeDiagnostics {
+class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
     interface Lab {
         val startup: StartupTrace?
         fun beginStartupTake(): OpaqueId?
@@ -25,10 +25,10 @@ class TraceDiagnostics(lab: Lab) : TakeDiagnostics {
     override fun takeEvent(event: RotationEvent, take: Long) {}
     override fun takeOpening(): OpaqueId? = null
     override fun observeGeometry(startupTake: OpaqueId?) {}
-    override fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace = NoTrace
+    override fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace =
+        NoTrace(lab.collectsTakes() && retentionEligible)
     override fun startFailed(startupTake: OpaqueId?) {}
-    private object NoTrace : TakeTrace {
-        override val collectsTake = false
+    private class NoTrace(override val collectsTake: Boolean) : TakeTrace {
         override fun event(event: RotationEvent) {}
         override fun captureStarted() {}
         override val observer: TimelineObserver? = null

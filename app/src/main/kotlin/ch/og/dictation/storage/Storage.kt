@@ -12,6 +12,8 @@ interface Preferences {
     fun setFlag(key: String, on: Boolean)
     fun names(key: String): Set<String>
     fun setNames(key: String, names: Set<String>)
+    fun number(key: String): Int
+    fun setNumber(key: String, value: Int): Boolean
 }
 
 fun interface Clipboard {
@@ -34,11 +36,13 @@ class Storage private constructor(
 
     val settings: Preferences get() = preferences("settings")
 
+    val collectedTakeCounts: Preferences get() = preferences("collected_takes")
+
     val clipboard: Clipboard = copyTarget(system)
 
     val recordingsRoot: File get() = File(files, "benchmark")
 
-    val savesRecordings: Boolean get() = SAVES_RECORDINGS
+    val alwaysCollects: Boolean get() = ALWAYS_COLLECTS
 
     val labFolder: File get() = File(files, "lab")
 
@@ -61,21 +65,24 @@ private class AndroidPreferences(private val prefs: SharedPreferences) : Prefere
     override fun setFlag(key: String, on: Boolean) = prefs.edit().putBoolean(key, on).apply()
     override fun names(key: String): Set<String> = prefs.getStringSet(key, emptySet())?.toSet() ?: emptySet()
     override fun setNames(key: String, names: Set<String>) { prefs.edit().putStringSet(key, names).commit() }
+    override fun number(key: String) = prefs.getInt(key, 0)
+    override fun setNumber(key: String, value: Int) = prefs.edit().putInt(key, value).commit()
 }
 
 private class FilePreferences(private val file: File) : Preferences {
     private fun read() = Properties().apply { if (file.isFile) file.inputStream().use(::loadFromXML) }
-    private fun write(key: String, value: String) = synchronized(lock) {
+    private fun write(key: String, value: String): Boolean = synchronized(lock) {
         runCatching {
             val all = read().apply { setProperty(key, value) }
             file.parentFile?.mkdirs()
             file.outputStream().use { all.storeToXML(it, null) }
-        }
-        Unit
+        }.isSuccess
     }
     override fun flag(key: String) = read().getProperty(key) == "true"
-    override fun setFlag(key: String, on: Boolean) = write(key, on.toString())
+    override fun setFlag(key: String, on: Boolean) { write(key, on.toString()) }
     override fun names(key: String) = read().getProperty(key).orEmpty().split('\n').filterTo(linkedSetOf()) { it.isNotEmpty() }
-    override fun setNames(key: String, names: Set<String>) = write(key, names.joinToString("\n"))
+    override fun setNames(key: String, names: Set<String>) { write(key, names.joinToString("\n")) }
+    override fun number(key: String) = read().getProperty(key)?.toIntOrNull() ?: 0
+    override fun setNumber(key: String, value: Int) = write(key, value.toString())
     private companion object { val lock = Any() }
 }

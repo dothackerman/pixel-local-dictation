@@ -1,6 +1,6 @@
 package ch.og.dictation.storage
 
-internal const val SAVES_RECORDINGS = true
+internal const val ALWAYS_COLLECTS = true
 
 @Suppress("UNUSED_PARAMETER")
 internal fun copyTarget(system: Clipboard): Clipboard = InAppClipboard()

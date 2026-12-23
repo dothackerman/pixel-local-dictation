@@ -4,7 +4,6 @@ import ch.og.dictation.DictationApplication
 import ch.og.dictation.R
 import ch.og.dictation.Wiring
 import ch.og.dictation.collectedtake.CollectedTakeStore
-import org.json.JSONObject
 import ch.og.dictation.dictionary.DictionaryInput
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.HistoryNotice
@@ -147,13 +146,14 @@ class ReleaseStorageTest {
         base.deleteRecursively()
     }
 
-    @Test fun releaseNeverCollectsTakesWhateverTheOldSwitchSays() {
-        assertFalse(app.wiring.storage.savesRecordings)
+    @Test fun releaseCollectsOnlyOnceTheOwnerSwitchesItOnWhateverTheOldSwitchSays() {
+        assertFalse(app.wiring.storage.alwaysCollects)
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
         assertFalse(CollectedTakeStore.collects(app))
-        val before = CollectedTakeStore.of(app.wiring.storage).takeCount()
-        assertTrue(runCatching { CollectedTakeStore.of(app.wiring.storage).save(ByteArray(4), "words", JSONObject()) }.isFailure)
-        assertEquals(before, CollectedTakeStore.of(app.wiring.storage).takeCount())
+        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, true)
+        assertTrue(CollectedTakeStore.collects(app))
+        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, false)
+        assertFalse(CollectedTakeStore.collects(app))
     }
 
     @Test fun theBuildMarkerNamesTheOwnerLayout() {

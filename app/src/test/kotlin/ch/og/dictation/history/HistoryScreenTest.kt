@@ -336,7 +336,7 @@ class HistoryScreenTest {
 
     @Test fun explanationIsOneShortLineAndScrollsAwayAsTheFirstListItem() {
         val page = open()
-        assertEquals("Audio is not stored.", app.getString(R.string.history_explanation))
+        assertEquals("History keeps no audio.", app.getString(R.string.history_explanation))
         val list = page.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.history_list)
         val header = list.getChildAt(0)
         assertSame(page.findViewById<View>(R.id.history_explanation).parent, header)
