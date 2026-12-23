@@ -212,6 +212,8 @@ class CommandTests(CorpusWorkspace):
         self.add_takes('one')
         status, _, loaded = run_main(self.folder, ReplayModel([], []), '--model', 'cohere')
         self.assertEqual((status, loaded), (0, [('cohere', run.MODELS)]))
+        status, _, loaded = run_main(self.folder, ReplayModel(), '--model', 'qwen')
+        self.assertEqual((status, loaded), (0, [('qwen', run.MODELS)]))
         with self.assertRaises(SystemExit) as refused, contextlib.redirect_stderr(io.StringIO()):
             run.main(['--model', 'unknown'], corpus=self.folder)
         self.assertEqual(refused.exception.code, 2)
@@ -230,11 +232,20 @@ class CommandTests(CorpusWorkspace):
         self.assertNotIn(str(folder / 'config.json'), output)
         self.assertIsNone(self.corpus.takes()[0].state.segments)
 
+    def test_the_second_local_model_needs_its_own_weights_and_those_of_its_aligner(self):
+        models = self.root / 'models'
+        status, output = captured(run.main, ['--model', 'qwen', '--models', str(models)], corpus=self.folder)
+        self.assertEqual(status, 1)
+        for missing in ('silero_vad.onnx', 'Qwen3-ASR-1.7B/model-00002-of-00002.safetensors',
+                        'Qwen3-ForcedAligner-0.6B/model.safetensors'):
+            self.assertIn(str(models / missing), output)
+
     def test_help_says_what_it_does_and_how_it_exits(self):
-        result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True,
+                                env={**os.environ, 'COLUMNS': '200'})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Exit status', result.stdout)
         self.assertIn('reference run', result.stdout)
         self.assertNotIn('Reference run', result.stdout)
-        self.assertIn('cohere: models/reference-venv', ' '.join(result.stdout.split()))
+        self.assertIn('cohere: models/reference-venv, qwen: models/qwen-venv', ' '.join(result.stdout.split()))
         self.assertNotIn('models/venv', result.stdout)

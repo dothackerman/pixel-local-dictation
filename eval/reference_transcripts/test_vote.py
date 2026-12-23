@@ -5,7 +5,7 @@ import subprocess
 import sys
 from unittest import mock
 
-from reference_transcripts import cohere, mistral, run, vote
+from reference_transcripts import cohere, mistral, qwen, run, vote
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, stored
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured
 
@@ -39,6 +39,20 @@ class VoteWorkspace(CorpusWorkspace):
 
 def timed(text, start=0.0):
     return [(word, start + number / 64, start + (number + 1) / 64) for number, word in enumerate(text.split())]
+
+
+class NamedModelVoteTests(CorpusWorkspace):
+    heard = VoteWorkspace.heard
+
+    def test_a_slot_cohere_cannot_time_takes_the_times_of_the_second_local_model(self):
+        self.add_takes('one')
+        self.heard(cohere.MODEL, untimed('open the red door'), [])
+        self.heard(mistral.MODEL, timed('open the blue door'), [])
+        self.heard(qwen.MODEL, timed('open the blue door', 0.125), [])
+        vote.vote_corpus(self.corpus)
+        [take] = self.corpus.review_queue()
+        self.assertEqual([(part.start, part.end) for part in restore(take.state.review).parts
+                          if isinstance(part, DisputedSlot)], [(0.15625, 0.171875)])
 
 
 class VoteTests(VoteWorkspace):

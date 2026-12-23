@@ -8,11 +8,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import score
 from owner_corpus import store
-from reference_transcripts import batch, cohere, local_model, mistral, sherpa
+from reference_transcripts import batch, cohere, local_model, mistral, qwen, sherpa
 from reference_transcripts.segment import Segment, Word
 
 MODELS = Path(__file__).resolve().parents[2] / 'models'
-LOCAL_MODELS = {'cohere': cohere.LOCAL}
+LOCAL_MODELS = {'cohere': cohere.LOCAL, 'qwen': qwen.LOCAL}
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
                'transcribes them with one local Reference model, in the language of its Take record. Takes that model '
                'has already done are skipped. Start it with the Python of the environment of that model (see --model). '
@@ -137,7 +137,7 @@ def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=mistral.open_mo
                         help=f'the local Reference model, with its Python environment ({environments}); '
                              'default: %(default)s')
     parser.add_argument('--models', type=Path, default=MODELS,
-                        help='folder with silero_vad.onnx and the model folder (default: models/ of this checkout)')
+                        help='folder with silero_vad.onnx and the model folders (default: models/ of this checkout)')
     parser.add_argument('--mistral', action='store_true', help=mistral.HELP)
     args = parser.parse_args(argv)
     try:

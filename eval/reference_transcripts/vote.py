@@ -8,13 +8,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import normalization, score
 from owner_corpus import store
-from reference_transcripts import batch, cohere, mistral, review, run, triggers
+from reference_transcripts import batch, cohere, mistral, qwen, review, run, triggers
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason
 
 VOTERS = 3
 KNOWN_MODELS = frozenset({mistral.MODEL, *(local.name for local in run.LOCAL_MODELS.values())})
 BASE_MODEL = cohere.MODEL
-SECOND_CLOCK = None
+SECOND_CLOCK = qwen.MODEL
 EDGE_PUNCTUATION = '.,;:!?…"\'“”„‘’‚«»‹›()[]{}-–—'
 DASHES = ('-', '–', '—')
 NUMBER_PART = re.compile(r'\d+|[^\W\d_]+(-[^\W\d_]+)*')

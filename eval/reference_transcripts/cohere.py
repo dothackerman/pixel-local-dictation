@@ -1,7 +1,7 @@
 import unicodedata
 
-from reference_transcripts.local_model import LocalModel
-from reference_transcripts.segment import Word, pcm_to_samples
+from reference_transcripts.local_model import LocalModel, timed_words
+from reference_transcripts.segment import pcm_to_samples
 
 MODEL = 'cohere-transcribe-2.0'
 MODEL_FILES = ('config.json', 'model.safetensors', 'processor_config.json', 'tokenizer.json', 'tokenizer_config.json',
@@ -25,7 +25,8 @@ class Cohere:
         texts = self.processor.decode(outputs.sequences, skip_special_tokens=True, audio_chunk_index=chunks)
         [aligned] = self.processor.align_word_timestamps(
             texts, outputs.alignment_logits, inputs['attention_mask'], language=language, audio_chunk_index=chunks)
-        return _timed(texts[0].split(), aligned['chunks'])
+        chunks = [(chunk['text'], chunk['timestamp']) for chunk in aligned['chunks']]
+        return timed_words(texts[0].split(), chunks, _form)
 
 
 def load(models):
@@ -42,16 +43,6 @@ def load(models):
 
 LOCAL = LocalModel(name=MODEL, environment='models/reference-venv',
                    files=tuple(f'{MODEL}/{name}' for name in MODEL_FILES), load=load)
-
-
-def _timed(words, aligned):
-    forms = [_form(word) for word in words]
-    times, reached = {}, 0
-    for chunk in aligned:
-        if (form := _form(chunk['text'])) in forms[reached:]:
-            number = forms.index(form, reached)
-            times[number], reached = chunk['timestamp'], number + 1
-    return [Word(word, *times.get(number, (None, None))) for number, word in enumerate(words)]
 
 
 def _form(word):
