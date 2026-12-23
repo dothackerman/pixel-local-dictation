@@ -1,4 +1,3 @@
-import json
 from dataclasses import replace
 from datetime import datetime
 
@@ -10,14 +9,6 @@ NOW = datetime.fromisoformat('2026-12-23T09:00:00+01:00')
 
 
 class StatsWorkspace(PageWorkspace):
-    def stored(self, *names, batch='batch', **state):
-        folder = self.root / batch
-        for name in names:
-            self.take(name, batch=folder, takeRecord={'language': 'en'})
-        self.corpus.add_batch(folder)
-        for name in names:
-            (self.folder / 'owner/takes' / name / 'take.json').write_text(json.dumps(state))
-
     def statistics(self):
         return stats.statistics(self.corpus, NOW)
 

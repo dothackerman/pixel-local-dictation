@@ -1,5 +1,7 @@
 from collections import Counter
 
+from owner_corpus import store
+
 
 def each_take(corpus, step):
     outcomes, failed = {}, []
@@ -7,7 +9,8 @@ def each_take(corpus, step):
         try:
             outcomes[take_id] = step(corpus.take(take_id))
         except Exception as error:
-            failed.append((take_id, type(error).__name__))
+            reason = str(error) if isinstance(error, store.MissingLanguage) else type(error).__name__
+            failed.append((take_id, reason))
     return outcomes, Counter(outcomes.values()), tuple(failed)
 
 

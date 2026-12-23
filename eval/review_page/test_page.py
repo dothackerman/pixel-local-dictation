@@ -1,3 +1,4 @@
+import json
 import threading
 from unittest import mock
 
@@ -11,6 +12,14 @@ AT = '2026-12-23T08:00:00+01:00'
 
 
 class PageWorkspace(VoteWorkspace):
+    def stored(self, *names, batch='batch', **state):
+        folder = self.root / batch
+        for name in names:
+            self.take(name, batch=folder, takeRecord={'language': 'en'})
+        self.corpus.add_batch(folder)
+        for name in names:
+            (self.folder / 'owner/takes' / name / 'take.json').write_text(json.dumps(state))
+
     def said(self, take, first, second=None, third=None):
         self.add_takes(take)
         for model, text in ((FIRST, first), (SECOND, second), (THIRD, third)):

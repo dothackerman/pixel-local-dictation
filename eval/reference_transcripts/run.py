@@ -11,7 +11,6 @@ from owner_corpus import store
 from reference_transcripts import batch, mistral
 from reference_transcripts.segment import Segment, Word
 
-LANGUAGES = ('de', 'en')
 MODELS = Path(__file__).resolve().parents[2] / 'models'
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
                'transcribes them with the first Reference model, in the language of its Take record. Takes already '
@@ -76,7 +75,7 @@ def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
     def transcribe(take):
         if model.name in take.state.model_outputs:
             return 'done'
-        if (language := _language(take.state.take_record)) is None:
+        if (language := take.language) is None:
             return 'skipped'
         _run_take(corpus, take, segmenter, meter(model, clock), language)
         return 'transcribed'
@@ -84,11 +83,6 @@ def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
     outcomes, counts, failed = batch.each_take(corpus, transcribe)
     skipped = tuple(take_id for take_id, outcome in outcomes.items() if outcome == 'skipped')
     return Summary(counts['transcribed'], counts['done'], skipped, failed)
-
-
-def _language(record):
-    language = (record or {}).get('language')
-    return language if language in LANGUAGES else None
 
 
 def _run_take(corpus, take, segmenter, meter, language):
@@ -161,7 +155,7 @@ def _report(name, summary):
     print(f'The reference run with {name}: {summary.transcribed} transcribed, {summary.done} already done, '
           f'{len(summary.skipped)} skipped, {len(summary.failed)} failed.')
     if summary.skipped:
-        print(f'Skipped, no Take record with language {" or ".join(LANGUAGES)}: {", ".join(summary.skipped)}')
+        print(f'Skipped, no Take record with language {" or ".join(store.LANGUAGES)}: {", ".join(summary.skipped)}')
     return batch.report_failures(summary.failed)
 
 

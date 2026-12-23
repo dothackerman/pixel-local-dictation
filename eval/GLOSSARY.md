@@ -5,7 +5,7 @@ The laptop tooling that measures the app's speed and accuracy against the owner'
 ## Language
 
 **Owner corpus**:
-All **Collected takes** pulled to the laptop, each with its **Take record** and, once settled, its **Reference transcript**.
+All **Collected takes** pulled to the laptop, each with its **Take record**, if it has one, and, once settled, its **Reference transcript**.
 _Avoid_: dataset, test set, personal data
 
 **Reference transcript**:

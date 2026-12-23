@@ -80,7 +80,8 @@ class BatchTests(Workspace):
         one, two = store.OwnerCorpus(self.folder).takes()
         self.assertEqual((one.id, one.app_transcript), ('one', 'first made up take'))
         self.assertEqual(one.audio.read_bytes(), wav_bytes())
-        self.assertEqual(one.state, store.TakeState(take_record=None, model_outputs={}, reference_transcript=None))
+        self.assertEqual(one.state, store.TakeState(model_outputs={}, reference_transcript=None))
+        self.assertIsNone(one.take_record)
         self.assertEqual((two.id, two.app_transcript), ('two', None))
 
     def assert_refused(self, fragment):
@@ -515,6 +516,28 @@ class LockingTests(Workspace):
             self.corpus.save_model_output('one', 'mine', {})
         self.assertEqual(other.wait(10), 0)
         self.assertEqual(self.state().model_outputs, {'mine': {}, 'other': {}})
+
+
+class TakeRecordTests(Workspace):
+    def test_the_sidecar_alone_holds_the_take_record_and_no_store_change_keeps_a_copy(self):
+        self.take('one', takeRecord={'language': 'de'})
+        self.corpus.add_batch(self.batch)
+        stored = self.folder / 'owner/takes/one/take.json'
+        decision = store.OwnerDecision(store.DecisionKind.SKIP, 1, '2026-12-23T08:00:00+01:00')
+        changes = {
+            'segments': lambda: self.corpus.save_segments('one', []),
+            'model output': lambda: self.corpus.save_model_output('one', 'm', {}),
+            'hosted cost': lambda: self.corpus.add_hosted_take_cost('one', {}),
+            'review': lambda: self.corpus.queue_for_review('one', {'parts': []}),
+            'transcript': lambda: self.corpus.accept_reference_transcript('one', 'x'),
+            'decision': lambda: self.corpus.save_owner_decision('one', decision),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                stored.write_text(json.dumps({'take_record': {'language': 'en'}}))
+                self.assertEqual(self.corpus.take('one').take_record, {'language': 'de'})
+                change()
+                self.assertNotIn('take_record', json.loads(stored.read_text()))
 
 
 class SettlingTests(Workspace):

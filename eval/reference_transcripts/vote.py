@@ -106,7 +106,7 @@ def _reasons(take, parts, dictionary):
         found.add(Reason.DISPUTED)
         if any(slot.delete_preselected for slot in slots):
             found.add(Reason.TEXT_OVER_SILENCE)
-    stated = take.state.take_record['language']
+    stated = take.required_language()
     if any(output.get('reported_language', stated).lower() != stated for output in outputs):
         found.add(Reason.LANGUAGE_MISMATCH)
     for output in outputs:

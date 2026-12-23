@@ -519,6 +519,15 @@ class CommandTests(VoteWorkspace):
         self.assertIn('1 accepted', output)
         self.assertIn('Failed, rerun to retry: a (JSONDecodeError)', output)
 
+    def test_a_take_without_a_language_fails_with_a_sentence_that_says_so_and_the_rest_are_voted(self):
+        self.two_takes()
+        (self.folder / 'owner/takes/a/app.json').write_text('{"text": "made up words"}')
+        status, output = self.run_command()
+        self.assertEqual(status, 1)
+        self.assertIn('1 accepted', output)
+        self.assertIn('Failed, rerun to retry: a (its Take record names no language, de or en)', output)
+        self.assertIsNone(self.corpus.take('a').state.reference_transcript)
+
     def test_an_unreadable_owner_corpus_exits_one(self):
         self.two_takes()
         (self.folder / 'owner/index.json').write_text('private')

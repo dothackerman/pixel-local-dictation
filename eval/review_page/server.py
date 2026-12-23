@@ -92,9 +92,9 @@ class App:
         waiting = page.pending(self.corpus)
         if all(item.take_id != take_id for item in waiting):
             return _redirect('/') if refused is None else self._not_stored(409, SETTLED, typed)
-        record = self.corpus.take(take_id).state.take_record or {}
+        language = self.corpus.take(take_id).language or ''
         statistics = stats.statistics(self.corpus, self.now())
-        return _page(render.take_page(take_id, page.shown_take(self.corpus, take_id), record.get('language', ''),
+        return _page(render.take_page(take_id, page.shown_take(self.corpus, take_id), language,
                                       len(waiting), statistics, active, refused, typed),
                      200 if refused is None else 409)
 
@@ -122,6 +122,8 @@ class App:
                 return self._not_stored(409, SETTLED, typed)
             if outcome != page.Outcome.STORED:
                 return self._take(take_id, CHANGED if outcome == page.Outcome.STALE else TYPED, typed, seconds)
+        except store.MissingLanguage as error:
+            return self._not_stored(409, str(error), typed)
         except store.CorpusError as error:
             return self._not_stored(500, str(error), typed)
         except OSError:
