@@ -27,9 +27,12 @@ class TakeRecordStoreTest {
     private val root = File(folder, "take-records")
     private val clock = SetClock()
     private val io = ManualExecutor()
-    private val failures = mutableListOf<Exception>()
+    private val writeFailures = mutableListOf<Exception>()
     private val removalFailures = mutableListOf<Exception>()
-    private val store = TakeRecordStore(root, clock, io, { failures += it }, { removalFailures += it })
+    private val store = TakeRecordStore(root, clock, io,
+        onWriteFailure = { writeFailures += it },
+        onRemovalFailure = { removalFailures += it },
+    )
     private val record = TakeRecord(TakeRecordOutcome.STOP, inserted = true)
 
     @After fun tearDown() { folder.deleteRecursively() }
@@ -148,14 +151,37 @@ class TakeRecordStoreTest {
         monthFiles("2025-03")
         takeAt("2026-12-23T06:00:00Z")
         assertEquals(2, removalFailures.size)
-        assertEquals(0, failures.size)
+        assertEquals(0, writeFailures.size)
         assertFalse(File(root, "take-records-2025-03.jsonl").exists())
         assertEquals("stop", JSONObject(File(root, "take-records-2026-12.jsonl").readText()).getString("take.outcome"))
     }
 
-    @Test fun aRecordThatCannotBeWrittenIsReportedAndThrowsNothing() {
+    @Test fun theMonthsAreCountedFromTheStartOfATakeThatEndsInTheNextMonth() {
+        monthFiles("2026-09")
+        val take = takeStartingAt("2026-12-31T22:00:00Z")
+        clock.now = Instant.parse("2027-01-01T00:00:00Z")
+        take.keep(record)
+        io.drain()
+        assertEquals(listOf("2026-09", "2026-12"), months())
+    }
+
+    @Test fun everyFieldOfTheRegisterIsKeptEquallyLong() {
+        val periods = TakeRecordField.entries.groupBy({ it.keptMonths }, { it.key })
+        assertEquals("a record file is removed whole, at the shortest period: $periods", 1, periods.size)
+    }
+
+    @Test fun aRecordThatCannotBeWrittenIsReportedOnceAndThrowsNothing() {
         root.writeText("not a folder")
         takeAt("2026-12-23T06:00:00Z")
-        assertEquals(1, failures.size)
+        assertEquals(1, writeFailures.size)
+        assertEquals(0, removalFailures.size)
+    }
+
+    @Test fun nothingIsRemovedWhenTheRecordCannotBeWritten() {
+        monthFiles("2025-01")
+        File(root, "take-records-2026-12.jsonl").mkdirs()
+        takeAt("2026-12-23T06:00:00Z")
+        assertEquals(1, writeFailures.size)
+        assertEquals("{}\n", File(root, "take-records-2025-01.jsonl").readText())
     }
 }

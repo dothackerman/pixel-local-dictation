@@ -125,7 +125,7 @@ class DictationImeService : InputMethodService() {
         val wiring = this.wiring
         val historyRoot = wiring.storage.historyRoot
         val records = TakeRecordStore(wiring.storage.takeRecordsRoot, Clock.systemDefaultZone(), HistoryIo.executor,
-            onFailure = { Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = it) },
+            onWriteFailure = { Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = it) },
             onRemovalFailure = { Diagnostics.log(LogEvent.TAKE_RECORD_REMOVAL_FAILED, failure = it) },
         ).takeStarting()
         openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor, records)

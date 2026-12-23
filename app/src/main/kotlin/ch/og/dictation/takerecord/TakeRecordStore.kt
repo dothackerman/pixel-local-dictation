@@ -18,14 +18,17 @@ class TakeRecordStore(
     private val root: File,
     private val clock: Clock,
     private val io: Executor,
-    private val onFailure: (Exception) -> Unit,
+    private val onWriteFailure: (Exception) -> Unit,
     private val onRemovalFailure: (Exception) -> Unit,
 ) {
     fun takeStarting(): TakeRecords {
         val hour = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.HOURS)
         return TakeRecords { record ->
             io.execute {
-                try { append(record, hour) } catch (e: Exception) { onFailure(e) }
+                try { append(record, hour) } catch (e: Exception) {
+                    onWriteFailure(e)
+                    return@execute
+                }
                 removeMonthsBefore(YearMonth.from(hour).minusMonths(KEPT_MONTHS))
             }
         }
