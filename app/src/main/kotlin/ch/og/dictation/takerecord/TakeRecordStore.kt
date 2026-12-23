@@ -23,12 +23,12 @@ class TakeRecordStore(
 ) {
     fun takeStarting(): TakeRecords {
         val hour = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.HOURS)
-        return TakeRecords { record, written ->
+        return TakeRecords { record, afterWriteAttempt ->
             io.execute {
                 val line = try { serialised(record, hour) } catch (e: Exception) { onWriteFailure(e); return@execute }
                 val appended = try { append(line, hour); true } catch (e: Exception) { onWriteFailure(e); false }
                 if (appended) removeMonthsBefore(YearMonth.from(hour).minusMonths(KEPT_MONTHS))
-                written?.invoke(line)
+                afterWriteAttempt?.invoke(line)
             }
         }
     }

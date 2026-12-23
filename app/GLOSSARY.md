@@ -62,7 +62,7 @@ The facts about one **Take** without any of its words or audio: when it started 
 _Avoid_: telemetry, usage log, receipt
 
 **Corpus collection**:
-The owner's opt-in period in which each **Take**'s audio is saved, together with a copy of its History transcript, for the **Owner corpus**, until its language's cap is reached.
+Saving each finished **Take**'s audio, together with a copy of its History transcript, for the **Owner corpus**. In the **Lab build** every finished **Take** is collected; in the release build only during the owner's opt-in, until its language's cap is reached.
 _Avoid_: recording switch, benchmark switch, dev mode
 
 **Collected take**:
@@ -142,5 +142,5 @@ The only way the **Take controller** reaches the process's one microphone: read 
 _Avoid_: microphone owner (the implementation), microphone manager, audio port
 
 **Take opener**:
-Opens one **Take** from the **Wiring** read at its start: its microphone capture, and its session from the engine with History attached. Returns the opened take (session, History side, live receipt).
+Opens one **Take** from the **Wiring** read at its start: its microphone capture, and its session from the engine with History attached. Returns the opened take (session, History side, live receipt, and where its **Take record** and its **Collected take** are kept).
 _Avoid_: take factory, session builder

@@ -3,12 +3,15 @@ package ch.og.dictation.collectedtake
 import ch.og.dictation.diagnostics.Diagnostics
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.recognition.SAMPLE_RATE
+import ch.og.dictation.storage.Storage
 import ch.og.dictation.takerecord.TakeRecordField
 import ch.og.dictation.wiring
 import android.content.Context
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,7 +25,7 @@ class CollectedTakeStore(
         fun collects(context: Context): Boolean =
             context.wiring.storage.savesRecordings && context.wiring.engine.liveReceipt() == null
 
-        fun of(context: Context) = context.wiring.storage.let { CollectedTakeStore(it.recordingsRoot, it.savesRecordings) }
+        fun of(storage: Storage) = CollectedTakeStore(storage.recordingsRoot, storage.savesRecordings)
 
         fun timestamp(now: Date = Date()): String =
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
@@ -48,9 +51,33 @@ class CollectedTakeStore(
     fun save(pcm: ByteArray, transcript: String, takeRecord: JSONObject, name: String = timestamp()): String {
         check(savesRecordings) { "this build saves no recordings" }
         dir.mkdirs()
-        File(dir, "$name.wav").writeBytes(wav(pcm, SAMPLE_RATE))
-        File(dir, "$name.json").writeText(sidecar(transcript, takeRecord))
+        removeBrokenSaves()
+        val audio = File(dir, "$name.wav.part").apply { writeBytes(wav(pcm, SAMPLE_RATE)) }
+        val description = File(dir, "$name.json.part").apply { writeText(sidecar(transcript, takeRecord)) }
+        putInPlace(description, sidecarFile(name))
+        putInPlace(audio, audioFile(name))
         return name
+    }
+
+    private fun audioFile(name: String) = File(dir, "$name.wav")
+
+    private fun sidecarFile(name: String) = File(dir, "$name.json")
+
+    private fun putInPlace(part: File, file: File) {
+        Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    private fun files(): List<File> = dir.listFiles()?.filter { it.isFile }.orEmpty()
+
+    private fun removeBrokenSaves() {
+        files().filter {
+            when (it.extension) {
+                "part" -> true
+                "wav" -> !sidecarFile(it.nameWithoutExtension).isFile
+                "json" -> !audioFile(it.nameWithoutExtension).isFile
+                else -> false
+            }
+        }.forEach { it.delete() }
     }
 
     override fun keep(pcm: ByteArray, transcript: String, takeRecord: JSONObject) {
@@ -64,7 +91,7 @@ class CollectedTakeStore(
         }
     }
 
-    fun takeCount(): Int = dir.listFiles { f -> f.name.endsWith(".wav") }?.size ?: 0
+    fun takeCount(): Int = files().count { it.extension == "wav" && sidecarFile(it.nameWithoutExtension).isFile }
 
     fun deleteAll(): Boolean = !dir.exists() || dir.deleteRecursively()
 }

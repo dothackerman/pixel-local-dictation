@@ -17,13 +17,13 @@
     <string name="finish_transcription">Stop and insert</string>
     <string name="cancel">Cancel</string>
     <string name="settings_label">Dictation</string>
-    <string name="benchmark_banner">benchmark: saving audio</string>
+    <string name="benchmark_banner">corpus collection: saving audio</string>
     <string name="retention_field_off">History off for this field</string>
     <plurals name="benchmark_stored"><item quantity="one">%d recording saved</item><item quantity="other">%d recordings saved</item></plurals>
-    <string name="benchmark_section">Benchmark</string>
-    <string name="benchmark_delete_title">Delete benchmark data?</string>
+    <string name="benchmark_section">Corpus collection</string>
+    <string name="benchmark_delete_title">Delete Collected takes?</string>
     <plurals name="settings_history_count"><item quantity="one">%d saved</item><item quantity="other">%d saved</item></plurals>
-    <string name="benchmark_delete">Delete benchmark data</string>
+    <string name="benchmark_delete">Delete Collected takes</string>
     <string name="benchmark_delete_confirm">Every stored recording and its result is deleted from this phone. This can’t be undone.</string>
     <string name="benchmark_delete_failed">Deleting failed</string>
     <string name="dictionary_title">Dictionary</string>
@@ -65,7 +65,7 @@
     <string name="history_clear_title">Clear History?</string>
     <string name="history_clear_action">Clear</string>
     <string name="history_clear_retry">Retry clear</string>
-    <string name="history_clear_confirmation">Deletes %1$s. Clipboard copies and benchmark recordings stay.</string>
+    <string name="history_clear_confirmation">Deletes %1$s. Clipboard copies and Collected takes stay.</string>
     <string name="history_clear_both">%1$s and %2$s</string>
     <string name="history_clear_copies">the History copies left on this device</string>
     <plurals name="history_clear_saved">

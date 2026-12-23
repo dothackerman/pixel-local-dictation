@@ -41,11 +41,11 @@ class PrivacyProbeTest {
         HistoryIo.executor.submit {}.get()
         val afterHistory = inventory(history)
         val afterBenchmark = inventory(benchmark)
-        val benchmarkEligible = CollectedTakeStore.collects(context)
-        Log.i("PrivacyProbe", "collection enabled for ordinary take: $benchmarkEligible")
+        val collectionEligible = CollectedTakeStore.collects(context)
+        Log.i("PrivacyProbe", "collection enabled for ordinary take: $collectionEligible")
         if (caseName == "privacy-ordinary") {
             assertTrue("ordinary take did not create a History file", afterHistory.keys.any { it.endsWith(".history") && it !in beforeHistory })
-            if (benchmarkEligible) assertTrue("ordinary take was not collected", afterBenchmark.keys.any { it.endsWith(".wav") && it !in beforeBenchmark })
+            if (collectionEligible) assertTrue("ordinary take was not collected", afterBenchmark.keys.any { it.endsWith(".wav") && it !in beforeBenchmark })
         } else {
             assertEquals("History files changed", beforeHistory, afterHistory)
             assertEquals("benchmark files changed", beforeBenchmark, afterBenchmark)

@@ -72,7 +72,7 @@ class SettingsScreenTest {
         assertEquals(app.getString(R.string.history_row_with_count, app.getString(R.string.history_title), 2), history.contentDescription)
     }
 
-    @Test fun deletingBenchmarkDataIsAQuietActionBelowTheNavigation() {
+    @Test fun deletingCollectedTakesIsAQuietActionBelowTheNavigation() {
         val page = open()
         val delete = page.findViewById<MaterialButton>(R.id.benchmark_delete)
         val fill = delete.backgroundTintList?.defaultColor ?: 0
@@ -82,6 +82,23 @@ class SettingsScreenTest {
         fun top(view: View): Int { val at = IntArray(2); view.getLocationInWindow(at); return at[1] }
         assertTrue(top(delete) > top(page.findViewById(R.id.benchmark_stored)))
         assertTrue(top(page.findViewById(R.id.benchmark_stored)) > top(page.findViewById(R.id.open_history)))
+    }
+
+    private fun texts(view: View): List<String> = when (view) {
+        is TextView -> listOf(view.text.toString())
+        is android.view.ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    @Test fun theCorpusCollectionSectionNamesCollectedTakes() {
+        val page = open()
+        val shown = texts(page.findViewById(R.id.settings_root))
+        assertTrue(shown.toString(), "Corpus collection" in shown)
+        assertTrue(shown.toString(), "Delete Collected takes" in shown)
+        page.findViewById<View>(R.id.benchmark_delete).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertTrue(texts(dialog.window!!.decorView).toString(), "Delete Collected takes?" in texts(dialog.window!!.decorView))
     }
 
     @Test fun settingsUsesTheSharedToolbar() {

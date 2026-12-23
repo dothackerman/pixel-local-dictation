@@ -2,6 +2,7 @@ package ch.og.dictation.take
 
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.collectedtake.CollectedTakes
+import ch.og.dictation.collectedtake.CollectionCandidate
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.diagnostics.RotationEvent
@@ -18,7 +19,6 @@ import ch.og.dictation.panel.PanelChoice
 import ch.og.dictation.panel.PanelPhase
 import ch.og.dictation.panel.PanelState
 import ch.og.dictation.panel.panelFrame
-import ch.og.dictation.takerecord.TakeRecordOutcome
 import ch.og.dictation.takerecord.TakeRecords
 import ch.og.dictation.takerecord.TargetApp
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,7 +58,7 @@ class TakeController(
         var receipt: TakeReceipt = TakeReceipt.None
         var takeRecords: TakeRecords? = null
         var collectedTakes: CollectedTakes? = null
-        var content: TakeContent? = null
+        var collection: CollectionCandidate? = null
         private var attempted = false
         var field: FieldIdentity? = null
         var connection: EditorConnection? = null
@@ -104,8 +104,9 @@ class TakeController(
             val lateLook = pendingConfirm != null && !result.interrupted && result.outcome == TakeOutcome.COMMIT_REJECTED
             if (!lateLook) diagnostics.terminal(result.outcome, number)
             trace.finished(result, receipt)
-            if (trace.collectsTake && result.retentionEligible && !result.interrupted)
-                content = TakeContent(pcm.copyOf(), result.text.orEmpty())
+            val collected = collectedTakes
+            if (trace.collectsTake && collected != null) collection = CollectionCandidate(pcm.copyOf(),
+                result.text.orEmpty(), result.retentionEligible, result.interrupted, collected)
             if (!(lateLook && live)) writeTakeRecord(this, result, inserted = result.commitAccepted == true)
             ifLive(Unit) { takeFinished(this, result); return }
             outcomeIn(this)
@@ -448,16 +449,9 @@ class TakeController(
 
     private fun writeTakeRecord(take: Take, result: TakeResult, inserted: Boolean) {
         val record = takeRecordOf(result, take.stopPressed, inserted, take.targetApp, take.receipt.configuration)
-        val content = take.content.also { take.content = null }
-        val finished = record.outcome == TakeRecordOutcome.STOP && record.inserted && record.targetApp != TargetApp.PRIVATE
-        if (!finished) content?.pcm?.fill(0)
-        val collected = take.collectedTakes
-        take.takeRecords?.keep(record, content?.takeIf { finished }?.let { kept ->
-            { line -> collected?.keep(kept.pcm, kept.transcript, line) }
-        })
+        val collection = take.collection.also { take.collection = null }
+        take.takeRecords?.keep(record, collection?.keeperFor(record))
     }
-
-    private class TakeContent(val pcm: ByteArray, val transcript: String)
 
     private fun takeFinished(record: Take, result: TakeResult) {
         val pending = record.pendingConfirm

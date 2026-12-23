@@ -239,7 +239,7 @@ class HistoryScreenTest {
         shadowOf(Looper.getMainLooper()).idle()
         val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
         val message = dialog.findViewById<TextView>(android.R.id.message)!!.text.toString()
-        assertEquals("Deletes 2 saved transcripts. Clipboard copies and benchmark recordings stay.", message)
+        assertEquals("Deletes 2 saved transcripts. Clipboard copies and Collected takes stay.", message)
     }
 
     @Test fun listHidesTheDetailDeleteActionAndShowsClear() {

@@ -15,10 +15,12 @@ import android.text.InputType
 import android.view.Surface
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.TextView
 import java.io.File
 import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.After
+import org.xmlpull.v1.XmlPullParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,7 +50,7 @@ class LabBuildCollectedTakesTest {
 
     private fun take() = bench.take(bench.editor())
 
-    private fun TakeBench.take(info: EditorInfo) {
+    private fun TakeBench.take(info: EditorInfo?) {
         step("open on a text field") { open(info) }
         step("speech") { speak() }
         step("Stop") { press(R.id.microphone) }
@@ -69,7 +71,9 @@ class LabBuildCollectedTakesTest {
 
     @Test fun aFinishedTakeIsCollectedWithItsTranscriptConfigurationAndTakeRecord() {
         take()
-        assertEquals(View.VISIBLE, bench.panel.findViewById<View>(R.id.benchmark_banner).visibility)
+        val banner = bench.panel.findViewById<TextView>(R.id.benchmark_banner)
+        assertEquals(View.VISIBLE, banner.visibility)
+        assertEquals("corpus collection: saving audio", banner.text.toString())
         assertEquals(listOf("json", "wav"), files().map { it.extension })
         assertEquals("one take, one base name", 1, files().map { it.nameWithoutExtension }.toSet().size)
         assertEquals("RIFF", String(files()[1].readBytes(), 0, 4, Charsets.US_ASCII))
@@ -120,24 +124,54 @@ class LabBuildCollectedTakesTest {
     @Test fun takesInFieldsHistoryDoesNotSaveAreNeverCollected() {
         bench.close()
         val text = InputType.TYPE_CLASS_TEXT
+        fun field(type: Int, options: Int = 0): TakeBench.() -> EditorInfo? =
+            { editor().apply { inputType = type; imeOptions = options } }
         val cases = linkedMapOf(
-            "password" to (text or InputType.TYPE_TEXT_VARIATION_PASSWORD to 0),
-            "visible password" to (text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD to 0),
-            "web password" to (text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD to 0),
-            "number password" to (InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD to 0),
-            "no learning" to (text to EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING),
-            "unclassified" to (text or InputType.TYPE_TEXT_VARIATION_URI to 0),
-            "short message" to (text or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE to 0),
+            "password" to field(text or InputType.TYPE_TEXT_VARIATION_PASSWORD),
+            "visible password" to field(text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD),
+            "web password" to field(text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD),
+            "number password" to field(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD),
+            "no learning" to field(text, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING),
+            "unclassified" to field(text or InputType.TYPE_TEXT_VARIATION_URI),
+            "TYPE_NULL" to field(InputType.TYPE_NULL),
+            "no editor" to { null },
+            "short message" to field(text or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE),
         )
-        val collectedFor = cases.filter { (_, field) ->
+        val collectedFor = cases.filter { (name, field) ->
             collected.deleteRecursively()
             TakeBench().use { bench ->
-                bench.take(bench.editor().apply { inputType = field.first; imeOptions = field.second })
-                assertEquals(1, bench.commits())
+                bench.take(bench.field())
+                assertEquals(name, 1, bench.commits())
                 files().isNotEmpty()
             }
         }.keys
         assertEquals(setOf("short message"), collectedFor)
+    }
+
+    @Test fun aTakeWhoseRecordCannotBeWrittenIsStillCollected() {
+        val folder = app.wiring.storage.takeRecordsRoot
+        folder.parentFile!!.mkdirs()
+        folder.writeText("not a folder")
+        take()
+        assertFalse(folder.isDirectory)
+        folder.delete()
+        assertEquals(listOf("json", "wav"), files().map { it.extension })
+        assertEquals(TakeRecordField.entries.map { it.key }.toSet(),
+            sidecar().getJSONObject("takeRecord").keys().asSequence().toSet())
+    }
+
+    @Test fun aTakeIsCollectedWhereTheWiringReadAtItsStartSays() {
+        val other = Files.createTempDirectory("replaced-wiring").toFile()
+        bench.wiring.set { start ->
+            start.with(recorderFactory = {
+                bench.wiring.set { it.with(storage = Storage.under(other)) }
+                start.recorderFactory()
+            })
+        }
+        take()
+        assertEquals(listOf("json", "wav"), files().map { it.extension })
+        assertEquals(emptyList<String>(), Storage.under(other).recordingsRoot.list().orEmpty().toList())
+        other.deleteRecursively()
     }
 
     @Test fun aTakeThatMeetsAPrivateFieldOnItsWayIsNeverCollected() {
@@ -174,6 +208,26 @@ class LabBuildCollectedTakesTest {
         assertEquals(2, files().size)
         for (file in files()) assertTrue(file.path, file.canonicalPath.startsWith(app.dataDir.canonicalPath + File.separator))
         assertEquals(0, app.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
+        val transfer = transferRules()
+        assertTrue(transfer.toString(), transfer.none { it.first == "include" })
+        val excluded = transfer.filter { it.first == "exclude" && it.third == null }.mapNotNull {
+            when (it.second) { "root" -> app.dataDir; "file" -> app.filesDir; else -> null }
+        }
+        assertTrue(transfer.toString(), excluded.any { collected.canonicalFile.startsWith(it.canonicalFile) })
+    }
+
+    private fun transferRules(): List<Triple<String, String?, String?>> {
+        val rules = app.resources.getXml(R.xml.data_extraction_rules)
+        val entries = mutableListOf<Triple<String, String?, String?>>()
+        var section: String? = null
+        while (rules.next() != XmlPullParser.END_DOCUMENT) {
+            if (rules.eventType != XmlPullParser.START_TAG) continue
+            if (rules.name == "include" || rules.name == "exclude") {
+                if (section == "device-transfer") entries += Triple(rules.name,
+                    rules.getAttributeValue(null, "domain"), rules.getAttributeValue(null, "path"))
+            } else section = rules.name
+        }
+        return entries
     }
 
     @Test fun theWordsOfACollectedTakeReachNoSystemLogEvenWhenSavingFails() {

@@ -17,5 +17,5 @@ data class TakeRecord(
 )
 
 fun interface TakeRecords {
-    fun keep(record: TakeRecord, written: ((JSONObject) -> Unit)?)
+    fun keep(record: TakeRecord, afterWriteAttempt: ((JSONObject) -> Unit)?)
 }

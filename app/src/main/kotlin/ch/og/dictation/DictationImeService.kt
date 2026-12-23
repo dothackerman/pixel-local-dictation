@@ -127,7 +127,7 @@ class DictationImeService : InputMethodService() {
             onRemovalFailure = { Diagnostics.log(LogEvent.TAKE_RECORD_REMOVAL_FAILED, failure = it) },
         ).takeStarting()
         openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor, records,
-            CollectedTakeStore.of(this))
+            CollectedTakeStore.of(wiring.storage))
     }
 
     private val rotations = object : RotationCounter {

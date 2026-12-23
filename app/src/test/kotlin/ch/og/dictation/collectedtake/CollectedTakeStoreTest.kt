@@ -44,6 +44,55 @@ class CollectedTakeStoreTest {
         dir.parentFile?.deleteRecursively()
     }
 
+    private fun folder() = File(Files.createTempDirectory("collected").toFile(), "benchmark")
+
+    private fun names(dir: File) = dir.list().orEmpty().sorted()
+
+    private fun obstruct(dir: File, name: String) {
+        File(dir, name).mkdirs()
+        File(dir, "$name/occupant").writeText("")
+    }
+
+    @Test fun aSaveWhoseSidecarCannotBePutInPlaceLeavesNoAudio() {
+        val dir = folder()
+        obstruct(dir, "a.json")
+        val store = CollectedTakeStore(dir, savesRecordings = true)
+        assertTrue(runCatching { store.save(ByteArray(4), "one", record, "a") }.isFailure)
+        assertFalse(File(dir, "a.wav").exists())
+        assertEquals(0, store.takeCount())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun theSidecarIsPutInPlaceBeforeTheAudio() {
+        val dir = folder()
+        obstruct(dir, "a.wav")
+        val store = CollectedTakeStore(dir, savesRecordings = true)
+        assertTrue(runCatching { store.save(ByteArray(4), "one", record, "a") }.isFailure)
+        assertEquals("one", JSONObject(File(dir, "a.json").readText()).getString("text"))
+        assertEquals("a sidecar without its audio is no Collected take", 0, store.takeCount())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun onlyACompletePairCounts() {
+        val dir = folder()
+        val store = CollectedTakeStore(dir, savesRecordings = true)
+        store.save(ByteArray(4), "one", record, "a")
+        File(dir, "b.wav").writeBytes(ByteArray(4))
+        File(dir, "c.json").writeText("{}")
+        assertEquals(1, store.takeCount())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun theNextSaveRemovesWhatABrokenSaveLeft() {
+        val dir = folder()
+        val store = CollectedTakeStore(dir, savesRecordings = true)
+        store.save(ByteArray(4), "one", record, "a")
+        for (name in listOf("b.wav", "c.json", "d.wav.part", "d.json.part", "notes.txt")) File(dir, name).writeText("left")
+        store.save(ByteArray(4), "two", record, "e")
+        assertEquals(listOf("a.json", "a.wav", "e.json", "e.wav", "notes.txt"), names(dir))
+        dir.parentFile?.deleteRecursively()
+    }
+
     @Test fun aBuildThatSavesNoRecordingsWritesNone() {
         val dir = File(Files.createTempDirectory("collected-release").toFile(), "benchmark")
         val store = CollectedTakeStore(dir, savesRecordings = false)

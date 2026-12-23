@@ -20,7 +20,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.concurrent.Executors
 
 open class SettingsActivity : AppCompatActivity() {
-    private val store by lazy { CollectedTakeStore.of(this) }
+    private val store by lazy { CollectedTakeStore.of(wiring.storage) }
     private var stored: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {

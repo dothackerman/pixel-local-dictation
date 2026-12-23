@@ -180,7 +180,7 @@ class TakeControllerTest {
         captureEnd = start.onInterrupted
         openTake(TakeStart(listening, start.trace, start.feedback, start.onStarted, start.onInterrupted,
             start.executor, start.retentionEligible, start.notice), Recorder { input }, engine, { HistoryStore(File(folder, "history")) },
-            Executor { if (holdHistory) heldHistory.add(it) else it.run() }, TakeRecords { record, written -> kept += record; written?.invoke(JSONObject()) },
+            Executor { if (holdHistory) heldHistory.add(it) else it.run() }, TakeRecords { record, afterWriteAttempt -> kept += record; afterWriteAttempt?.invoke(JSONObject()) },
             CollectedTakes { _, _, _ -> recordingSaves++ })
     }
     private val controllers = mutableMapOf<TakeController, Boolean>()
@@ -2774,13 +2774,13 @@ class TakeControllerTest {
         assertNothingWritten()
     }
 
-    @Test fun eachTakeReadsTheRecordingSwitchAtItsStart() {
+    @Test fun eachTakeReadsAtItsStartWhetherItIsCollected() {
         recordings = true
         recordingWithSpeech()
         assertTrue(frame().banner)
         recordings = false
         controller.render()
-        assertTrue("a take keeps the switch it started with", frame().banner)
+        assertTrue("a take keeps what it was decided at its start", frame().banner)
         input.endUnexpectedly()
         awaitInterruptedInHistory()
         awaitOutcomeThenDiscardHeld()
@@ -2789,7 +2789,7 @@ class TakeControllerTest {
         controller.microphonePressed()
         assertTrue(controller.takeActive)
         assertEquals(2, opened)
-        assertFalse("the next take started with the switch off", frame().banner)
+        assertFalse("the next take started with collection off", frame().banner)
         assertEquals(0, recordingSaves)
     }
 

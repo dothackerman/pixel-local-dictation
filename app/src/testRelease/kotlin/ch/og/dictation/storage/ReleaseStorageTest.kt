@@ -151,9 +151,9 @@ class ReleaseStorageTest {
         assertFalse(app.wiring.storage.savesRecordings)
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
         assertFalse(CollectedTakeStore.collects(app))
-        val before = CollectedTakeStore.of(app).takeCount()
-        assertTrue(runCatching { CollectedTakeStore.of(app).save(ByteArray(4), "words", JSONObject()) }.isFailure)
-        assertEquals(before, CollectedTakeStore.of(app).takeCount())
+        val before = CollectedTakeStore.of(app.wiring.storage).takeCount()
+        assertTrue(runCatching { CollectedTakeStore.of(app.wiring.storage).save(ByteArray(4), "words", JSONObject()) }.isFailure)
+        assertEquals(before, CollectedTakeStore.of(app.wiring.storage).takeCount())
     }
 
     @Test fun theBuildMarkerNamesTheOwnerLayout() {

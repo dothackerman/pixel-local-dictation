@@ -75,7 +75,7 @@ class GuidedVisitTest {
                         .put("benchmarkChanged", beforeBenchmark != afterBenchmark)
                         .put("historyAdded", afterHistory.keys.any { it.endsWith(".history") && it !in beforeHistory })
                         .put("benchmarkAdded", afterBenchmark.keys.any { it.endsWith(".wav") && it !in beforeBenchmark })
-                        .put("benchmarkEligible", CollectedTakeStore.collects(context))
+                        .put("collectionEligible", CollectedTakeStore.collects(context))
                 }
                 output.appendText(row.toString() + "\n")
                 progress.record(outcome)
