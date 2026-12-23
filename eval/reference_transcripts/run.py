@@ -12,12 +12,14 @@ from reference_transcripts import batch, cohere, local_model, mistral, qwen, she
 from reference_transcripts.segment import Segment, Word
 
 MODELS = Path(__file__).resolve().parents[2] / 'models'
+UNDETECTED = 'undetected'
 LOCAL_MODELS = {'cohere': cohere.LOCAL, 'qwen': qwen.LOCAL}
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
                'transcribes them with one local Reference model, in the language of its Take record. Takes that model '
-               'has already done are skipped. A model that can detect the spoken language also reports it, heard on the '
-               'longest segment of each take. Start it with the Python of the environment of that model (see --model). '
-               'With --mistral the same segments also go to the hosted Reference model.')
+               'has already done are skipped. A model that can detect the spoken language also reports it, heard on '
+               'the longest segment of each take; a detection that fails or cannot say queues the take in the vote. '
+               'Start it with the Python of the environment of that model (see --model). With --mistral the same '
+               'segments also go to the hosted Reference model.')
 EXIT_STATUS = ('Exit status: 0 no take failed, skipped takes included; 1 a take failed, or the model or the '
                'Owner corpus could not be read, or the Mistral gate refused; 2 wrong usage.')
 
@@ -48,9 +50,12 @@ class LocalMeter:
         if (detect := getattr(self.model, 'detect_language', None)) is None:
             return None
         started = self.clock()
-        language = detect(audio)
+        try:
+            language = detect(audio)
+        except Exception:
+            language = None
         self.spent += self.clock() - started
-        return language
+        return language or UNDETECTED
 
     def speed(self):
         return {'run_seconds': self.spent, 'audio_seconds': self.heard}

@@ -20,17 +20,19 @@ def untimed(text):
     return [(word, None, None) for word in text.split()]
 
 
-class VoteWorkspace(CorpusWorkspace):
+class HeardWorkspace(CorpusWorkspace):
+    def heard(self, model, *segments):
+        replay = ReplayModel(*segments)
+        replay.name = model
+        run.run_corpus(self.corpus, lambda pcm: HALVES, replay)
+
+
+class VoteWorkspace(HeardWorkspace):
     def setUp(self):
         super().setUp()
         known = mock.patch.object(vote, 'KNOWN_MODELS', {FIRST, SECOND, THIRD})
         known.start()
         self.addCleanup(known.stop)
-
-    def heard(self, model, *segments):
-        replay = ReplayModel(*segments)
-        replay.name = model
-        run.run_corpus(self.corpus, lambda pcm: HALVES, replay)
 
     def settled(self):
         [take] = self.corpus.takes()
@@ -41,9 +43,7 @@ def timed(text, start=0.0):
     return [(word, start + number / 64, start + (number + 1) / 64) for number, word in enumerate(text.split())]
 
 
-class NamedModelVoteTests(CorpusWorkspace):
-    heard = VoteWorkspace.heard
-
+class NamedModelVoteTests(HeardWorkspace):
     def test_a_slot_cohere_cannot_time_takes_the_times_of_the_second_local_model(self):
         self.add_takes('one')
         self.heard(cohere.MODEL, untimed('open the red door'), [])
@@ -69,6 +69,9 @@ class DetectedLanguageVoteTests(VoteWorkspace):
 
     def test_a_detected_language_other_than_that_of_the_take_record_queues_the_take(self):
         self.assertEqual(self.reasons_after_a_run_that_detects('de'), [Reason.LANGUAGE_MISMATCH])
+
+    def test_a_detection_that_could_not_say_queues_the_take(self):
+        self.assertEqual(self.reasons_after_a_run_that_detects(None), [Reason.LANGUAGE_MISMATCH])
 
     def test_a_detected_language_that_agrees_leaves_the_take_accepted(self):
         self.assertEqual(self.reasons_after_a_run_that_detects('en'), [])

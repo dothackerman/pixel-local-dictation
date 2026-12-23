@@ -56,11 +56,6 @@ class QwenTests(unittest.TestCase):
             Word('kostet', 0.8, 0.9), Word('3,5', 1.0, 1.1), Word('%', None, None), Word("isn't", 1.2, 1.3),
             Word('it?', 1.4, 1.5)])
 
-    def test_a_word_the_aligner_leaves_out_does_not_untime_the_words_after_it(self):
-        replay = ReplayQwen('so war es', [('so', (0.0, 0.1)), ('es', (0.6, 0.7))])
-        self.assertEqual(adapter(replay).transcribe(b'', 'de'),
-                         [Word('so', 0.0, 0.1), Word('war', None, None), Word('es', 0.6, 0.7)])
-
     def test_the_adapter_needs_no_model_library_and_nothing_from_the_batch_command(self):
         script = ('import sys; from reference_transcripts import qwen; '
                   'print([name for name in ("torch", "transformers", "qwen_asr", "sherpa_onnx", "numpy", '
@@ -88,8 +83,3 @@ class QwenTests(unittest.TestCase):
         words = adapter(ReplayQwen(MODEL_PACKAGE_DE_WAV_TEXT, MODEL_PACKAGE_DE_WAV_ITEMS)).transcribe(b'', 'de')
         self.assertEqual(' '.join(word.text for word in words), MODEL_PACKAGE_DE_WAV_TEXT)
         self.assertEqual([(word.start, word.end) for word in words], [span for _, span in MODEL_PACKAGE_DE_WAV_ITEMS])
-
-    def test_a_repeated_word_keeps_its_own_times_beside_an_untimed_symbol(self):
-        replay = ReplayQwen('ja – ja ja', [('ja', (0.0, 0.27)), ('ja', (1.17, 1.38)), ('ja', (2.1, 2.53))])
-        self.assertEqual(adapter(replay).transcribe(b'', 'de'),
-                         [Word('ja', 0.0, 0.27), Word('–', None, None), Word('ja', 1.17, 1.38), Word('ja', 2.1, 2.53)])

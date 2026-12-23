@@ -1,7 +1,7 @@
 import unicodedata
 
-from reference_transcripts.local_model import LocalModel, timed_words
-from reference_transcripts.segment import pcm_to_samples
+from reference_transcripts.local_model import LocalModel
+from reference_transcripts.segment import pcm_to_samples, timed_words
 
 MODEL = 'cohere-transcribe-2.0'
 MODEL_FILES = ('config.json', 'model.safetensors', 'processor_config.json', 'tokenizer.json', 'tokenizer_config.json',
@@ -25,8 +25,8 @@ class Cohere:
         texts = self.processor.decode(outputs.sequences, skip_special_tokens=True, audio_chunk_index=chunks)
         [aligned] = self.processor.align_word_timestamps(
             texts, outputs.alignment_logits, inputs['attention_mask'], language=language, audio_chunk_index=chunks)
-        chunks = [(chunk['text'], chunk['timestamp']) for chunk in aligned['chunks']]
-        return timed_words(texts[0].split(), chunks, _form)
+        word_times = [(chunk['text'], chunk['timestamp']) for chunk in aligned['chunks']]
+        return timed_words(texts[0].split(), word_times, _form)
 
 
 def load(models):

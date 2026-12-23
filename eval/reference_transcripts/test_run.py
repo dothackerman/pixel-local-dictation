@@ -36,6 +36,8 @@ class DetectingModel(ReplayModel):
 
     def detect_language(self, audio):
         self.detections.append(audio)
+        if isinstance(self.detected, Exception):
+            raise self.detected
         return self.detected
 
 
@@ -100,6 +102,23 @@ class RunTests(CorpusWorkspace):
         self.assertEqual(model.detections, [samples[4000:]])
         output = take.state.model_outputs['replayed-model']
         self.assertEqual((output['language'], output['reported_language']), ('en', 'de'))
+
+    def test_a_detection_that_could_not_say_is_stored_as_such(self):
+        self.add_takes('one')
+        run.run_corpus(self.corpus, lambda pcm: HALVES, DetectingModel(None, [], []))
+        [take] = self.corpus.takes()
+        self.assertEqual(take.state.model_outputs['replayed-model']['reported_language'], 'undetected')
+
+    def test_a_failed_detection_does_not_cost_the_transcription(self):
+        self.add_takes('one')
+        ticks = iter([10.0, 10.5, 20.0, 20.25, 30.0, 31.0])
+        model = DetectingModel(RuntimeError('made up'), [('kept', 0.0, 0.0625)], [])
+        summary = run.run_corpus(self.corpus, lambda pcm: HALVES, model, clock=lambda: next(ticks))
+        [take] = self.corpus.takes()
+        output = take.state.model_outputs['replayed-model']
+        self.assertEqual((summary.transcribed, summary.failed), (1, ()))
+        self.assertEqual([word['text'] for word in output['raw']], ['kept'])
+        self.assertEqual((output['reported_language'], output['run_seconds']), ('undetected', 1.75))
 
     def test_a_model_that_cannot_detect_reports_no_language(self):
         self.add_takes('one')

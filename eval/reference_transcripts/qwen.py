@@ -1,8 +1,8 @@
 import unicodedata
 
 from owner_corpus.store import RATE
-from reference_transcripts.local_model import LocalModel, timed_words
-from reference_transcripts.segment import pcm_to_samples
+from reference_transcripts.local_model import LocalModel
+from reference_transcripts.segment import pcm_to_samples, timed_words
 
 MODEL = 'Qwen3-ASR-1.7B'
 ALIGNER = 'Qwen3-ForcedAligner-0.6B'

@@ -35,3 +35,13 @@ class Segment:
             return word
         offset = self.start / RATE
         return replace(word, start=word.start + offset, end=word.end + offset)
+
+
+def timed_words(words, aligned, form):
+    forms = [form(word) for word in words]
+    times, reached = {}, 0
+    for text, span in aligned:
+        if (found := form(text)) in forms[reached:]:
+            number = forms.index(found, reached)
+            times[number], reached = span, number + 1
+    return [Word(word, *times.get(number, (None, None))) for number, word in enumerate(words)]
