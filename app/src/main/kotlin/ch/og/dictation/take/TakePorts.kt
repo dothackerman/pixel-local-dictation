@@ -29,7 +29,7 @@ interface TakeScheduler {
     fun post(action: Runnable)
     fun postDelayed(delayMs: Long, action: Runnable): Cancellable
     val executor: Executor
-    fun checkThread(what: String)
+    fun checkThread()
 }
 
 fun interface TakeOpener {

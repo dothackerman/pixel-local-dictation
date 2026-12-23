@@ -1,5 +1,6 @@
 package ch.og.dictation.labrun
 
+import ch.og.dictation.diagnostics.LabFailure
 import ch.og.dictation.wiring
 import android.os.Bundle
 import android.util.Log
@@ -23,7 +24,7 @@ object LabRun {
             "$COMPLETED: $name"
         } catch (reason: Throwable) {
             Log.w("LabRun", "$name incomplete", reason)
-            "$INCOMPLETE: $name: ${reason.javaClass.simpleName}: ${reason.message.orEmpty().lineSequence().firstOrNull().orEmpty().take(200)}"
+            "$INCOMPLETE: $name: ${reason.javaClass.simpleName}: ${LabFailure.reason(reason).take(200)}"
         }
         instrumentation.sendStatus(0, Bundle().apply { putString("stream", line + "\n") })
     }

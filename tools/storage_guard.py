@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 
-import argparse
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'checks'))
-from kotlin_source import code
+from kotlin_source import code, run_guard
 
 ROOT = Path(__file__).resolve().parents[1]
 DESCRIPTION = ('App source rules: clipboard only in the storage package, no process execution, no test-automation\n'
                'shell.')
-EXIT_STATUS = 'Exit status: 0 no problem; 1 problems, one per line on stderr.'
 SOURCES = ('app/src/main', 'app/src/release', 'app/src/benchmark', 'app/src/androidTest')
 STORAGE = tuple(f'{source}/kotlin/ch/og/dictation/storage/' for source in SOURCES[:3])
 
@@ -55,16 +53,7 @@ def problems(root=ROOT, exceptions=None):
 
 
 def main():
-    if sys.argv[1:] in (['-h'], ['--help']):
-        argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS,
-                                formatter_class=argparse.RawDescriptionHelpFormatter).print_help()
-        return 0
-    found = problems()
-    if found:
-        print('\n'.join(found), file=sys.stderr)
-        return 1
-    print('storage guard: ok')
-    return 0
+    return run_guard('storage', DESCRIPTION, problems)
 
 
 if __name__ == '__main__':
