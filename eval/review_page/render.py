@@ -2,8 +2,8 @@ from datetime import datetime
 from html import escape
 from urllib.parse import quote
 
+from owner_corpus.store import DecisionKind
 from review_page import page
-from review_page.stats import WEEKLY_TARGET_SECONDS
 
 NOTHING = '∅'
 
@@ -21,9 +21,10 @@ def clock_time(seconds):
     return f'{minutes}:{seconds:02}'
 
 
-def week_line(seconds):
-    verdict = 'within the target' if seconds <= WEEKLY_TARGET_SECONDS else 'over the target'
-    return f'This week: {clock_time(seconds)} of {clock_time(WEEKLY_TARGET_SECONDS)} review time, {verdict}'
+def week_line(statistics):
+    seconds, target = statistics.week_seconds, statistics.target_seconds
+    verdict = 'within the target' if seconds <= target else 'over the target'
+    return f'This week: {clock_time(seconds)} of {clock_time(target)} review time, {verdict}'
 
 
 def _document(title, body):
@@ -33,10 +34,26 @@ def _document(title, body):
             f'<script src="/review.js" defer></script></head>\n<body>{body}</body></html>\n')
 
 
-def take_page(take_id, view, language, left, week_seconds, shown, changed):
+def not_stored_page(reason, typed):
+    kept = (f'<p><label for="kept">What you typed, to copy</label>\n'
+            f'<textarea id="kept" rows="3" readonly autofocus>\n{escape(typed)}</textarea></p>\n'
+            if typed.split() else '')
+    return _document('Not stored', f"""
+<main>
+<h1>Not stored</h1>
+{_refusal(reason)}
+{kept}<p><a href="/">Go on to what is left</a></p>
+</main>""")
+
+
+def _refusal(reason):
+    return f'<p role="alert">Not stored: {escape(reason)}.</p>'
+
+
+def take_page(take_id, shown, language, left, statistics, active, refused=None, typed=''):
     parts, slots = [], []
-    count = sum(isinstance(part, page.DisputedSlot) for part in view.parts)
-    for part in view.parts:
+    count = sum(isinstance(part, page.DisputedSlot) for part in shown.parts)
+    for part in shown.parts:
         if isinstance(part, page.AgreedText):
             parts.append(f'<span>{escape(part.text)}</span>')
             continue
@@ -44,13 +61,12 @@ def take_page(take_id, view, language, left, week_seconds, shown, changed):
         chosen = part.alternatives[0].text
         parts.append(f'<mark id="mark{number}" data-text="{escape(chosen)}">{escape(chosen) or NOTHING}</mark>')
         slots.append(_slot(take_id, number, count, part))
-    spot = view.kind == 'spot-check'
+    spot = shown.kind == DecisionKind.SPOT_CHECK
     heading = 'Spot-check: the three models agreed. Is this what you said?' if spot else 'Is this what you said?'
-    why = f'<p>Why: {escape(", ".join(view.reasons))}</p>' if view.reasons else ''
-    notice = ('<p role="alert">The take changed while this page was open. Nothing was stored; listen again.</p>'
-              if changed else '')
+    why = f'<p>Why: {escape(", ".join(shown.reasons))}</p>' if shown.reasons else ''
+    notice = _refusal(refused) if refused else ''
     return _document('Review', f"""
-<header><p>{left} left · {week_line(week_seconds)} · <a href="/stats">Stats <kbd>s</kbd></a></p></header>
+<header><p>{left} left · {week_line(statistics)} · <a href="/stats">Stats <kbd>s</kbd></a></p></header>
 <main>
 <h1>{heading}</h1>
 {notice}{why}
@@ -58,16 +74,18 @@ def take_page(take_id, view, language, left, week_seconds, shown, changed):
 <kbd>a</kbd></p>
 <p class="transcript" lang="{escape(language)}">{' '.join(parts)}</p>
 <form method="post" action="{take_url(take_id)}">
-<input type="hidden" name="version" value="{view.version}">
-<input type="hidden" name="shown" value="{shown}">
+<input type="hidden" name="version" value="{shown.version}">
+<input type="hidden" name="active" value="{active}">
 {''.join(slots)}<p><label for="text">Own text, replaces everything. Leave empty to keep the above.
 <kbd>e</kbd> edit, <kbd>Esc</kbd> leave, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accept</label>
-<textarea id="text" name="text" rows="3" lang="{escape(language)}"></textarea></p>
+<textarea id="text" name="text" rows="3" lang="{escape(language)}">
+{escape(typed)}</textarea></p>
 <p><button name="action" value="accept"{'' if slots else ' autofocus'}>Accept <kbd>Enter</kbd></button>
+<button name="action" value="empty">Nothing was said <kbd>x</kbd></button>
 <button name="action" value="next">Next <kbd>n</kbd></button></p>
 </form>
-<p><kbd>1</kbd>–<kbd>9</kbd> choose, <kbd>j</kbd> <kbd>k</kbd> next or previous passage and play it,
-<kbd>p</kbd> play this passage</p>
+<p><kbd>1</kbd>–<kbd>9</kbd> choose, <kbd>j</kbd> <kbd>k</kbd> next or previous Disputed slot and play it,
+<kbd>p</kbd> play this Disputed slot</p>
 </main>""")
 
 
@@ -82,18 +100,18 @@ def _slot(take_id, number, count, slot):
                        f'<span>{text}</span> <small>{models}</small></label>\n')
     source = f'{_audio_url(take_id)}?start={slot.start}&amp;end={slot.end}'
     return (f'<fieldset><legend>Disputed {number + 1} of {count}, {slot.start:.1f}–{slot.end:.1f} s</legend>\n'
-            f'<audio controls preload="none" src="{source}" aria-label="Disputed passage {number + 1}"></audio>\n'
+            f'<audio controls preload="none" src="{source}" aria-label="Disputed slot {number + 1}"></audio>\n'
             f'{"".join(choices)}</fieldset>\n')
 
 
 def stats_page(statistics, left):
-    rows = ''.join(_row(batch) for batch in statistics.batches)
+    rows = ''.join(_row(batch, statistics.target_seconds) for batch in statistics.batches)
     back = f'<a href="/" autofocus>Back to review, {left} left <kbd>r</kbd></a>' if left else 'Nothing left to review.'
     return _document('Review stats', f"""
 <main>
 <h1>Stats</h1>
 <p>{back}</p>
-<p>{week_line(statistics.week_seconds)}</p>
+<p>{week_line(statistics)}</p>
 <table>
 <caption>Per batch, one added folder each</caption>
 <thead><tr><th scope="col">Batch</th><th scope="col">Takes</th><th scope="col">Review rate</th>
@@ -102,15 +120,16 @@ def stats_page(statistics, left):
 <tbody>{rows}</tbody>
 </table>
 <p>Real-time factor: transcription time divided by audio time, lower is faster.
-A page left open counts {clock_time(page.MOST_SECONDS_PER_PAGE)} at most.</p>
+Review time counts while the page is visible, and stops after
+{page.IDLE_AFTER_SECONDS} s without a key or pointer event.</p>
 </main>""")
 
 
-def _row(batch):
+def _row(batch, target):
     name = 'not recorded' if batch.name is None else (
         f'{escape(batch.name)}, added {datetime.fromisoformat(batch.added):%Y-%m-%d %H:%M}')
     cells = (str(batch.takes), _rate(batch), _spot_check(batch), _mistral(batch), _speeds(batch),
-             f'{clock_time(batch.review_seconds)} of {clock_time(WEEKLY_TARGET_SECONDS)} a week')
+             f'{clock_time(batch.review_seconds)} of {clock_time(target)} a week')
     return f'<tr><th scope="row">{name}</th>' + ''.join(f'<td>{cell}</td>' for cell in cells) + '</tr>\n'
 
 
@@ -121,7 +140,7 @@ def _rate(batch):
 
 
 def _spot_check(batch):
-    return f'{batch.spot_checked} of {batch.spot_wanted} checked, {batch.spot_changed} wrong'
+    return f'{batch.spot_checked} of {batch.spot_wanted} checked, {batch.spot_wrong} wrong'
 
 
 def _mistral(batch):

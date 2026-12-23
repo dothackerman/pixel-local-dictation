@@ -29,13 +29,56 @@ class Summary:
     failed: tuple[tuple[str, str], ...]
 
 
+class LocalMeter:
+    def __init__(self, model, clock):
+        self.model = model
+        self.clock = clock
+        self.spent = 0
+        self.heard = 0
+
+    def transcribe(self, audio, language):
+        started = self.clock()
+        words = self.model.transcribe(audio, language)
+        self.spent += self.clock() - started
+        self.heard += len(audio) / 2 / store.RATE
+        return words
+
+    def speed(self):
+        return {'run_seconds': self.spent, 'audio_seconds': self.heard}
+
+    def save_cost(self, corpus, take_id):
+        pass
+
+
+class HostedMeter:
+    def __init__(self, model, clock):
+        self.model = model
+        self.sent_before = model.usage.seconds
+
+    def transcribe(self, audio, language):
+        return self.model.transcribe(audio, language)
+
+    def speed(self):
+        return {}
+
+    def save_cost(self, corpus, take_id):
+        if cost := self.model.usage.since(self.sent_before):
+            corpus.add_hosted_take_cost(take_id, cost)
+
+
+def meter_of(model):
+    return HostedMeter if hasattr(model, 'usage') else LocalMeter
+
+
 def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
+    meter = meter_of(model)
+
     def transcribe(take):
         if model.name in take.state.model_outputs:
             return 'done'
         if (language := _language(take.state.take_record)) is None:
             return 'skipped'
-        _run_take(corpus, take, segmenter, model, language, clock)
+        _run_take(corpus, take, segmenter, meter(model, clock), language)
         return 'transcribed'
 
     outcomes, counts, failed = batch.each_take(corpus, transcribe)
@@ -48,7 +91,7 @@ def _language(record):
     return language if language in LANGUAGES else None
 
 
-def _run_take(corpus, take, segmenter, model, language, clock):
+def _run_take(corpus, take, segmenter, meter, language):
     with wave.open(str(take.audio)) as audio:
         pcm = audio.readframes(audio.getnframes())
     if take.state.segments is None:
@@ -56,27 +99,16 @@ def _run_take(corpus, take, segmenter, model, language, clock):
         corpus.save_segments(take.id, [segment.stored() for segment in segments])
     else:
         segments = [Segment.restore(stored) for stored in take.state.segments]
-    usage = getattr(model, 'usage', None)
-    sent_before = usage.seconds if usage else 0
-    raw, normalised, spent, heard = [], [], 0, 0
+    raw, normalised = [], []
     try:
         for number, segment in enumerate(segments):
-            audio = segment.audio(pcm)
-            heard += len(audio) / 2 / store.RATE
-            started = 0 if usage else clock()
-            answer = model.transcribe(audio, language)
-            spent += 0 if usage else clock() - started
-            words = [segment.place(word) for word in answer]
+            words = [segment.place(word) for word in meter.transcribe(segment.audio(pcm), language)]
             raw += [{**asdict(word), 'segment': number} for word in words]
             normalised += [{**asdict(word), 'segment': number} for word in _normalised(words, language)]
     finally:
-        if usage and (sent := usage.seconds - sent_before):
-            corpus.add_hosted_take_cost(take.id, {'audio_minutes': sent / 60,
-                                                  'cost': sent / 60 * usage.price_per_minute,
-                                                  'currency': usage.currency})
-    speed = {} if usage else {'run_seconds': spent, 'audio_seconds': heard}
-    corpus.save_model_output(take.id, model.name,
-                             {'language': language, 'raw': raw, 'normalised': normalised, **speed})
+        meter.save_cost(corpus, take.id)
+    corpus.save_model_output(take.id, meter.model.name,
+                             {'language': language, 'raw': raw, 'normalised': normalised, **meter.speed()})
 
 
 def _scored_words(words, language):

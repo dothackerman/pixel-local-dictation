@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from owner_corpus.store import DecisionKind
 from reference_transcripts import mistral
 from review_page import page
 
@@ -22,7 +23,7 @@ class BatchStats:
     voted: int
     spot_wanted: int
     spot_checked: int
-    spot_changed: int
+    spot_wrong: int
     review_seconds: float
     mistral_minutes: float
     mistral_cost: dict
@@ -41,23 +42,23 @@ def statistics(corpus, now):
     takes = {take.id: take for take in corpus.takes()}
     batches = [_batch(batch, [takes[take_id] for take_id in batch.take_ids]) for batch in corpus.batches()]
     week = now.isocalendar()[:2]
-    week_seconds = sum(decision['seconds'] for take in takes.values() for decision in take.state.owner_reviews
-                       if datetime.fromisoformat(decision['at']).astimezone(now.tzinfo).isocalendar()[:2] == week)
+    week_seconds = sum(decision.seconds for take in takes.values() for decision in take.state.owner_reviews
+                       if datetime.fromisoformat(decision.at).astimezone(now.tzinfo).isocalendar()[:2] == week)
     return Stats(batches, week_seconds)
 
 
 def _batch(batch, takes):
-    needed = [take for take in takes if page.queued_for_review(take) or page.decisions(take, 'review')]
+    needed = [take for take in takes if take.in_review_queue or page.decisions(take, DecisionKind.REVIEW)]
     accepted = [take for take in takes if page.auto_accepted(take)]
-    checks = [check for take in accepted for check in page.decisions(take, 'spot-check')]
+    checks = [check for take in accepted for check in page.decisions(take, DecisionKind.SPOT_CHECK)]
     sent = [cost for take in takes for cost in take.state.hosted_costs]
     cost = {}
     for call in sent:
         cost[call['currency']] = cost.get(call['currency'], 0) + call['cost']
     return BatchStats(
         batch.name, batch.added, len(takes), len(needed), len(needed) + len(accepted),
-        page.spot_check_size(len(accepted)), len(checks), sum(check['changed'] for check in checks),
-        sum(decision['seconds'] for take in takes for decision in take.state.owner_reviews),
+        page.spot_check_size(len(accepted)), len(checks), sum(check.words_changed for check in checks),
+        sum(decision.seconds for take in takes for decision in take.state.owner_reviews),
         sum(call['audio_minutes'] for call in sent), cost,
         sum(mistral.MODEL in take.state.model_outputs and not take.state.hosted_costs for take in takes),
         _speeds(takes))

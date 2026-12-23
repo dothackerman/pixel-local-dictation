@@ -1,8 +1,9 @@
 import json
+from dataclasses import replace
 from datetime import datetime
 
 from reference_transcripts import mistral
-from review_page import stats
+from review_page import render, stats
 from review_page.test_page import PageWorkspace
 
 NOW = datetime.fromisoformat('2026-12-23T09:00:00+01:00')
@@ -37,11 +38,11 @@ class StatsTests(StatsWorkspace):
                          [(1, 1, 1), (1, 1, 1), (0, 2, 2), (0, 0, 1)])
 
     def test_the_spot_check_outcome_of_a_batch(self):
-        self.stored('held', reference_transcript='x', owner_reviews=[decision('spot-check', 3, changed=False)])
+        self.stored('held', reference_transcript='x', owner_reviews=[decision('spot-check', 3, words_changed=False)])
         self.stored('wrong', batch='b2', reference_transcript='x',
-                    owner_reviews=[decision('spot-check', 3, changed=True)])
+                    owner_reviews=[decision('spot-check', 3, words_changed=True)])
         self.stored('open', batch='b3', reference_transcript='x')
-        self.assertEqual([(batch.spot_wanted, batch.spot_checked, batch.spot_changed)
+        self.assertEqual([(batch.spot_wanted, batch.spot_checked, batch.spot_wrong)
                           for batch in self.statistics().batches], [(1, 1, 0), (1, 1, 1), (1, 0, 0)])
 
     def test_review_time_per_batch_and_this_week_against_ten_minutes(self):
@@ -53,6 +54,13 @@ class StatsTests(StatsWorkspace):
         result = self.statistics()
         self.assertEqual([batch.review_seconds for batch in result.batches], [240, 201])
         self.assertEqual((result.week_seconds, result.target_seconds), (241, 600))
+
+    def test_the_stats_page_shows_the_target_the_stats_carry(self):
+        self.stored('one')
+        statistics = replace(self.statistics(), target_seconds=1200)
+        shown = render.stats_page(statistics, 0)
+        self.assertEqual(shown.count('of 20:00'), 2)
+        self.assertNotIn('10:00', shown)
 
     def test_mistral_minutes_and_cost_of_a_batch(self):
         cost = {'audio_minutes': 0.5, 'cost': 0.002, 'currency': 'USD'}

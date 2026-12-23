@@ -68,6 +68,12 @@ class Usage:
     def cost(self):
         return self.minutes * self.price_per_minute
 
+    def since(self, seconds):
+        added = Usage(self.price_per_minute, self.currency, seconds=self.seconds - seconds)
+        if not added.seconds:
+            return None
+        return {'audio_minutes': added.minutes, 'cost': added.cost, 'currency': added.currency}
+
     def stored(self):
         return {'calls': self.calls, 'failures': self.failures, 'audio_minutes': self.minutes,
                 'price_per_minute': self.price_per_minute, 'currency': self.currency, 'cost': self.cost}

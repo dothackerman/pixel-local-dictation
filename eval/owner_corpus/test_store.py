@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import wave
 from datetime import datetime
@@ -460,6 +461,56 @@ class CommandTests(Workspace):
         self.assertIn('Exit status', result.stdout)
 
 
+class LockingTests(Workspace):
+    def setUp(self):
+        super().setUp()
+        self.take('one')
+        self.corpus.add_batch(self.batch)
+
+    def state(self):
+        return store.OwnerCorpus(self.folder).take('one').state
+
+    def test_a_write_never_undoes_what_another_instance_stored_in_between(self):
+        skip = store.OwnerDecision(store.DecisionKind.SKIP, 1, '2026-12-23T08:00:00+01:00')
+        writers = {
+            'segments': (lambda corpus: corpus.save_segments('one', []), 'segments', []),
+            'model_outputs': (lambda corpus: corpus.save_model_output('one', 'm', {}), 'model_outputs', {'m': {}}),
+            'hosted_costs': (lambda corpus: corpus.add_hosted_take_cost('one', {}), 'hosted_costs', [{}]),
+            'review': (lambda corpus: corpus.queue_for_review('one', {'parts': []}), 'review', {'parts': []}),
+            'transcript': (lambda corpus: corpus.accept_reference_transcript('one', 'x'), 'reference_transcript', 'x'),
+        }
+        for name, (write, stored, value) in writers.items():
+            with self.subTest(name):
+                self.setUp()
+                rival = threading.Thread(target=store.OwnerCorpus(self.folder).save_owner_decision, args=('one', skip))
+                real = os.replace
+
+                def replace(source, target):
+                    if rival.ident is None:
+                        rival.start()
+                        rival.join(0.2)
+                    real(source, target)
+
+                with mock.patch('os.replace', replace):
+                    write(self.corpus)
+                    rival.join(10)
+                state = self.state()
+                self.assertEqual((getattr(state, stored), len(state.owner_reviews)), (value, 1))
+
+    def test_another_process_waits_while_the_corpus_is_locked(self):
+        script = ('import sys; from owner_corpus import store; '
+                  'store.OwnerCorpus(sys.argv[1]).save_model_output("one", "other", {})')
+        with self.corpus.locked():
+            other = subprocess.Popen([sys.executable, '-c', script, str(self.folder)],
+                                     env={**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1])})
+            self.addCleanup(other.kill)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                other.wait(1)
+            self.corpus.save_model_output('one', 'mine', {})
+        self.assertEqual(other.wait(10), 0)
+        self.assertEqual(self.state().model_outputs, {'mine': {}, 'other': {}})
+
+
 class SettlingTests(Workspace):
     def setUp(self):
         super().setUp()
@@ -472,11 +523,44 @@ class SettlingTests(Workspace):
         self.corpus.accept_reference_transcript('one', 'made up words')
         self.assertEqual(self.corpus.review_queue(), [])
 
+    def test_a_take_says_whether_it_is_in_the_review_queue(self):
+        self.assertFalse(self.corpus.take('one').in_review_queue)
+        self.corpus.queue_for_review('one', {'parts': []})
+        self.assertTrue(self.corpus.take('one').in_review_queue)
+        self.corpus.accept_reference_transcript('one', 'made up words')
+        self.assertFalse(self.corpus.take('one').in_review_queue)
+
     def test_a_model_output_keeps_the_language_the_model_reported(self):
         self.corpus.save_model_output('one', 'plain', {'language': 'en'})
         self.corpus.save_model_output('one', 'detecting', {'language': 'en'}, reported_language='de')
         self.assertEqual(self.corpus.take('one').state.model_outputs,
                          {'plain': {'language': 'en'}, 'detecting': {'language': 'en', 'reported_language': 'de'}})
+
+    def test_an_owner_decision_reads_back_as_the_one_that_was_saved(self):
+        skip = store.OwnerDecision(store.DecisionKind.SKIP, 2, '2026-12-23T08:00:00+01:00')
+        check = store.OwnerDecision(store.DecisionKind.SPOT_CHECK, 3, '2026-12-23T08:01:00+01:00', words_changed=False)
+        self.corpus.save_owner_decision('one', skip)
+        self.corpus.save_owner_decision('one', check)
+        self.assertEqual(self.corpus.take('one').state.owner_reviews, [skip, check])
+        with self.assertRaises(ValueError):
+            store.OwnerDecision('glanced', 1, '2026-12-23T08:00:00+01:00')
+
+    def test_accepting_over_a_reference_transcript_is_refused(self):
+        self.corpus.accept_reference_transcript('one', 'the first words')
+        with self.assertRaisesRegex(store.CorpusError, 'one: already has a Reference transcript'):
+            self.corpus.accept_reference_transcript('one', 'other words')
+        self.assertEqual(self.corpus.take('one').state.reference_transcript, 'the first words')
+
+    def test_an_owner_decision_changes_a_reference_transcript_only_by_naming_the_one_it_replaces(self):
+        self.corpus.accept_reference_transcript('one', 'the first words')
+        decision = store.OwnerDecision(store.DecisionKind.SPOT_CHECK, 1, '2026-12-23T08:00:00+01:00')
+        for replaces in (None, 'words it never had'):
+            with self.subTest(replaces), self.assertRaisesRegex(store.CorpusError, 'one: already has'):
+                self.corpus.save_owner_decision('one', decision, 'other words', replaces=replaces)
+        state = self.corpus.take('one').state
+        self.assertEqual((state.reference_transcript, state.owner_reviews), ('the first words', []))
+        self.corpus.save_owner_decision('one', decision, 'other words', replaces='the first words')
+        self.assertEqual(self.corpus.take('one').state.reference_transcript, 'other words')
 
     def test_neither_queueing_nor_accepting_nothing_clears_a_reference_transcript(self):
         self.corpus.accept_reference_transcript('one', 'made up words')

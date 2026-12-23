@@ -282,6 +282,14 @@ class CostTests(HostedWorkspace):
         usage = model.usage
         self.assertEqual((usage.minutes, usage.cost, usage.currency, usage.calls), (1.5, 0.75, 'USD', 3))
 
+    def test_the_usage_gives_what_was_added_since_a_mark_with_its_cost(self):
+        model = self.open(Transport(reply(), reply()))
+        model.transcribe(HALF_A_MINUTE, 'en')
+        mark = model.usage.seconds
+        self.assertIsNone(model.usage.since(mark))
+        model.transcribe(HALF_A_MINUTE, 'en')
+        self.assertEqual(model.usage.since(mark), {'audio_minutes': 0.5, 'cost': 0.25, 'currency': 'USD'})
+
     def test_every_hosted_run_has_its_own_cost(self):
         for price in (0.5, 0.25):
             self.configure(price_per_minute=price)

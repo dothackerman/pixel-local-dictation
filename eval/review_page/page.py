@@ -3,29 +3,42 @@ import io
 import math
 import wave
 from dataclasses import dataclass, replace
+from enum import StrEnum
 
 from accuracy_score import score
 from owner_corpus import store
+from owner_corpus.store import DecisionKind, OwnerDecision
 from reference_transcripts import review
 from reference_transcripts.review import AgreedText, DisputedSlot
 
 SPOT_CHECK_EVERY = 10
-MOST_SECONDS_PER_PAGE = 300
+MOST_SECONDS_PER_DECISION = 3600
 AROUND_A_SPAN = 0.2
-STORED = 'stored'
-STALE = 'stale'
-GONE = 'gone'
+IDLE_AFTER_SECONDS = 60
+
+
+class Outcome(StrEnum):
+    STORED = 'stored'
+    STALE = 'stale'
+    GONE = 'gone'
+    TYPED = 'typed'
+
+
+class Action(StrEnum):
+    ACCEPT = 'accept'
+    EMPTY = 'empty'
+    NEXT = 'next'
 
 
 @dataclass(frozen=True)
-class Item:
+class PendingTake:
     take_id: str
-    kind: str
+    kind: DecisionKind
 
 
 @dataclass(frozen=True)
-class View:
-    kind: str
+class ShownTake:
+    kind: DecisionKind
     parts: list
     reasons: list
 
@@ -39,21 +52,17 @@ def pending(corpus):
     items = []
     for batch in corpus.batches():
         members = [takes[take_id] for take_id in batch.take_ids]
-        items += [Item(take.id, 'review') for take in members if queued_for_review(take)]
-        items += [Item(take_id, 'spot-check') for take_id in _spot_checks(members)]
+        items += [PendingTake(take.id, DecisionKind.REVIEW) for take in members if take.in_review_queue]
+        items += [PendingTake(take_id, DecisionKind.SPOT_CHECK) for take_id in _spot_checks(members)]
     return items
 
 
-def queued_for_review(take):
-    return take.state.review is not None and take.state.reference_transcript is None
-
-
 def auto_accepted(take):
-    return take.state.reference_transcript is not None and not decisions(take, 'review')
+    return take.state.reference_transcript is not None and not decisions(take, DecisionKind.REVIEW)
 
 
 def decisions(take, kind):
-    return [decision for decision in take.state.owner_reviews if decision['kind'] == kind]
+    return [decision for decision in take.state.owner_reviews if decision.kind == kind]
 
 
 def spot_check_size(accepted):
@@ -62,19 +71,19 @@ def spot_check_size(accepted):
 
 def _spot_checks(takes):
     accepted = [take for take in takes if auto_accepted(take)]
-    unchecked = [take.id for take in accepted if not decisions(take, 'spot-check')]
+    unchecked = [take.id for take in accepted if not decisions(take, DecisionKind.SPOT_CHECK)]
     wanted = spot_check_size(len(accepted)) - (len(accepted) - len(unchecked))
     by_chance = sorted(unchecked, key=lambda take_id: hashlib.sha256(take_id.encode()).digest())
     return sorted(by_chance[:max(wanted, 0)])
 
 
-def view(corpus, take_id):
+def shown_take(corpus, take_id):
     state = corpus.take(take_id).state
     if state.reference_transcript is not None:
-        return View('spot-check', [AgreedText(state.reference_transcript)], [])
+        return ShownTake(DecisionKind.SPOT_CHECK, [AgreedText(state.reference_transcript)], [])
     queued = review.restore(state.review)
     parts = [_preselected_first(part) if isinstance(part, DisputedSlot) else part for part in queued.parts]
-    return View('review', parts, queued.reasons)
+    return ShownTake(DecisionKind.REVIEW, parts, queued.reasons)
 
 
 def _preselected_first(slot):
@@ -113,28 +122,35 @@ def compose(parts, choices, edited=''):
 
 
 def decide(corpus, take_id, form, seconds, at):
-    item = next((item for item in pending(corpus) if item.take_id == take_id), None)
-    if item is None:
-        return GONE
-    shown = view(corpus, take_id)
+    with corpus.locked():
+        return _decide(corpus, take_id, form, seconds, at)
+
+
+def _decide(corpus, take_id, form, seconds, at):
+    waiting = next((take for take in pending(corpus) if take.take_id == take_id), None)
+    if waiting is None:
+        return Outcome.GONE
+    shown = shown_take(corpus, take_id)
     if form.get('version') != shown.version:
-        return STALE
-    decision = {'kind': item.kind, 'seconds': min(max(seconds, 0), MOST_SECONDS_PER_PAGE), 'at': at}
-    action, text = form.get('action'), None
-    if action == 'next':
-        decision['kind'] = 'skip'
-    elif action == 'accept':
-        text = compose(shown.parts, form, form.get('text', ''))
-        if item.kind == 'spot-check':
+        return Outcome.STALE
+    action, typed = Action(form.get('action')), form.get('text', '')
+    if action != Action.ACCEPT and typed.split():
+        return Outcome.TYPED
+    kind, text, replaces, words_changed = waiting.kind, None, None, None
+    if action == Action.NEXT:
+        kind = DecisionKind.SKIP
+    else:
+        text = '' if action == Action.EMPTY else compose(shown.parts, form, typed)
+        if kind == DecisionKind.SPOT_CHECK:
             take = corpus.take(take_id)
             language = take.state.take_record['language']
-            decision['changed'] = _words(text, language) != _words(take.state.reference_transcript, language)
-            if not decision['changed']:
+            replaces = take.state.reference_transcript
+            words_changed = _words(text, language) != _words(replaces, language)
+            if text == replaces:
                 text = None
-    else:
-        raise ValueError('unknown action')
-    corpus.save_owner_decision(take_id, decision, text)
-    return STORED
+    seconds = min(max(seconds, 0), MOST_SECONDS_PER_DECISION)
+    corpus.save_owner_decision(take_id, OwnerDecision(kind, seconds, at, words_changed), text, replaces=replaces)
+    return Outcome.STORED
 
 
 def _words(text, language):

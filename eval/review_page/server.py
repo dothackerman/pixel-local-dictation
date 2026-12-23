@@ -2,7 +2,6 @@ import argparse
 import math
 import sys
 import threading
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +16,12 @@ LOOPBACK = '127.0.0.1'
 PORT = 8710
 LARGEST_FORM = 100_000
 ASSETS = {'/review.js': 'text/javascript; charset=utf-8', '/review.css': 'text/css; charset=utf-8'}
+SETTLED = 'this take is already settled'
+CHANGED = 'the take changed while this page was open, listen again'
+TYPED = 'there is text in the box, accept it or clear the box first'
+MALFORMED = 'the form was not one of this page'
+FOREIGN = 'this form was not sent by the review page'
+UNUSABLE = 'the Owner corpus could not be read or written'
 HEADERS = {
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self'; "
                                "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
@@ -43,8 +48,8 @@ def _response(status, body=b'', content_type='text/plain; charset=utf-8', **head
     return Response(status, body, {**HEADERS, 'Content-Type': content_type, **headers})
 
 
-def _page(content):
-    return _response(200, content, 'text/html; charset=utf-8')
+def _page(content, status=200):
+    return _response(status, content, 'text/html; charset=utf-8')
 
 
 def _redirect(location):
@@ -52,22 +57,22 @@ def _redirect(location):
 
 
 class App:
-    def __init__(self, corpus, port, clock=time.monotonic, now=lambda: datetime.now().astimezone()):
+    def __init__(self, corpus, port, now=lambda: datetime.now().astimezone()):
         self.corpus = corpus
         self.port = port
-        self.clock = clock
         self.now = now
 
     def handle(self, method, path, headers, body):
         hosts = (f'{LOOPBACK}:{self.port}', f'localhost:{self.port}')
         if headers.get('Host') not in hosts:
             return _response(403, 'This page answers on this laptop only.')
-        if method == 'POST' and headers.get('Origin') not in (None, *(f'http://{host}' for host in hosts)):
-            return _response(403, 'This form was not sent by the review page.')
         address = urlsplit(path)
         section, slash, name = address.path[1:].partition('/')
         take_id = unquote(name)
         if method == 'POST':
+            if headers.get('Origin') not in [f'http://{host}' for host in hosts] \
+                    and headers.get('Sec-Fetch-Site') != 'same-origin':
+                return self._not_stored(403, FOREIGN, _form(body).get('text', ''))
             return self._decide(take_id, body) if section == 'take' else _response(404, 'No such page.')
         if address.path == '/':
             waiting = page.pending(self.corpus)
@@ -78,19 +83,23 @@ class App:
         if address.path in ASSETS:
             return _response(200, Path(__file__).with_name(address.path[1:]).read_bytes(), ASSETS[address.path])
         if section == 'take' and slash:
-            return self._take(take_id, address.query == 'changed')
+            return self._take(take_id)
         if section == 'audio' and take_id in self.corpus.take_ids():
             return self._audio(take_id, parse_qs(address.query))
         return _response(404, 'No such page.')
 
-    def _take(self, take_id, changed):
+    def _take(self, take_id, refused=None, typed='', active=0):
         waiting = page.pending(self.corpus)
         if all(item.take_id != take_id for item in waiting):
-            return _redirect('/')
+            return _redirect('/') if refused is None else self._not_stored(409, SETTLED, typed)
         record = self.corpus.take(take_id).state.take_record or {}
-        week_seconds = stats.statistics(self.corpus, self.now()).week_seconds
-        return _page(render.take_page(take_id, page.view(self.corpus, take_id), record.get('language', ''),
-                                      len(waiting), week_seconds, self.clock(), changed))
+        statistics = stats.statistics(self.corpus, self.now())
+        return _page(render.take_page(take_id, page.shown_take(self.corpus, take_id), record.get('language', ''),
+                                      len(waiting), statistics, active, refused, typed),
+                     200 if refused is None else 409)
+
+    def _not_stored(self, status, reason, typed):
+        return _page(render.not_stored_page(reason, typed), status)
 
     def _audio(self, take_id, span):
         audio = self.corpus.take(take_id).audio
@@ -103,21 +112,31 @@ class App:
         return _response(200, page.clip(audio, start, end), 'audio/wav')
 
     def _decide(self, take_id, body):
-        order = [item.take_id for item in page.pending(self.corpus)]
+        form = _form(body)
+        typed = form.get('text', '')
         try:
-            form = {name: values[0] for name, values in parse_qs(body.decode(), keep_blank_values=True).items()}
-            seconds = self.clock() - _number(form['shown'])
+            order = [item.take_id for item in page.pending(self.corpus)]
+            seconds = _number(form['active'])
             outcome = page.decide(self.corpus, take_id, form, seconds, self.now().isoformat(timespec='seconds'))
+            if outcome == page.Outcome.GONE:
+                return self._not_stored(409, SETTLED, typed)
+            if outcome != page.Outcome.STORED:
+                return self._take(take_id, CHANGED if outcome == page.Outcome.STALE else TYPED, typed, seconds)
+        except store.CorpusError as error:
+            return self._not_stored(500, str(error), typed)
+        except OSError:
+            return self._not_stored(500, UNUSABLE, typed)
         except (KeyError, ValueError):
-            return _response(400, 'Nothing was stored: the form was not one of this page.')
-        if outcome == page.GONE:
-            return _redirect('/')
-        if outcome == page.STALE:
-            return _redirect(render.take_url(take_id) + '?changed')
+            return self._not_stored(400, MALFORMED, typed)
         left = {item.take_id for item in page.pending(self.corpus)}
         turn = order.index(take_id) + 1
         following = [other for other in order[turn:] + order[:turn] if other in left]
         return _redirect(render.take_url(following[0]) if following else '/stats')
+
+
+def _form(body):
+    fields = parse_qs(body.decode(errors='replace'), keep_blank_values=True, errors='replace')
+    return {name: values[0] for name, values in fields.items()}
 
 
 def _number(text):

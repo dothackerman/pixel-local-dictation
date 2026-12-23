@@ -83,6 +83,12 @@ class RunTests(CorpusWorkspace):
         output = take.state.model_outputs['replayed-model']
         self.assertEqual((output['run_seconds'], output['audio_seconds']), (0.75, 0.5))
 
+    def test_the_kind_of_model_decides_its_meter(self):
+        hosted = ReplayModel()
+        hosted.usage = None
+        self.assertIs(run.meter_of(ReplayModel()), run.LocalMeter)
+        self.assertIs(run.meter_of(hosted), run.HostedMeter)
+
     def test_a_model_hears_one_segment_at_a_time_without_its_place_in_the_take(self):
         samples = b'\x01\x00' * 4000 + b'\x02\x00' * 4000
         self.add_takes('one', audio=wav_bytes()[:-len(samples)] + samples)

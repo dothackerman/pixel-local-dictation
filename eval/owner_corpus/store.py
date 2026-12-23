@@ -1,13 +1,17 @@
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import io
 import json
 import os
 import sys
 import tempfile
+import threading
 import wave
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 
 RATE = 16000
@@ -16,6 +20,23 @@ DESCRIPTION = ('Owner corpus store. add verifies one batch folder (Collected tak
                'Take records as *.jsonl) and copies it into corpus/owner/ of this checkout. A batch with any '
                'problem stores nothing. The batch folder is left as it is, so keep it inside corpus/.')
 EXIT_STATUS = 'Exit status: 0 batch verified and indexed; 1 batch refused or a file error; 2 wrong usage.'
+
+
+class DecisionKind(StrEnum):
+    REVIEW = 'review'
+    SPOT_CHECK = 'spot-check'
+    SKIP = 'skip'
+
+
+@dataclass(frozen=True)
+class OwnerDecision:
+    kind: DecisionKind
+    seconds: float
+    at: str
+    words_changed: bool | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, 'kind', DecisionKind(self.kind))
 
 
 @dataclass(frozen=True)
@@ -33,7 +54,8 @@ class TakeState:
 
     @classmethod
     def decode(cls, content):
-        return cls(**json.loads(content))
+        state = cls(**json.loads(content))
+        return replace(state, owner_reviews=[OwnerDecision(**stored) for stored in state.owner_reviews])
 
 
 @dataclass(frozen=True)
@@ -42,6 +64,10 @@ class CollectedTake:
     audio: Path
     app_transcript: str | None
     state: TakeState
+
+    @property
+    def in_review_queue(self):
+        return self.state.review is not None and self.state.reference_transcript is None
 
 
 @dataclass(frozen=True)
@@ -141,9 +167,30 @@ def _verify_audio(path, content):
 class OwnerCorpus:
     def __init__(self, corpus):
         self.root = Path(corpus) / 'owner'
+        self._held = threading.local()
+
+    @contextlib.contextmanager
+    def locked(self):
+        if getattr(self._held, 'locked', False):
+            yield
+            return
+        path = self.root / 'lock'
+        self._refuse_outside(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'ab') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self._held.locked = True
+            try:
+                yield
+            finally:
+                self._held.locked = False
 
     def add_batch(self, batch):
         takes, records = _read_batch(Path(batch))
+        with self.locked():
+            return self._add(Path(batch), takes, records)
+
+    def _add(self, batch, takes, records):
         index = self._index()
         new = {name: files for name, files in takes.items() if name not in index['takes']}
         for name in takes.keys() - new.keys():
@@ -157,7 +204,7 @@ class OwnerCorpus:
             index['takes'][name] = {filename: _digest(content) for filename, content in files.items()}
         if new:
             index.setdefault('batches', []).append(
-                {'name': Path(batch).resolve().name, 'added': _now(), 'takes': sorted(new)})
+                {'name': batch.resolve().name, 'added': _now(), 'takes': sorted(new)})
         for name, (content, added) in merged.items():
             self._store(self.root / 'records' / name, content)
             index['take_records'][name] = {'bytes': len(content), 'sha256': _digest(content), 'added': added}
@@ -178,43 +225,49 @@ class OwnerCorpus:
         self._store(self.root / 'hosted_runs' / f'{run_id}.json', _encode(cost))
 
     def add_hosted_take_cost(self, take_id, cost):
-        path, state = self._state(take_id)
-        self._store(path, replace(state, hosted_costs=[*state.hosted_costs, cost]).encode())
+        self._change(take_id, lambda state: replace(state, hosted_costs=[*state.hosted_costs, cost]))
 
     def save_segments(self, take_id, segments):
-        path, state = self._state(take_id)
-        if state.segments is not None:
-            raise CorpusError(take_id + ': segments are already stored')
-        self._store(path, replace(state, segments=segments).encode())
+        def change(state):
+            if state.segments is not None:
+                raise CorpusError(take_id + ': segments are already stored')
+            return replace(state, segments=segments)
+
+        self._change(take_id, change)
 
     def save_model_output(self, take_id, model, output, reported_language=None):
-        path, state = self._state(take_id)
         if reported_language is not None:
             output = {**output, 'reported_language': reported_language}
-        outputs = {**state.model_outputs, model: output}
-        self._store(path, replace(state, model_outputs=outputs).encode())
+        self._change(take_id, lambda state: replace(state, model_outputs={**state.model_outputs, model: output}))
 
     def accept_reference_transcript(self, take_id, text):
         if not isinstance(text, str):
             raise CorpusError(take_id + ': no Reference transcript to accept')
-        path, state = self._state(take_id)
-        self._store(path, replace(state, reference_transcript=text, review=None).encode())
+        self._change(take_id, lambda state: _settled(take_id, state, text, None))
 
     def queue_for_review(self, take_id, review):
-        path, state = self._state(take_id)
-        if state.reference_transcript is not None:
-            raise CorpusError(take_id + ': already has a Reference transcript')
-        self._store(path, replace(state, review=review).encode())
+        def change(state):
+            if state.reference_transcript is not None:
+                raise CorpusError(take_id + ': already has a Reference transcript')
+            return replace(state, review=review)
 
-    def save_owner_decision(self, take_id, decision, text=None):
-        path, state = self._state(take_id)
-        if text is not None:
-            state = replace(state, reference_transcript=text, review=None)
-        self._store(path, replace(state, owner_reviews=[*state.owner_reviews, decision]).encode())
+        self._change(take_id, change)
+
+    def save_owner_decision(self, take_id, decision, text=None, replaces=None):
+        def change(state):
+            if text is not None:
+                state = _settled(take_id, state, text, replaces)
+            return replace(state, owner_reviews=[*state.owner_reviews, decision])
+
+        self._change(take_id, change)
+
+    def _change(self, take_id, change):
+        with self.locked():
+            path, state = self._state(take_id)
+            self._store(path, change(state).encode())
 
     def review_queue(self):
-        return [take for take in self.takes()
-                if take.state.review is not None and take.state.reference_transcript is None]
+        return [take for take in self.takes() if take.in_review_queue]
 
     def _state(self, take_id):
         if take_id not in self._index()['takes']:
@@ -246,9 +299,12 @@ class OwnerCorpus:
             lines_added += rest.count(b'\n')
         return merged, lines_added, skipped
 
-    def _store(self, path, content):
+    def _refuse_outside(self, path):
         if not path.resolve().is_relative_to(self.root.parent.resolve()):
             raise CorpusError('the Owner corpus has a link leading out of the corpus folder')
+
+    def _store(self, path, content):
+        self._refuse_outside(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as target:
             target.write(content)
@@ -292,6 +348,12 @@ class OwnerCorpus:
         if not path.exists():
             return {'takes': {}, 'take_records': {}}
         return json.loads(path.read_text(encoding='utf-8'))
+
+
+def _settled(take_id, state, text, replaces):
+    if state.reference_transcript != replaces:
+        raise CorpusError(take_id + ': already has a Reference transcript other than the one named')
+    return replace(state, reference_transcript=text, review=None)
 
 
 def _now():

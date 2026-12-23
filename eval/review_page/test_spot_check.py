@@ -18,7 +18,7 @@ class SpotCheckTests(PageWorkspace):
         return [item.take_id for item in page.pending(self.corpus) if item.kind == 'spot-check']
 
     def check(self, take_id, **form):
-        view = page.view(self.corpus, take_id)
+        view = page.shown_take(self.corpus, take_id)
         return page.decide(self.corpus, take_id, {'action': 'accept', 'version': view.version, **form}, 3, AT)
 
     def test_one_in_ten_auto_accepted_takes_of_a_batch_is_offered_and_at_least_one(self):
@@ -42,21 +42,32 @@ class SpotCheckTests(PageWorkspace):
         self.check(chosen)
         self.assertEqual(self.offered(), [])
 
+    def stored(self):
+        state = self.corpus.take('one').state
+        [decision] = state.owner_reviews
+        return state.reference_transcript, decision.words_changed
+
     def test_accepting_a_spot_check_records_that_the_agreement_held(self):
         self.auto_accepted('one')
-        view = page.view(self.corpus, 'one')
+        view = page.shown_take(self.corpus, 'one')
         self.assertEqual((view.kind, view.parts, view.reasons), ('spot-check', [page.AgreedText(SAID)], []))
+        self.check('one')
+        self.assertEqual(self.stored(), (SAID, False))
+
+    def test_punctuation_and_casing_the_owner_types_are_stored_without_counting_as_wrong_words(self):
+        self.auto_accepted('one')
         self.check('one', text='Open the blue door!')
-        state = self.corpus.take('one').state
-        self.assertEqual(state.owner_reviews, [{'kind': 'spot-check', 'seconds': 3, 'at': AT, 'changed': False}])
-        self.assertEqual(state.reference_transcript, SAID)
+        self.assertEqual(self.stored(), ('Open the blue door!', False))
 
     def test_a_spot_check_the_owner_corrects_replaces_the_reference_transcript(self):
         self.auto_accepted('one')
         self.check('one', text='open the new door')
-        state = self.corpus.take('one').state
-        self.assertEqual(state.reference_transcript, 'open the new door')
-        self.assertTrue(state.owner_reviews[0]['changed'])
+        self.assertEqual(self.stored(), ('open the new door', True))
+
+    def test_a_spot_check_can_be_settled_as_nothing_said(self):
+        self.auto_accepted('one')
+        self.check('one', action='empty')
+        self.assertEqual(self.stored(), ('', True))
 
     def test_a_reviewed_take_is_never_spot_checked(self):
         self.said('one', 'Open the blue door.', third='open the new door')
