@@ -340,6 +340,31 @@ class RunTests(CorpusWorkspace):
                 frames.append(sent.getnframes())
         return frames
 
+    def sent(self):
+        [take] = self.corpus.takes()
+        return take.state.hosted_costs
+
+    def test_each_take_records_what_was_sent_for_it_and_its_cost(self):
+        whole = [Segment(0, 8000)]
+        self.add_takes('two', record={'language': 'de'})
+        run.run_corpus(self.corpus, lambda pcm: whole, self.open(Transport(reply(), reply())))
+        audio_minutes = 0.5 / 60
+        for take in self.corpus.takes():
+            [cost] = take.state.hosted_costs
+            self.assertEqual(cost['currency'], 'USD')
+            self.assertAlmostEqual(cost['audio_minutes'], audio_minutes)
+            self.assertAlmostEqual(cost['cost'], audio_minutes * 0.5)
+            self.assertNotIn('run_seconds', take.state.model_outputs[mistral.MODEL])
+
+    def test_audio_sent_by_a_failed_call_stays_on_the_take_beside_the_retry(self):
+        run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(Transport(reply(status=500))))
+        run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(Transport(reply(), reply())))
+        self.assertEqual([round(cost['audio_minutes'] * 60, 6) for cost in self.sent()], [0.25, 0.5])
+
+    def test_a_call_that_sent_nothing_adds_no_cost_to_the_take(self):
+        run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(Transport(mistral.NotSent('refused'))))
+        self.assertEqual(self.sent(), [])
+
     def test_each_segment_goes_in_its_own_call_like_the_local_models(self):
         send = Transport(reply('Zwanzig'), reply('Uhr.'))
         run.run_corpus(self.corpus, lambda pcm: [Segment(0, 2000), Segment(4000, 8000)], self.open(send))

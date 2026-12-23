@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import wave
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -172,6 +173,30 @@ class BatchTests(Workspace):
         (self.folder / 'owner/takes/one/audio.wav').write_bytes(b'damaged')
         with self.assertRaisesRegex(store.CorpusError, 'one.*damaged'):
             self.corpus.add_batch(self.batch)
+
+    def test_each_added_folder_is_a_batch_of_the_takes_it_brought(self):
+        self.take('two')
+        self.take('one')
+        self.corpus.add_batch(self.batch)
+        later = self.root / 'later'
+        self.take('one', batch=later)
+        self.take('three', batch=later)
+        self.corpus.add_batch(later)
+        self.corpus.add_batch(later)
+        first, second = store.OwnerCorpus(self.folder).batches()
+        self.assertEqual((first.name, first.take_ids), ('batch', ('one', 'two')))
+        self.assertEqual((second.name, second.take_ids), ('later', ('three',)))
+        self.assertLessEqual(datetime.fromisoformat(first.added), datetime.fromisoformat(second.added))
+
+    def test_takes_indexed_before_batches_were_recorded_form_one_unnamed_batch(self):
+        self.take('one')
+        self.corpus.add_batch(self.batch)
+        index = self.folder / 'owner/index.json'
+        stored = json.loads(index.read_text())
+        del stored['batches']
+        index.write_text(json.dumps(stored))
+        [batch] = self.corpus.batches()
+        self.assertEqual((batch.name, batch.added, batch.take_ids), (None, None, ('one',)))
 
     def test_take_records_are_indexed_beside_the_takes(self):
         self.take('one')

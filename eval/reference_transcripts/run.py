@@ -1,5 +1,6 @@
 import argparse
 import sys
+import time
 import wave
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -28,13 +29,13 @@ class Summary:
     failed: tuple[tuple[str, str], ...]
 
 
-def run_corpus(corpus, segmenter, model):
+def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
     def transcribe(take):
         if model.name in take.state.model_outputs:
             return 'done'
         if (language := _language(take.state.take_record)) is None:
             return 'skipped'
-        _run_take(corpus, take, segmenter, model, language)
+        _run_take(corpus, take, segmenter, model, language, clock)
         return 'transcribed'
 
     outcomes, counts, failed = batch.each_take(corpus, transcribe)
@@ -47,7 +48,7 @@ def _language(record):
     return language if language in LANGUAGES else None
 
 
-def _run_take(corpus, take, segmenter, model, language):
+def _run_take(corpus, take, segmenter, model, language, clock):
     with wave.open(str(take.audio)) as audio:
         pcm = audio.readframes(audio.getnframes())
     if take.state.segments is None:
@@ -55,12 +56,27 @@ def _run_take(corpus, take, segmenter, model, language):
         corpus.save_segments(take.id, [segment.stored() for segment in segments])
     else:
         segments = [Segment.restore(stored) for stored in take.state.segments]
-    raw, normalised = [], []
-    for number, segment in enumerate(segments):
-        words = [segment.place(word) for word in model.transcribe(segment.audio(pcm), language)]
-        raw += [{**asdict(word), 'segment': number} for word in words]
-        normalised += [{**asdict(word), 'segment': number} for word in _normalised(words, language)]
-    corpus.save_model_output(take.id, model.name, {'language': language, 'raw': raw, 'normalised': normalised})
+    usage = getattr(model, 'usage', None)
+    sent_before = usage.seconds if usage else 0
+    raw, normalised, spent, heard = [], [], 0, 0
+    try:
+        for number, segment in enumerate(segments):
+            audio = segment.audio(pcm)
+            heard += len(audio) / 2 / store.RATE
+            started = 0 if usage else clock()
+            answer = model.transcribe(audio, language)
+            spent += 0 if usage else clock() - started
+            words = [segment.place(word) for word in answer]
+            raw += [{**asdict(word), 'segment': number} for word in words]
+            normalised += [{**asdict(word), 'segment': number} for word in _normalised(words, language)]
+    finally:
+        if usage and (sent := usage.seconds - sent_before):
+            corpus.add_hosted_take_cost(take.id, {'audio_minutes': sent / 60,
+                                                  'cost': sent / 60 * usage.price_per_minute,
+                                                  'currency': usage.currency})
+    speed = {} if usage else {'run_seconds': spent, 'audio_seconds': heard}
+    corpus.save_model_output(take.id, model.name,
+                             {'language': language, 'raw': raw, 'normalised': normalised, **speed})
 
 
 def _scored_words(words, language):

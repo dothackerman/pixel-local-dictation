@@ -1,0 +1,74 @@
+import json
+from datetime import datetime
+
+from reference_transcripts import mistral
+from review_page import stats
+from review_page.test_page import PageWorkspace
+
+NOW = datetime.fromisoformat('2026-12-23T09:00:00+01:00')
+
+
+class StatsWorkspace(PageWorkspace):
+    def stored(self, *names, batch='batch', **state):
+        folder = self.root / batch
+        for name in names:
+            self.take(name, batch=folder)
+        self.corpus.add_batch(folder)
+        for name in names:
+            (self.folder / 'owner/takes' / name / 'take.json').write_text(
+                json.dumps({'take_record': {'language': 'en'}, **state}))
+
+    def statistics(self):
+        return stats.statistics(self.corpus, NOW)
+
+
+def decision(kind, seconds, at='2026-12-23T08:00:00+01:00', **extra):
+    return {'kind': kind, 'seconds': seconds, 'at': at, **extra}
+
+
+class StatsTests(StatsWorkspace):
+    def test_the_review_rate_is_the_share_of_voted_takes_that_needed_the_owner(self):
+        self.stored('waiting', review={'parts': [], 'reasons': ['name']})
+        self.stored('reviewed', batch='b2', reference_transcript='x', owner_reviews=[decision('review', 5)])
+        self.stored('agreed1', 'agreed2', batch='b3', reference_transcript='x')
+        self.stored('unvoted', batch='b4')
+        [one, two, three, four] = self.statistics().batches
+        self.assertEqual([(batch.needed_owner, batch.voted, batch.takes) for batch in (one, two, three, four)],
+                         [(1, 1, 1), (1, 1, 1), (0, 2, 2), (0, 0, 1)])
+
+    def test_the_spot_check_outcome_of_a_batch(self):
+        self.stored('held', reference_transcript='x', owner_reviews=[decision('spot-check', 3, changed=False)])
+        self.stored('wrong', batch='b2', reference_transcript='x',
+                    owner_reviews=[decision('spot-check', 3, changed=True)])
+        self.stored('open', batch='b3', reference_transcript='x')
+        self.assertEqual([(batch.spot_wanted, batch.spot_checked, batch.spot_changed)
+                          for batch in self.statistics().batches], [(1, 1, 0), (1, 1, 1), (1, 0, 0)])
+
+    def test_review_time_per_batch_and_this_week_against_ten_minutes(self):
+        self.stored('one', 'two', owner_reviews=[decision('skip', 30), decision('review', 90)],
+                    reference_transcript='x')
+        self.stored('old', batch='b2', reference_transcript='x',
+                    owner_reviews=[decision('review', 200, at='2026-12-20T23:00:00+01:00'),
+                                   decision('skip', 1, at='2026-12-20T23:30:00+00:00')])
+        result = self.statistics()
+        self.assertEqual([batch.review_seconds for batch in result.batches], [240, 201])
+        self.assertEqual((result.week_seconds, result.target_seconds), (241, 600))
+
+    def test_mistral_minutes_and_cost_of_a_batch(self):
+        cost = {'audio_minutes': 0.5, 'cost': 0.002, 'currency': 'USD'}
+        self.stored('one', 'two', hosted_costs=[cost])
+        self.stored('before', model_outputs={mistral.MODEL: {'normalised': []}}, batch='b2')
+        first, second = self.statistics().batches
+        self.assertEqual((first.mistral_minutes, first.mistral_cost, first.mistral_unrecorded),
+                         (1.0, {'USD': 0.004}, 0))
+        self.assertEqual((second.mistral_minutes, second.mistral_cost, second.mistral_unrecorded), (0, {}, 1))
+
+    def test_the_real_time_factor_of_each_local_model_of_a_batch(self):
+        self.stored('one', model_outputs={'local': {'run_seconds': 3.0, 'audio_seconds': 4.0},
+                                          mistral.MODEL: {}})
+        self.stored('two', batch='b2', model_outputs={'local': {'run_seconds': 1.0, 'audio_seconds': 4.0}})
+        self.stored('before', batch='b3', model_outputs={'local': {}})
+        first, second, third = self.statistics().batches
+        self.assertEqual(first.speeds, {'local': stats.Speed(0.75, 0)})
+        self.assertEqual(second.speeds, {'local': stats.Speed(0.25, 0)})
+        self.assertEqual(third.speeds, {'local': stats.Speed(None, 1)})

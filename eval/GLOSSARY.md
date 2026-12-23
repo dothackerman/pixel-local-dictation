@@ -16,6 +16,14 @@ _Avoid_: ground truth, gold, label
 One of the three speech models outside the app whose votes propose a **Reference transcript**.
 _Avoid_: judge, oracle
 
+**Batch**:
+The **Collected takes** one added folder brought into the **Owner corpus**; the stats and the review time are counted per **Batch**.
+_Avoid_: run, import
+
+**Spot-check**:
+One in ten auto-accepted **Reference transcripts** of a **Batch**, shown to the owner to learn whether the **Reference models**' agreement can be trusted.
+_Avoid_: audit, sample test
+
 **Segment**:
 A stretch of a **Collected take**'s audio, cut once on the laptop and shared by every **Reference model**.
 _Avoid_: chunk, window

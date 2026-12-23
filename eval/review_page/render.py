@@ -1,0 +1,143 @@
+from datetime import datetime
+from html import escape
+from urllib.parse import quote
+
+from review_page import page
+from review_page.stats import WEEKLY_TARGET_SECONDS
+
+NOTHING = '∅'
+
+
+def take_url(take_id):
+    return '/take/' + quote(take_id, safe='')
+
+
+def _audio_url(take_id):
+    return '/audio/' + quote(take_id, safe='')
+
+
+def clock_time(seconds):
+    minutes, seconds = divmod(round(seconds), 60)
+    return f'{minutes}:{seconds:02}'
+
+
+def week_line(seconds):
+    verdict = 'within the target' if seconds <= WEEKLY_TARGET_SECONDS else 'over the target'
+    return f'This week: {clock_time(seconds)} of {clock_time(WEEKLY_TARGET_SECONDS)} review time, {verdict}'
+
+
+def _document(title, body):
+    return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{title}</title><link rel="stylesheet" href="/review.css">'
+            f'<script src="/review.js" defer></script></head>\n<body>{body}</body></html>\n')
+
+
+def take_page(take_id, view, language, left, week_seconds, shown, changed):
+    parts, slots = [], []
+    count = sum(isinstance(part, page.DisputedSlot) for part in view.parts)
+    for part in view.parts:
+        if isinstance(part, page.AgreedText):
+            parts.append(f'<span>{escape(part.text)}</span>')
+            continue
+        number = len(slots)
+        chosen = part.alternatives[0].text
+        parts.append(f'<mark id="mark{number}" data-text="{escape(chosen)}">{escape(chosen) or NOTHING}</mark>')
+        slots.append(_slot(take_id, number, count, part))
+    spot = view.kind == 'spot-check'
+    heading = 'Spot-check: the three models agreed. Is this what you said?' if spot else 'Is this what you said?'
+    why = f'<p>Why: {escape(", ".join(view.reasons))}</p>' if view.reasons else ''
+    notice = ('<p role="alert">The take changed while this page was open. Nothing was stored; listen again.</p>'
+              if changed else '')
+    return _document('Review', f"""
+<header><p>{left} left · {week_line(week_seconds)} · <a href="/stats">Stats <kbd>s</kbd></a></p></header>
+<main>
+<h1>{heading}</h1>
+{notice}{why}
+<p><audio controls preload="auto" id="whole" src="{_audio_url(take_id)}" aria-label="The whole take"></audio>
+<kbd>a</kbd></p>
+<p class="transcript" lang="{escape(language)}">{' '.join(parts)}</p>
+<form method="post" action="{take_url(take_id)}">
+<input type="hidden" name="version" value="{view.version}">
+<input type="hidden" name="shown" value="{shown}">
+{''.join(slots)}<p><label for="text">Own text, replaces everything. Leave empty to keep the above.
+<kbd>e</kbd> edit, <kbd>Esc</kbd> leave, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accept</label>
+<textarea id="text" name="text" rows="3" lang="{escape(language)}"></textarea></p>
+<p><button name="action" value="accept"{'' if slots else ' autofocus'}>Accept <kbd>Enter</kbd></button>
+<button name="action" value="next">Next <kbd>n</kbd></button></p>
+</form>
+<p><kbd>1</kbd>–<kbd>9</kbd> choose, <kbd>j</kbd> <kbd>k</kbd> next or previous passage and play it,
+<kbd>p</kbd> play this passage</p>
+</main>""")
+
+
+def _slot(take_id, number, count, slot):
+    choices = []
+    for index, choice in enumerate(slot.alternatives):
+        chosen = ' checked' + (' autofocus' if number == 0 else '') if index == 0 else ''
+        text = escape(choice.text) if choice.text else NOTHING + ' (nothing: delete)'
+        models = f'{len(choice.models)} model' + ('s' if len(choice.models) != 1 else '')
+        choices.append(f'<label><input type="radio" name="slot{number}" value="{index}" '
+                       f'data-text="{escape(choice.text)}"{chosen}> <kbd>{index + 1}</kbd> '
+                       f'<span>{text}</span> <small>{models}</small></label>\n')
+    source = f'{_audio_url(take_id)}?start={slot.start}&amp;end={slot.end}'
+    return (f'<fieldset><legend>Disputed {number + 1} of {count}, {slot.start:.1f}–{slot.end:.1f} s</legend>\n'
+            f'<audio controls preload="none" src="{source}" aria-label="Disputed passage {number + 1}"></audio>\n'
+            f'{"".join(choices)}</fieldset>\n')
+
+
+def stats_page(statistics, left):
+    rows = ''.join(_row(batch) for batch in statistics.batches)
+    back = f'<a href="/" autofocus>Back to review, {left} left <kbd>r</kbd></a>' if left else 'Nothing left to review.'
+    return _document('Review stats', f"""
+<main>
+<h1>Stats</h1>
+<p>{back}</p>
+<p>{week_line(statistics.week_seconds)}</p>
+<table>
+<caption>Per batch, one added folder each</caption>
+<thead><tr><th scope="col">Batch</th><th scope="col">Takes</th><th scope="col">Review rate</th>
+<th scope="col">Spot-check</th><th scope="col">Mistral</th>
+<th scope="col">Local speed (real-time factor)</th><th scope="col">Review time</th></tr></thead>
+<tbody>{rows}</tbody>
+</table>
+<p>Real-time factor: transcription time divided by audio time, lower is faster.
+A page left open counts {clock_time(page.MOST_SECONDS_PER_PAGE)} at most.</p>
+</main>""")
+
+
+def _row(batch):
+    name = 'not recorded' if batch.name is None else (
+        f'{escape(batch.name)}, added {datetime.fromisoformat(batch.added):%Y-%m-%d %H:%M}')
+    cells = (str(batch.takes), _rate(batch), _spot_check(batch), _mistral(batch), _speeds(batch),
+             f'{clock_time(batch.review_seconds)} of {clock_time(WEEKLY_TARGET_SECONDS)} a week')
+    return f'<tr><th scope="row">{name}</th>' + ''.join(f'<td>{cell}</td>' for cell in cells) + '</tr>\n'
+
+
+def _rate(batch):
+    share = f' ({batch.needed_owner / batch.voted:.0%})'.replace('%', ' %') if batch.voted else ''
+    unvoted = batch.takes - batch.voted
+    return f'{batch.needed_owner} of {batch.voted}{share}' + (f', {unvoted} not voted yet' if unvoted else '')
+
+
+def _spot_check(batch):
+    return f'{batch.spot_checked} of {batch.spot_wanted} checked, {batch.spot_changed} wrong'
+
+
+def _mistral(batch):
+    lines = []
+    if batch.mistral_minutes:
+        costs = ', '.join(f'{cost:.4f} {escape(currency)}' for currency, cost in batch.mistral_cost.items())
+        lines.append(f'{batch.mistral_minutes:.2f} min, {costs}')
+    if batch.mistral_unrecorded:
+        lines.append(f'cost not recorded for {batch.mistral_unrecorded}')
+    return '<br>'.join(lines) or 'nothing sent'
+
+
+def _speeds(batch):
+    lines = []
+    for model, speed in batch.speeds.items():
+        factor = 'not recorded' if speed.real_time_factor is None else f'{speed.real_time_factor:.2f}'
+        untimed = f', {speed.untimed} not timed' if speed.untimed and speed.real_time_factor is not None else ''
+        lines.append(f'{escape(model)}: {factor}{untimed}')
+    return '<br>'.join(lines) or 'not recorded'

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import wave
 from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 
 RATE = 16000
@@ -24,6 +25,8 @@ class TakeState:
     reference_transcript: str | None = None
     segments: list | None = None
     review: dict | None = None
+    hosted_costs: list = field(default_factory=list)
+    owner_reviews: list = field(default_factory=list)
 
     def encode(self):
         return _encode(asdict(self))
@@ -47,6 +50,13 @@ class BatchSummary:
     takes_present: int
     record_lines_added: int
     record_files_skipped: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Batch:
+    name: str | None
+    added: str | None
+    take_ids: tuple[str, ...]
 
 
 class CorpusError(ValueError):
@@ -145,11 +155,20 @@ class OwnerCorpus:
                 self._store(folder / filename, content)
             self._store(folder / 'take.json', TakeState().encode())
             index['takes'][name] = {filename: _digest(content) for filename, content in files.items()}
+        if new:
+            index.setdefault('batches', []).append(
+                {'name': Path(batch).resolve().name, 'added': _now(), 'takes': sorted(new)})
         for name, (content, added) in merged.items():
             self._store(self.root / 'records' / name, content)
             index['take_records'][name] = {'bytes': len(content), 'sha256': _digest(content), 'added': added}
         self._store(self.root / 'index.json', _encode(index))
         return BatchSummary(len(new), len(takes) - len(new), lines_added, tuple(skipped))
+
+    def batches(self):
+        index = self._index()
+        recorded = [Batch(batch['name'], batch['added'], tuple(batch['takes'])) for batch in index.get('batches', [])]
+        unrecorded = sorted(index['takes'].keys() - {take_id for batch in recorded for take_id in batch.take_ids})
+        return ([Batch(None, None, tuple(unrecorded))] if unrecorded else []) + recorded
 
     def take_records(self):
         return [json.loads(line) for name, known in sorted(self._index()['take_records'].items())
@@ -157,6 +176,10 @@ class OwnerCorpus:
 
     def save_hosted_run_cost(self, run_id, cost):
         self._store(self.root / 'hosted_runs' / f'{run_id}.json', _encode(cost))
+
+    def add_hosted_take_cost(self, take_id, cost):
+        path, state = self._state(take_id)
+        self._store(path, replace(state, hosted_costs=[*state.hosted_costs, cost]).encode())
 
     def save_segments(self, take_id, segments):
         path, state = self._state(take_id)
@@ -182,6 +205,12 @@ class OwnerCorpus:
         if state.reference_transcript is not None:
             raise CorpusError(take_id + ': already has a Reference transcript')
         self._store(path, replace(state, review=review).encode())
+
+    def save_owner_decision(self, take_id, decision, text=None):
+        path, state = self._state(take_id)
+        if text is not None:
+            state = replace(state, reference_transcript=text, review=None)
+        self._store(path, replace(state, owner_reviews=[*state.owner_reviews, decision]).encode())
 
     def review_queue(self):
         return [take for take in self.takes()
@@ -263,6 +292,10 @@ class OwnerCorpus:
         if not path.exists():
             return {'takes': {}, 'take_records': {}}
         return json.loads(path.read_text(encoding='utf-8'))
+
+
+def _now():
+    return datetime.now().astimezone().isoformat(timespec='seconds')
 
 
 def _sync(path):

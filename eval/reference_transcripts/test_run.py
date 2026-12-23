@@ -75,6 +75,14 @@ class RunTests(CorpusWorkspace):
             {'text': '25', 'start': 0.0625, 'end': 0.1875, 'segment': 0},
             {'text': 'done', 'start': 0.3125, 'end': 0.375, 'segment': 1}])
 
+    def test_a_local_output_records_how_long_the_model_took_for_how_much_audio(self):
+        self.add_takes('one')
+        ticks = iter([10.0, 10.5, 20.0, 20.25])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([], []), clock=lambda: next(ticks))
+        [take] = self.corpus.takes()
+        output = take.state.model_outputs['replayed-model']
+        self.assertEqual((output['run_seconds'], output['audio_seconds']), (0.75, 0.5))
+
     def test_a_model_hears_one_segment_at_a_time_without_its_place_in_the_take(self):
         samples = b'\x01\x00' * 4000 + b'\x02\x00' * 4000
         self.add_takes('one', audio=wav_bytes()[:-len(samples)] + samples)
