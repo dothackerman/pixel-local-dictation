@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import json
 import random
@@ -125,9 +126,7 @@ def neighbours(seed, language, count, *, changed=False, reworded=False):
         reference, hypothesis = [], []
         for position, (spellings, others) in enumerate(forms):
             if position:
-                gap = source.choice(('mark', 'word', 'mark and word', 'none'))
-                if gap == 'none' and forms[position] in signed:
-                    gap = 'mark'
+                gap = source.choice(('mark', 'word', 'mark and word'))
                 if 'mark' in gap:
                     mark = source.choice(MARKS)
                     reference[-1] += mark
@@ -138,7 +137,7 @@ def neighbours(seed, language, count, *, changed=False, reworded=False):
                     if not reworded or forms[position] in signed:
                         hypothesis.append(word)
                     else:
-                        hypothesis += source.choice(([word], ['zebra'], []))
+                        hypothesis += source.choice(([word], ['zebra'], [] if 'mark' in gap else ['zebra']))
             reference.append(source.choice(spellings))
             hypothesis.append(source.choice(others if changed and position == target else spellings))
         yield ' '.join(reference), ' '.join(hypothesis), None
@@ -177,7 +176,7 @@ class MeaningInvariantTests(unittest.TestCase):
         self.assert_counts(changed=True)
         self.assert_counts(changed=True, reworded=True)
 
-    def test_neighbouring_numbers_keep_their_values_at_edges_marks_and_lost_words(self):
+    def test_neighbouring_numbers_keep_their_values_at_edges_and_marks(self):
         for changed in (False, True):
             for reworded in (False, True):
                 self.assert_counts(cases=neighbours, changed=changed, reworded=reworded)
@@ -189,15 +188,44 @@ class MeaningInvariantTests(unittest.TestCase):
                     self.assertEqual(self.counts(reference, hypothesis, language),
                                      (*(int(kind in kinds) for kind in ('numbers', 'names', 'negations')), 1))
 
-    def test_a_word_lost_between_two_numbers_changes_no_value_unless_they_were_written_as_one(self):
+    def test_only_what_one_side_shows_makes_a_second_reading(self):
         for language, reference, hypothesis, expected in [
-            ('en', 'twenty apples five pears', 'twenty five pears', 0),
-            ('en', 'twenty apples five pears', '20 5 pears', 0),
+            ('en', 'twenty apples five pears', 'twenty five pears', 2),
             ('en', 'twenty apples five pears', '25 pears', 2),
-            ('de', 'hundert Birnen zwanzig Äpfel', 'hundert zwanzig Äpfel', 0),
+            ('en', 'twenty five', '20 5', 2),
+            ('en', 'one hundred five', '100, 5', 2),
+            ('en', 'one hundred and five', '100 and 5', 0),
+            ('en', 'five pounds, fifty people', '£5.50 people', 2),
+            ('en', '1/2 tablet', '1 2 tablet', 2),
+            ('en', '3/4', '3, 4', 2),
+            ('en', 'two and a half tablets', '2 1/2 tablets', 0),
+            ('de', 'zweitausendzwanzig', '2000 20', 2),
+            ('de', 'zweitausend zwanzig', '2020', 0),
+            ('de', 'zweihundert fünfzig', '250', 0),
+            ('de', 'Es waren hundert, zwanzig gingen', 'Es waren 100, dreissig gingen', 1),
+            ('de', 'vier Euro ein Hund', '4 Euro 1 Hund', 0),
         ]:
             with self.subTest(reference=reference, hypothesis=hypothesis):
                 self.assertEqual(self.counts(reference, hypothesis, language)[0], expected)
+
+    def test_only_a_lone_spelled_one_may_go_uncounted(self):
+        for language, reference, hypothesis, expected in [
+            ('en', 'I like this one', 'I like this', 0),
+            ('de', 'Nimm eine Tablette', 'Nimm Tablette', 0),
+            ('en', 'twenty one people', '20 people', 1),
+            ('en', 'one hundred, one left', '100 left', 1),
+            ('en', 'Take a quarter tablet', 'Take a tablet', 1),
+            ('de', 'Nimm eine viertel Tablette', 'Nimm eine Tablette', 1),
+            ('en', 'Take it once daily', 'Take it daily', 1),
+            ('de', 'Nimm es einmal täglich', 'Nimm es täglich', 1),
+        ]:
+            with self.subTest(reference=reference, hypothesis=hypothesis):
+                self.assertEqual(self.counts(reference, hypothesis, language)[0], expected)
+
+    def test_the_abbreviation_of_number_is_no_negation_but_its_loss_counts(self):
+        for hypothesis, expected in (('We met number 5', 0), ('We met no. 5', 0), ('We met 5', 1)):
+            with self.subTest(hypothesis=hypothesis):
+                self.assertEqual(self.counts('We met No. 5', hypothesis, 'en')[2], expected)
 
     def test_any_run_of_number_words_and_marks_equals_itself(self):
         source = random.Random(184)
@@ -231,6 +259,105 @@ class MeaningInvariantTests(unittest.TestCase):
                 result = score.score_text(reference, hypothesis, 'en', DICTIONARY)
                 self.assertEqual((result['number_value_errors'], result['name_errors'],
                                   result['meaning_changing_errors']), expected)
+
+
+ENGLISH_SMALL = ('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen '
+                 'seventeen eighteen nineteen').split()
+ENGLISH_TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split()
+GERMAN_SMALL = ('null ein zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn '
+                'siebzehn achtzehn neunzehn').split()
+GERMAN_TENS = 'zwanzig dreissig vierzig fünfzig sechzig siebzig achtzig neunzig'.split()
+
+
+def in_english(value):
+    if value < 20:
+        return ENGLISH_SMALL[value]
+    if value < 100:
+        return ENGLISH_TENS[value // 10 - 2] + (' ' + ENGLISH_SMALL[value % 10] if value % 10 else '')
+    if value < 1000:
+        return ENGLISH_SMALL[value // 100] + ' hundred' + (' and ' + in_english(value % 100) if value % 100 else '')
+    rest = value % 1000
+    return in_english(value // 1000) + ' thousand' + (
+        (' and ' if rest < 100 else ' ') + in_english(rest) if rest else '')
+
+
+def german_compound(value):
+    if value < 20:
+        return GERMAN_SMALL[value]
+    if value < 100:
+        return (GERMAN_SMALL[value % 10] + 'und' if value % 10 else '') + GERMAN_TENS[value // 10 - 2]
+    size, name = (100, 'hundert') if value < 1000 else (1000, 'tausend')
+    return german_compound(value // size) + name + (german_compound(value % size) if value % size else '')
+
+
+def in_german(value):
+    return german_compound(value) + ('s' if value % 100 == 1 else '')
+
+
+class ValueOracleTests(unittest.TestCase):
+    RENDERERS = {'en': in_english, 'de': in_german}
+    CARRIERS = {'en': 'we saw {} birds today', 'de': 'wir sahen {} vögel heute'}
+    DECIMALS = {
+        'en': {'0.5': ('zero point five', 'point five', '0.5', '1/2'), '1.5': ('one point five', '1.5', '1 1/2'),
+               '0.05': ('zero point zero five', 'point oh five', '0.05'), '5': ('five', '5'), '50': ('fifty', '50'),
+               '15': ('fifteen', '15'), '0.75': ('zero point seven five', 'three quarters', '3/4'), '1': ('one', '1')},
+        'de': {'0.5': ('null Komma fünf', '0,5', '1/2'), '1.5': ('eins Komma fünf', 'anderthalb', '1,5', '1 1/2'),
+               '0.05': ('null Komma null fünf', '0,05'), '5': ('fünf', '5'), '50': ('fünfzig', '50'),
+               '15': ('fünfzehn', '15'), '0.75': ('null Komma sieben fünf', 'drei Viertel', '3/4'), '1': ('eins', '1')},
+    }
+
+    def assert_values(self, language, pairs):
+        carrier, wrong = self.CARRIERS[language], []
+        with mock.patch.object(meaning, '_stream', functools.lru_cache(maxsize=None)(meaning._stream)):
+            for reference, hypothesis, same in pairs:
+                changes = meaning.changes(carrier.format(reference), carrier.format(hypothesis), language, frozenset())
+                if len(changes.numbers) != (not same):
+                    wrong.append((reference, hypothesis, len(changes.numbers)))
+        self.assertEqual(wrong[:10], [], f'{len(wrong)} wrong')
+
+    def written(self, language, value):
+        return self.RENDERERS[language](value), str(value)
+
+    def test_every_pair_of_small_values(self):
+        for language in self.RENDERERS:
+            forms = {value: self.written(language, value) for value in range(132)}
+            self.assert_values(language, ((reference, hypothesis, before == after)
+                                          for before in forms for after in forms
+                                          for reference in forms[before] for hypothesis in forms[after]))
+
+    def test_sampled_pairs_up_to_a_million(self):
+        source = random.Random(184)
+        for language in self.RENDERERS:
+            pairs = []
+            for _ in range(500):
+                before = source.choice((source.randrange(10**6), source.randrange(3000)))
+                after = source.choice((before, before + 1, before // 10, before // 100 * 100, before // 1000 * 1000,
+                                       source.randrange(10**6)))
+                pairs += [(reference, hypothesis, before == after) for reference in self.written(language, before)
+                          for hypothesis in self.written(language, after)]
+            self.assert_values(language, pairs)
+
+    def test_several_values_in_one_sentence_count_one_error_for_each_changed_value(self):
+        source = random.Random(184)
+        for language in self.RENDERERS:
+            words, connector = FILLERS[language], {'en': 'and', 'de': 'und'}[language]
+            for _ in range(600):
+                before = [source.choice((source.randrange(132), source.randrange(10**6)))
+                          for _ in range(source.randint(2, 4))]
+                after = [source.choice((value, value, value + 1, value // 10, source.randrange(200))) for value in before]
+                word = source.choice(words)
+                gap = source.choice((', ', '. ', f' {word} ', f' {word} {connector} '))
+                reference, hypothesis = (gap.join(source.choice(self.written(language, value)) for value in values)
+                                         for values in (before, after))
+                with self.subTest(reference=reference, hypothesis=hypothesis):
+                    changes = meaning.changes(reference, hypothesis, language, frozenset())
+                    self.assertEqual(len(changes.numbers), sum(a != b for a, b in zip(before, after)))
+
+    def test_every_pair_of_decimals(self):
+        for language, forms in self.DECIMALS.items():
+            self.assert_values(language, [(reference, hypothesis, before == after)
+                                          for before in forms for after in forms
+                                          for reference in forms[before] for hypothesis in forms[after]])
 
 
 class WordCountTests(unittest.TestCase):
