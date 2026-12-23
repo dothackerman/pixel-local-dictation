@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import score
 from owner_corpus import store
+from reference_transcripts import batch
 from reference_transcripts.segment import Segment, Word
 
 LANGUAGES = ('de', 'en')
@@ -27,20 +28,17 @@ class Summary:
 
 
 def run_corpus(corpus, segmenter, model):
-    transcribed, done, skipped, failed = 0, 0, [], []
-    for take_id in corpus.take_ids():
-        try:
-            take = corpus.take(take_id)
-            if model.name in take.state.model_outputs:
-                done += 1
-            elif (language := _language(take.state.take_record)) is None:
-                skipped.append(take_id)
-            else:
-                _run_take(corpus, take, segmenter, model, language)
-                transcribed += 1
-        except Exception as error:
-            failed.append((take_id, type(error).__name__))
-    return Summary(transcribed, done, tuple(skipped), tuple(failed))
+    def transcribe(take):
+        if model.name in take.state.model_outputs:
+            return 'done'
+        if (language := _language(take.state.take_record)) is None:
+            return 'skipped'
+        _run_take(corpus, take, segmenter, model, language)
+        return 'transcribed'
+
+    outcomes, counts, failed = batch.each_take(corpus, transcribe)
+    skipped = tuple(take_id for take_id, outcome in outcomes.items() if outcome == 'skipped')
+    return Summary(counts['transcribed'], counts['done'], skipped, failed)
 
 
 def _language(record):
@@ -105,9 +103,7 @@ def main(argv=None, corpus=store.CORPUS, load=_load):
           f'{len(summary.skipped)} skipped, {len(summary.failed)} failed.')
     if summary.skipped:
         print(f'Skipped, no Take record with language {" or ".join(LANGUAGES)}: {", ".join(summary.skipped)}')
-    if summary.failed:
-        print('Failed, rerun to retry: ' + ', '.join(f'{name} ({kind})' for name, kind in summary.failed))
-    return 1 if summary.failed else 0
+    return batch.report_failures(summary.failed)
 
 
 if __name__ == '__main__':

@@ -1,17 +1,22 @@
 import argparse
+import re
 import sys
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from accuracy_score import score
+from accuracy_score import normalization, score
 from owner_corpus import store
-from reference_transcripts import run, sherpa
-from reference_transcripts.segment import Word
+from reference_transcripts import batch, review, sherpa
+from reference_transcripts.review import AgreedText, Alternative, DisputedSlot
 
-CLOCKS = (sherpa.Cohere.name,)
 VOTERS = 3
+BASE_MODEL = sherpa.Cohere.name
+SECOND_CLOCK = None
+EDGE_PUNCTUATION = '.,;:!?…"\'“”„‘’‚«»‹›()[]{}-–—'
+DASHES = ('-', '–', '—')
+NUMBER_PART = re.compile(r'\d+|[^\W\d_]+(-[^\W\d_]+)*')
 DESCRIPTION = ('The vote aligns the stored Reference model outputs of every Collected take of corpus/owner/. A take '
                'on which three models agree everywhere gets its Reference transcript; every other transcribed take '
                'goes to the Review queue. Settled takes are left alone. Calls no model.')
@@ -29,84 +34,87 @@ class Summary:
 
 
 @dataclass(frozen=True)
+class Token:
+    key: str
+    raw: range
+
+
+@dataclass(frozen=True)
 class Unit:
-    start: int
-    end: int
-    first: int
-    last: int
+    base: range
+    own: range
     equal: bool
 
 
 @dataclass(frozen=True)
 class Heard:
     raw: list
-    words: list
+    tokens: list
 
-    def raw_range(self, first, last):
-        if first == last:
-            start = int(self.words[first].start) if first < len(self.words) else len(self.raw)
-            return start, start
-        return int(self.words[first].start), int(self.words[last - 1].end)
+    def position(self, token):
+        return self.tokens[token].raw.start if token < len(self.tokens) else len(self.raw)
 
-    def inside_raw_word(self, position):
-        return 0 < position < len(self.words) and self.words[position - 1].start == self.words[position].start
+    def words(self, tokens):
+        if not tokens:
+            return range(self.position(tokens.start), self.position(tokens.start))
+        return range(self.tokens[tokens.start].raw.start, self.tokens[tokens.stop - 1].raw.stop)
 
-    def text(self, first, last):
-        return _join(self.raw[slice(*self.raw_range(first, last))])
+    def keys(self, tokens):
+        return tuple(token.key for token in self.tokens[tokens.start:tokens.stop])
 
-    def span(self, first, last):
-        before, after = self.raw_range(first, last)
-        if before == after:
+    def text(self, tokens):
+        words = self.words(tokens)
+        return _join(self.raw[words.start:words.stop])
+
+    def span(self, tokens):
+        words = self.words(tokens)
+        if not words:
             return None
-        start, end = self.raw[before]['start'], self.raw[after - 1]['end']
+        start, end = self.raw[words.start]['start'], self.raw[words.stop - 1]['end']
         return None if start is None or end is None else (start, end)
 
 
-def vote_corpus(corpus):
-    counts, failed = dict.fromkeys(('accepted', 'queued', 'settled', 'unheard'), 0), []
-    for take_id in corpus.take_ids():
-        try:
-            counts[_vote_take(corpus, corpus.take(take_id))] += 1
-        except Exception as error:
-            failed.append((take_id, type(error).__name__))
-    return Summary(**counts, failed=tuple(failed))
+def vote_corpus(corpus, second_clock=SECOND_CLOCK):
+    clocks = BASE_MODEL, second_clock
+    _, counts, failed = batch.each_take(corpus, lambda take: _vote_take(corpus, take, clocks))
+    return Summary(counts['accepted'], counts['queued'], counts['settled'], counts['unheard'], failed)
 
 
-def _vote_take(corpus, take):
+def _vote_take(corpus, take, clocks):
     if take.state.reference_transcript is not None:
         return 'settled'
     if not take.state.model_outputs:
         return 'unheard'
-    parts = _vote(take)
-    if len(take.state.model_outputs) < VOTERS or any('alternatives' in part for part in parts):
-        corpus.save_vote(take.id, review=parts)
+    parts = _vote(take, clocks)
+    if len(take.state.model_outputs) < VOTERS or any(isinstance(part, DisputedSlot) for part in parts):
+        corpus.queue_for_review(take.id, review.stored(parts))
         return 'queued'
-    corpus.save_vote(take.id, reference_transcript=' '.join(part['text'] for part in parts))
+    corpus.accept_reference_transcript(take.id, ' '.join(part.text for part in parts))
     return 'accepted'
 
 
-def _vote(take):
+def _vote(take, clocks):
     outputs, segments = take.state.model_outputs, take.state.segments
-    models = sorted(outputs, key=lambda name: CLOCKS.index(name) if name in CLOCKS else len(CLOCKS))
+    models = sorted(outputs, key=lambda name: name != BASE_MODEL)
     by_segment = [{model: _heard(outputs[model], number) for model in models} for number in range(len(segments))]
-    if not any(heard.words for segment in by_segment for heard in segment.values()):
+    if not any(heard.tokens for segment in by_segment for heard in segment.values()):
         return [_silence(take, models)]
     parts, agreed = [], []
     for segment, heard in zip(segments, by_segment):
         base, cursor = heard[models[0]], 0
         units = {model: _units(base, heard[model]) for model in models}
-        for start, end in _disputes([unit for model in models for unit in units[model]]):
-            alternatives = {model: _alternative(units[model], start, end) for model in models}
-            before, after = base.raw_range(start, end)
-            agreed += base.raw[cursor:before]
-            cursor = after
+        for disputed in _merged([unit.base for model in models for unit in units[model] if not unit.equal]):
+            alternatives = {model: _alternative(units[model], disputed) for model in models}
+            words = base.words(disputed)
+            agreed += base.raw[cursor:words.start]
+            cursor = words.stop
             if agreed:
-                parts.append({'text': _join(agreed)})
+                parts.append(AgreedText(_join(agreed)))
                 agreed = []
-            parts.append(_slot(heard, alternatives, segment))
+            parts.append(_slot(heard, alternatives, clocks, segment))
         agreed += base.raw[cursor:]
     if agreed:
-        parts.append({'text': _join(agreed)})
+        parts.append(AgreedText(_join(agreed)))
     return parts
 
 
@@ -115,84 +123,102 @@ def _silence(take, models):
     if not segments:
         with wave.open(str(take.audio)) as audio:
             segments = [{'start': 0.0, 'end': audio.getnframes() / store.RATE}]
-    return {'start': segments[0]['start'], 'end': segments[-1]['end'],
-            'alternatives': [{'text': '', 'models': models}]}
+    return DisputedSlot(segments[0]['start'], segments[-1]['end'], [Alternative('', models)])
 
 
 def _heard(output, number):
     raw = [word for word in output['raw'] if word['segment'] == number]
-    words = run._normalised([Word(word['text'], index, index + 1) for index, word in enumerate(raw)],
-                            output['language'])
-    return Heard(raw, words)
+    return Heard(raw, _tokens([word['text'] for word in raw], output['language']))
+
+
+def _folded(text):
+    return text.lower().replace('ß', 'ss')
+
+
+def _core(text):
+    core = _folded(text).rstrip(EDGE_PUNCTUATION)
+    while core and core[0] in EDGE_PUNCTUATION:
+        sign_or_separator = core[0] in '-–—.,' and core[1:] and not core[1].isalpha() \
+            and core[1] not in EDGE_PUNCTUATION
+        if sign_or_separator:
+            break
+        core = core[1:]
+    return core
+
+
+def _tokens(texts, language):
+    words = [(index, _folded(text), core) for index, text in enumerate(texts)
+             if not normalization.FILLERS[language].fullmatch(core := _core(text))]
+    words = [(index, text, text if text in DASHES and following[2][:1].isdigit() else core)
+             for (index, text, core), following in zip(words, words[1:] + [(0, '', '')])]
+    tokens, first = [], 0
+    while first < len(words):
+        index, _, core = words[first]
+        for stop in range(len(words), first, -1):
+            if number := _number(words[first:stop], language):
+                tokens.append(Token(number, range(index, words[stop - 1][0] + 1)))
+                first = stop
+                break
+        else:
+            if core:
+                tokens.append(Token(core, range(index, index + 1)))
+            first += 1
+    return tokens
+
+
+def _number(words, language):
+    cores = [core for _, _, core in words]
+    spelled = all(NUMBER_PART.fullmatch(core) for core in cores) and not all(core.isdigit() for core in cores)
+    unbroken = all(text.endswith(core) for _, text, core in words[:-1]) \
+        and all(text.startswith(core) for _, text, core in words[1:])
+    if not spelled or not unbroken:
+        return None
+    value = score.normalise(' '.join(cores), language)
+    return value[0] if len(value) == 1 and value[0].isdigit() else None
 
 
 def _join(raw):
     return ' '.join(word['text'] for word in raw)
 
 
-def _texts(words):
-    return [word.text for word in words]
-
-
 def _units(base, other):
     units, start, first = [], 0, 0
-    for row in score.align(_texts(base.words), _texts(other.words)):
-        end, last = start + len(row['reference']), first + len(row['hypothesis'])
-        equal = row['operation'] == 'equal'
-        if units and (base.inside_raw_word(start) or other.inside_raw_word(first)):
-            before = units.pop()
-            units.append(Unit(before.start, end, before.first, last, before.equal and equal))
-        else:
-            units.append(Unit(start, end, first, last, equal))
-        start, first = end, last
+    for row in score.align(_unjoinable(base.tokens), _unjoinable(other.tokens)):
+        stop, last = start + len(row['reference']), first + len(row['hypothesis'])
+        units.append(Unit(range(start, stop), range(first, last), row['operation'] == 'equal'))
+        start, first = stop, last
     return units
 
 
-def _alternative(units, start, end):
-    inside = [unit for unit in units if start <= unit.start and unit.end <= end]
-    return (min(unit.first for unit in inside), max(unit.last for unit in inside)) if inside else (0, 0)
+def _unjoinable(tokens):
+    return [token.key + ' ' for token in tokens]
 
 
-def _disputes(units):
-    spans = _merged([(unit.start, unit.end) for unit in units if not unit.equal])
-    while True:
-        wider = _merged(spans + [(unit.start, unit.end) for unit in units
-                                 if any(unit.start < end and start < unit.end for start, end in spans)])
-        if wider == spans:
-            return spans
-        spans = wider
+def _alternative(units, disputed):
+    inside = [unit.own for unit in units if disputed.start <= unit.base.start and unit.base.stop <= disputed.stop]
+    return range(min(own.start for own in inside), max(own.stop for own in inside)) if inside else range(0)
 
 
 def _merged(spans):
     merged = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1] = merged[-1][0], max(end, merged[-1][1])
+    for span in sorted(spans, key=lambda span: (span.start, span.stop)):
+        if merged and span.start <= merged[-1].stop:
+            merged[-1] = range(merged[-1].start, max(span.stop, merged[-1].stop))
         else:
-            merged.append((start, end))
+            merged.append(span)
     return merged
 
 
-def _same(words, others):
-    return all(row['operation'] == 'equal' for row in score.align(words, others))
-
-
-def _slot(heard, alternatives, segment):
-    groups = []
-    for model, (first, last) in alternatives.items():
-        words = _texts(heard[model].words[first:last])
-        for spoken, models in groups:
-            if _same(spoken, words):
-                models.append(model)
-                break
-        else:
-            groups.append((words, [model]))
-    ordered = sorted((models for _, models in groups), key=len, reverse=True)
-    start, end = next((span for model, (first, last) in alternatives.items()
-                       if (span := heard[model].span(first, last))), (segment['start'], segment['end']))
-    return {'start': start, 'end': end,
-            'alternatives': [{'text': heard[models[0]].text(*alternatives[models[0]]), 'models': models}
-                             for models in ordered]}
+def _slot(heard, alternatives, clocks, segment):
+    groups = {}
+    for model, tokens in alternatives.items():
+        groups.setdefault(heard[model].keys(tokens), []).append(model)
+    ordered = sorted(groups.values(), key=len, reverse=True)
+    start, end = next((span for clock in clocks
+                       if clock in heard and (span := heard[clock].span(alternatives[clock]))),
+                      (segment['start'], segment['end']))
+    return DisputedSlot(start, end, [Alternative(heard[models[0]].text(alternatives[models[0]]), models)
+                                     for models in ordered])
 
 
 def main(argv=None, corpus=store.CORPUS):
@@ -204,9 +230,7 @@ def main(argv=None, corpus=store.CORPUS):
         return 1
     print(f'The vote: {summary.accepted} accepted, {summary.queued} queued for review, {summary.settled} already '
           f'settled, {summary.unheard} not transcribed, {len(summary.failed)} failed.')
-    if summary.failed:
-        print('Failed, rerun to retry: ' + ', '.join(f'{name} ({kind})' for name, kind in summary.failed))
-    return 1 if summary.failed else 0
+    return batch.report_failures(summary.failed)
 
 
 if __name__ == '__main__':

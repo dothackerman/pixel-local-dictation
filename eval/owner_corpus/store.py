@@ -166,9 +166,17 @@ class OwnerCorpus:
         outputs = {**state.model_outputs, model: output}
         self._store(path, replace(state, model_outputs=outputs).encode())
 
-    def save_vote(self, take_id, reference_transcript=None, review=None):
+    def accept_reference_transcript(self, take_id, text):
+        if not isinstance(text, str):
+            raise CorpusError(take_id + ': no Reference transcript to accept')
         path, state = self._state(take_id)
-        self._store(path, replace(state, reference_transcript=reference_transcript, review=review).encode())
+        self._store(path, replace(state, reference_transcript=text, review=None).encode())
+
+    def queue_for_review(self, take_id, review):
+        path, state = self._state(take_id)
+        if state.reference_transcript is not None:
+            raise CorpusError(take_id + ': already has a Reference transcript')
+        self._store(path, replace(state, review=review).encode())
 
     def review_queue(self):
         return [take for take in self.takes()
