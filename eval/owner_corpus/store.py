@@ -156,6 +156,9 @@ class OwnerCorpus:
         return [json.loads(line) for name, known in sorted(self._index()['take_records'].items())
                 for line in (self.root / 'records' / name).read_bytes()[:known['bytes']].splitlines()]
 
+    def save_hosted_run_cost(self, run_id, cost):
+        self._store(self.root / 'hosted_runs' / f'{run_id}.json', _encode(cost))
+
     def save_segments(self, take_id, segments):
         path, state = self._state(take_id)
         if state.segments is not None:
