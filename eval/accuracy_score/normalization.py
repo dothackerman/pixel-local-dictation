@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import re, unicodedata
+from decimal import Decimal
 
 NUM = {
     "de": dict(zwei=2, drei=3, vier=4, fünf=5, sechs=6, sieben=7, acht=8, neun=9, zehn=10, elf=11,
@@ -136,3 +137,34 @@ def normalise(text, lang, fold_numbers=True):
         else:
             i += 1
     return words
+
+
+def transcript_words(text, language, fold_numbers=True):
+    protected = {}
+
+    def decimal(match):
+        if re.match(r'\s*(?:uhr\b|[ap]\.?\s?m\b)', text[match.end():], re.I):
+            return match[0]
+        key = 'zzdecimal' + 'z' * len(protected) + 'q'
+        protected[key] = format(Decimal(match[0].replace(',', '.')).normalize(), 'f')
+        return key
+
+    text = re.sub(r'(?<=[^\W\d_])(?=\d)', ' ', text)
+    text = re.sub(r'(?<=\d)[\u2019\x27](?=\d)', '', text)
+    text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
+    text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
+    text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + CURRENCY[m[1]], text)
+    words = [protected.get(word, word) for word in normalise(text, language, fold_numbers)]
+    if not fold_numbers:
+        return words
+    result, i = [], 0
+    while i < len(words):
+        if (i + 2 < len(words) and words[i].isdigit()
+                and words[i + 1] in ('franken', 'pounds', 'euros')
+                and words[i + 2].isdigit() and 0 <= int(words[i + 2]) < 100):
+            result.extend((format(Decimal(words[i] + '.' + words[i + 2].zfill(2)).normalize(), 'f'), words[i + 1]))
+            i += 3
+        else:
+            result.append(words[i])
+            i += 1
+    return result

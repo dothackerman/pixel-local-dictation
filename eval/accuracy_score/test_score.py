@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from accuracy_score import score as dictionary_score
+from accuracy_score import meaning, score as dictionary_score
 
 
 class DictionaryScoringTests(unittest.TestCase):
@@ -489,7 +489,7 @@ class DictionaryScoringTests(unittest.TestCase):
     def test_many_ambiguous_connectors_are_read_without_trying_every_combination(self):
         clauses = 40
         spelled = 'one hundred and twenty thousand people ' * clauses
-        with mock.patch.object(dictionary_score, '_phrase', wraps=dictionary_score._phrase) as phrase:
+        with mock.patch.object(meaning, '_phrase', wraps=meaning._phrase) as phrase:
             self.assert_number_values([
                 ('en', spelled, spelled, 0),
                 ('en', spelled, '120,000 people ' * clauses, 0),
