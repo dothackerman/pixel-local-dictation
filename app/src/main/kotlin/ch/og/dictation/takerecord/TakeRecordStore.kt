@@ -2,27 +2,32 @@ package ch.og.dictation.takerecord
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.file.Files
 import java.time.Clock
 import java.time.OffsetDateTime
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.Executor
 import org.json.JSONObject
 
-private val MONTH = DateTimeFormatter.ofPattern("yyyy-MM")
+private val MONTH_FILE = DateTimeFormatter.ofPattern("'take-records-'uuuu-MM'.jsonl'")
+private val KEPT_MONTHS = TakeRecordField.entries.minOf { it.keptMonths }.toLong()
 
 class TakeRecordStore(
     private val root: File,
     private val clock: Clock,
     private val io: Executor,
-    private val onFailure: (Exception) -> Unit,
+    private val onWriteFailure: (Exception) -> Unit,
+    private val onRemovalFailure: (Exception) -> Unit,
 ) {
     fun takeStarting(): TakeRecords {
         val hour = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.HOURS)
         return TakeRecords { record, written ->
             io.execute {
-                val line = try { serialised(record, hour) } catch (e: Exception) { onFailure(e); return@execute }
-                try { append(line, hour) } catch (e: Exception) { onFailure(e) }
+                val line = try { serialised(record, hour) } catch (e: Exception) { onWriteFailure(e); return@execute }
+                val appended = try { append(line, hour); true } catch (e: Exception) { onWriteFailure(e); false }
+                if (appended) removeMonthsBefore(YearMonth.from(hour).minusMonths(KEPT_MONTHS))
                 written?.invoke(line)
             }
         }
@@ -34,12 +39,24 @@ class TakeRecordStore(
 
     private fun append(line: JSONObject, hour: OffsetDateTime) {
         root.mkdirs()
-        RandomAccessFile(File(root, "take-records-${MONTH.format(hour)}.jsonl"), "rw").use { file ->
+        RandomAccessFile(File(root, MONTH_FILE.format(hour)), "rw").use { file ->
             val end = file.endOfLastWholeLine()
             file.setLength(end)
             file.seek(end)
             file.write("$line\n".toByteArray())
         }
+    }
+
+    private fun removeMonthsBefore(oldestKept: YearMonth) {
+        try {
+            Files.newDirectoryStream(root.toPath()).use { files ->
+                for (file in files) {
+                    val month = runCatching { YearMonth.parse(file.fileName.toString(), MONTH_FILE) }.getOrNull() ?: continue
+                    if (month >= oldestKept) continue
+                    try { Files.delete(file) } catch (e: Exception) { onRemovalFailure(e) }
+                }
+            }
+        } catch (e: Exception) { onRemovalFailure(e) }
     }
 }
 

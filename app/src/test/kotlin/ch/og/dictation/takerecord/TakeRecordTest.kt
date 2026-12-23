@@ -284,6 +284,23 @@ class TakeRecordTest {
         folder.delete()
     }
 
+    @Test fun aRecordFileThatCannotBeRemovedLeavesTheTakeAloneAndIsLoggedWithoutItsContent() {
+        val old = File(folder, "take-records-2000-01.jsonl")
+        old.mkdirs()
+        File(old, "Quittenmarker").writeText("")
+        ShadowLog.reset()
+        bench.close()
+        bench = TakeBench(recognize = { "Ich nenne Quittenmarker" })
+        bench.stoppedTake()
+
+        assertEquals(1, bench.commits())
+        val logged = ShadowLog.getLogs().joinToString("\n") { it.msg }
+        assertTrue(logged, "TAKE_RECORD_REMOVAL_FAILED" in logged)
+        assertTrue(logged, "TAKE_RECORD_WRITE_FAILED" !in logged)
+        assertTrue(logged, "Quittenmarker" !in logged)
+        old.deleteRecursively()
+    }
+
     @Test fun aStoppedTakeLeavesOneRecordWithExactlyTheRegisteredFields() {
         bench.stoppedTake()
         val record = records().single()

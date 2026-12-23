@@ -122,9 +122,10 @@ class DictationImeService : InputMethodService() {
     private val opener = TakeOpener { start ->
         val wiring = this.wiring
         val historyRoot = wiring.storage.historyRoot
-        val records = TakeRecordStore(wiring.storage.takeRecordsRoot, Clock.systemDefaultZone(), HistoryIo.executor) {
-            Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = it)
-        }.takeStarting()
+        val records = TakeRecordStore(wiring.storage.takeRecordsRoot, Clock.systemDefaultZone(), HistoryIo.executor,
+            onWriteFailure = { Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = it) },
+            onRemovalFailure = { Diagnostics.log(LogEvent.TAKE_RECORD_REMOVAL_FAILED, failure = it) },
+        ).takeStarting()
         openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor, records,
             CollectedTakeStore.of(this))
     }
