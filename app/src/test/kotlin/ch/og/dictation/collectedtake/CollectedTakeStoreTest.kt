@@ -17,7 +17,7 @@ import org.junit.Test
 class CollectedTakeStoreTest {
     private val record = JSONObject().put("take.configuration", JSONObject.NULL).put("take.outcome", "stop")
 
-    private fun countsBeside(dir: File) = Storage.under(dir.parentFile!!).collectedTakeCounts
+    private fun countsBeside(dir: File) = Storage.under(dir.parentFile!!).collectionState
 
     private fun store(dir: File, counts: Preferences = countsBeside(dir)) = CollectedTakeStore(dir, counts)
 
@@ -39,8 +39,9 @@ class CollectedTakeStoreTest {
 
     @Test fun saveCountDelete() {
         val dir = File(Files.createTempDirectory("collected").toFile(), "benchmark")
+        assertTrue(store(dir).deleteAll())
         val store = store(dir)
-        assertEquals(0, store.takeCount()); assertTrue(store.deleteAll())
+        assertEquals(0, store.takeCount())
         store.save(ByteArray(4), "one", record, "a")
         store.save(ByteArray(4), "two", record, "b")
         assertEquals(2, store.takeCount())
@@ -51,6 +52,32 @@ class CollectedTakeStoreTest {
         assertEquals("stop", sidecar.getJSONObject("takeRecord").getString("take.outcome"))
         assertTrue(store.deleteAll())
         assertFalse(dir.exists()); assertEquals(0, store.takeCount())
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun aTakeThatStartedBeforeADeleteIsNotSavedAfterIt() {
+        val dir = folder()
+        val running = store(dir)
+        assertTrue(store(dir).deleteAll())
+        assertNull(running.save(ByteArray(4), "one", spoken("de"), "a"))
+        assertEquals(emptyList<String>(), names(dir))
+        assertEquals(listOf(0, 0, 0), running.fills())
+        assertEquals("a take that starts after it is saved", "b", store(dir).save(ByteArray(4), "two", spoken("de"), "b"))
+        dir.parentFile?.deleteRecursively()
+    }
+
+    @Test fun aFillLevelThatCannotBeResetFailsTheDeleteAndStaysAboveTheFiles() {
+        val dir = folder()
+        val stored = countsBeside(dir)
+        var writable = true
+        val counts = object : Preferences by stored {
+            override fun setNumber(key: String, value: Int) = writable && stored.setNumber(key, value)
+        }
+        store(dir, counts).save(ByteArray(4), "one", spoken("de"), "a")
+        writable = false
+        assertFalse(store(dir, counts).deleteAll())
+        assertFalse(dir.exists())
+        assertEquals(listOf(1, 0, 0), store(dir, counts).fills())
         dir.parentFile?.deleteRecursively()
     }
 

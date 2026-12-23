@@ -14,7 +14,6 @@ import ch.og.dictation.recognition.ProvisionalBaseline
 import ch.og.dictation.take.FakeMicrophone
 import ch.og.dictation.takerecord.TakeRecordField
 import ch.og.dictation.wiring
-import android.content.pm.ApplicationInfo
 import android.text.InputType
 import android.view.Surface
 import android.view.View
@@ -24,7 +23,6 @@ import java.io.File
 import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.After
-import org.xmlpull.v1.XmlPullParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,7 +96,7 @@ class LabBuildCollectedTakesTest {
     }
 
     @Test fun theLabBuildCountsTowardTheSameCapAndOffersNoSwitch() {
-        app.wiring.storage.collectedTakeCounts.setNumber(CollectionGroup.UNCLEAR.name, TAKES_PER_GROUP - 1)
+        app.wiring.storage.collectionState.setNumber(CollectionGroup.UNCLEAR.name, TAKES_PER_GROUP - 1)
         take()
         assertEquals(listOf("json", "wav"), files().map { it.extension })
         assertEquals(TAKES_PER_GROUP, CollectedTakeStore.of(app.wiring.storage).fill(CollectionGroup.UNCLEAR))
@@ -223,33 +221,6 @@ class LabBuildCollectedTakesTest {
         }.get()
         assertEquals(emptyList<Any>(), bench.historyRows())
         assertEquals(before, contents())
-    }
-
-    @Test fun collectedTakesStayInTheAppsPrivateStorageWhichIsNeverBackedUp() {
-        take()
-        assertEquals(2, files().size)
-        for (file in files()) assertTrue(file.path, file.canonicalPath.startsWith(app.dataDir.canonicalPath + File.separator))
-        assertEquals(0, app.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
-        val transfer = transferRules()
-        assertTrue(transfer.toString(), transfer.none { it.first == "include" })
-        val excluded = transfer.filter { it.first == "exclude" && it.third == null }.mapNotNull {
-            when (it.second) { "root" -> app.dataDir; "file" -> app.filesDir; else -> null }
-        }
-        assertTrue(transfer.toString(), excluded.any { collected.canonicalFile.startsWith(it.canonicalFile) })
-    }
-
-    private fun transferRules(): List<Triple<String, String?, String?>> {
-        val rules = app.resources.getXml(R.xml.data_extraction_rules)
-        val entries = mutableListOf<Triple<String, String?, String?>>()
-        var section: String? = null
-        while (rules.next() != XmlPullParser.END_DOCUMENT) {
-            if (rules.eventType != XmlPullParser.START_TAG) continue
-            if (rules.name == "include" || rules.name == "exclude") {
-                if (section == "device-transfer") entries += Triple(rules.name,
-                    rules.getAttributeValue(null, "domain"), rules.getAttributeValue(null, "path"))
-            } else section = rules.name
-        }
-        return entries
     }
 
     @Test fun theWordsOfACollectedTakeReachNoSystemLogEvenWhenSavingFails() {

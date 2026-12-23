@@ -35,8 +35,8 @@ class LabBuildStorageTest {
         storage.settings.setFlag("benchmark", false)
     }
 
-    @Test fun theLabBuildSavesRecordings() {
-        assertTrue(app.wiring.storage.alwaysCollects)
+    @Test fun theLabBuildCollectsTakesWithoutAnOptIn() {
+        assertTrue(app.wiring.storage.collectsWithoutOptIn)
     }
 
     @Test fun copyStaysInTheAppAndNeverReachesTheSystemClipboard() {

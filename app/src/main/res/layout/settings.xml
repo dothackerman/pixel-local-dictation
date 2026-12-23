@@ -61,9 +61,9 @@
                     android:id="@+id/collect_switch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="56dp"
+                    android:minHeight="64dp"
                     android:paddingStart="24dp"
-                    android:paddingEnd="16dp"
+                    android:paddingEnd="24dp"
                     android:paddingVertical="12dp"
                     android:textColor="?attr/colorOnSurface"
                     android:text="@string/collect_switch" />

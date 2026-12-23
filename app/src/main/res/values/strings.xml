@@ -31,7 +31,7 @@
     <string name="benchmark_delete_title">Delete Collected takes?</string>
     <plurals name="settings_history_count"><item quantity="one">%d saved</item><item quantity="other">%d saved</item></plurals>
     <string name="benchmark_delete">Delete Collected takes</string>
-    <string name="benchmark_delete_confirm">Every stored recording and its result is deleted from this phone, and each language starts again at 0. This can’t be undone.</string>
+    <string name="benchmark_delete_confirm">Every Collected take is deleted from this phone, and each language starts again at 0. This can’t be undone.</string>
     <string name="benchmark_delete_failed">Deleting failed</string>
     <string name="dictionary_title">Dictionary</string>
     <string name="dictionary_back">Back to Settings</string>

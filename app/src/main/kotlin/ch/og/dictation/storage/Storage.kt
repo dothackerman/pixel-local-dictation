@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Properties
 
 interface Preferences {
@@ -22,7 +25,7 @@ fun interface Clipboard {
 
 class Storage private constructor(
     private val files: File,
-    noBackup: File,
+    private val noBackup: File,
     private val preferences: (String) -> Preferences,
     system: Clipboard,
 ) {
@@ -36,13 +39,13 @@ class Storage private constructor(
 
     val settings: Preferences get() = preferences("settings")
 
-    val collectedTakeCounts: Preferences get() = preferences("collected_takes")
+    val collectionState: Preferences get() = FilePreferences(File(noBackup, "collected-takes.xml"))
 
     val clipboard: Clipboard = copyTarget(system)
 
-    val recordingsRoot: File get() = File(files, "benchmark")
+    val recordingsRoot: File get() = recordingsFolder(files, noBackup)
 
-    val alwaysCollects: Boolean get() = ALWAYS_COLLECTS
+    val collectsWithoutOptIn: Boolean get() = COLLECTS_WITHOUT_OPT_IN
 
     val labFolder: File get() = File(files, "lab")
 
@@ -75,7 +78,9 @@ private class FilePreferences(private val file: File) : Preferences {
         runCatching {
             val all = read().apply { setProperty(key, value) }
             file.parentFile?.mkdirs()
-            file.outputStream().use { all.storeToXML(it, null) }
+            val part = File("${file.path}.part")
+            FileOutputStream(part).use { all.storeToXML(it, null); it.fd.sync() }
+            Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }.isSuccess
     }
     override fun flag(key: String) = read().getProperty(key) == "true"

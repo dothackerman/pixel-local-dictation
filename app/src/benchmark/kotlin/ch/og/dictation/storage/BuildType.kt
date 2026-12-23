@@ -1,6 +1,11 @@
 package ch.og.dictation.storage
 
-internal const val ALWAYS_COLLECTS = true
+import java.io.File
+
+internal const val COLLECTS_WITHOUT_OPT_IN = true
+
+@Suppress("UNUSED_PARAMETER")
+internal fun recordingsFolder(files: File, noBackup: File): File = File(files, "benchmark")
 
 @Suppress("UNUSED_PARAMETER")
 internal fun copyTarget(system: Clipboard): Clipboard = InAppClipboard()

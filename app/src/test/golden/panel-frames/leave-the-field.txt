@@ -1,6 +1,5 @@
 > open on a text field
-[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard
-status_idle | microphone on: start_recording | back: back_to_keyboard
+[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard | banner
 status_idle | microphone on: start_recording | back: back_to_keyboard | banner
 status_opening | microphone off: status_opening | back: back_to_keyboard | banner
 status_opening | microphone off: status_opening | back: back_to_keyboard | banner ringLive

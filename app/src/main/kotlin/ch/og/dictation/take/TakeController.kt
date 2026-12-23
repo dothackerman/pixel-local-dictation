@@ -179,6 +179,7 @@ class TakeController(
         inputStarted = true
         held?.warn(false)
         if (held != null && editorPackage != held?.from) { clearHeld(); showIdle() }
+        followCollectionSetting()
         render()
         session.start()
         editorEvent(EditorEvent.INPUT_START)
@@ -203,7 +204,11 @@ class TakeController(
             showIdle()
             return
         }
-        if (autoStartLatched) return
+        if (autoStartLatched) {
+            followCollectionSetting()
+            render()
+            return
+        }
         takeRetentionEligible = null
         startupTake = diagnostics.takeOpening()
         diagnostics.observeGeometry(startupTake)
@@ -463,6 +468,7 @@ class TakeController(
             val keep = textToHold(record, result)
             if (keep != null) hold(record, keep, result.historySaved)
             outcomeIn(record)
+            followCollectionSetting()
             showPhase(PanelPhase.NOT_INSERTED)
             return
         }
@@ -578,6 +584,7 @@ class TakeController(
         old.interrupt {
             if (record.live) {
                 record.end()
+                followCollectionSetting()
                 showPhase(PanelPhase.NOT_INSERTED)
             }
         }
@@ -759,8 +766,13 @@ class TakeController(
         showIdle()
     }
 
+    private fun followCollectionSetting() {
+        if (!takeActive) saveTake = diagnostics.collectsNextTake(editorRetentionEligible)
+    }
+
     private fun showIdle(ended: Take? = null) {
         endLiveParts()
+        followCollectionSetting()
         render()
         if (ended != null) outcomeIn(ended)
         val rest = restPhase()

@@ -16,24 +16,28 @@ import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 class CollectedTakeStore(
     private val dir: File,
-    private val counts: Preferences,
+    private val state: Preferences,
 ) : CollectedTakes {
     companion object {
-        const val OPT_IN = "collect_takes"
+        private const val OPT_IN = "collect_takes"
 
         private val lock = Any()
 
+        private val deletions = AtomicLong()
+
         fun collects(context: Context): Boolean {
             val storage = context.wiring.storage
-            return (storage.alwaysCollects || storage.settings.flag(OPT_IN)) && !of(storage).full() &&
+            val store = of(storage)
+            return (storage.collectsWithoutOptIn || store.optedIn) && !store.full() &&
                 context.wiring.engine.liveReceipt() == null
         }
 
-        fun of(storage: Storage) = CollectedTakeStore(storage.recordingsRoot, storage.collectedTakeCounts)
+        fun of(storage: Storage) = CollectedTakeStore(storage.recordingsRoot, storage.collectionState)
 
         fun timestamp(now: Date = Date()): String =
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
@@ -56,29 +60,34 @@ class CollectedTakeStore(
         }
     }
 
-    fun fill(group: CollectionGroup): Int = counts.number(group.name)
+    private val deletionsBefore = deletions.get()
+
+    var optedIn: Boolean
+        get() = state.flag(OPT_IN)
+        set(on) = state.setFlag(OPT_IN, on)
+
+    fun fill(group: CollectionGroup): Int = state.number(group.name)
 
     fun full(): Boolean = CollectionGroup.entries.all { fill(it) >= TAKES_PER_GROUP }
 
     fun save(pcm: ByteArray, transcript: String, takeRecord: JSONObject, name: String = timestamp()): String? =
         synchronized(lock) {
+            if (deletions.get() != deletionsBefore) return null
             val group = CollectionGroup.of(takeRecord)
             val kept = fill(group)
             if (kept >= TAKES_PER_GROUP) return null
-            store(group, kept + 1)
+            check(storeFill(group, kept + 1)) { "the fill level could not be stored" }
             var saved = false
             try {
                 writePair(pcm, transcript, takeRecord, name)
                 saved = true
             } finally {
-                if (!saved) store(group, kept)
+                if (!saved) storeFill(group, kept)
             }
             name
         }
 
-    private fun store(group: CollectionGroup, count: Int) {
-        check(counts.setNumber(group.name, count)) { "the fill level could not be stored" }
-    }
+    private fun storeFill(group: CollectionGroup, fill: Int): Boolean = state.setNumber(group.name, fill)
 
     private fun writePair(pcm: ByteArray, transcript: String, takeRecord: JSONObject, name: String) {
         dir.mkdirs()
@@ -124,8 +133,8 @@ class CollectedTakeStore(
     fun takeCount(): Int = files().count { it.extension == "wav" && sidecarFile(it.nameWithoutExtension).isFile }
 
     fun deleteAll(): Boolean = synchronized(lock) {
+        deletions.incrementAndGet()
         val gone = !dir.exists() || dir.deleteRecursively()
-        if (gone) CollectionGroup.entries.forEach { store(it, 0) }
-        gone
+        gone && CollectionGroup.entries.map { storeFill(it, 0) }.all { it }
     }
 }

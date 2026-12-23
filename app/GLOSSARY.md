@@ -118,7 +118,7 @@ The only way take code reaches the editor: write text, read the text before the 
 _Avoid_: input connection wrapper, editor adapter, commit helper
 
 **Take diagnostics**:
-Everything take code traces or keeps for the lab: the rotation trace, the startup trace, the panel's geometry and whether a **Take** is collected. Each event gets the **Take**'s facts as arguments (take active, live session, view and take numbers, rotation); diagnostics never read take state back. Whether a **Take** can become a **Collected take** is decided once, at its start; only its end can rule it out.
+What take code tells and asks the build it runs in: the rotation trace, the startup trace and the panel's geometry, which only the **Lab build** keeps, and whether a **Take** is collected, which both builds answer. Each event gets the **Take**'s facts as arguments (take active, live session, view and take numbers, rotation); diagnostics never read take state back. Whether a **Take** can become a **Collected take** is decided once, at its start; only its end can rule it out.
 _Avoid_: trace helper, rotation logger
 
 **Delivery hold**:

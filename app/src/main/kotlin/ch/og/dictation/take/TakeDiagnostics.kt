@@ -35,6 +35,7 @@ interface TakeDiagnostics {
 
     fun observeGeometry(startupTake: OpaqueId?)
 
+    fun collectsNextTake(retentionEligible: Boolean): Boolean
     fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace
 
     fun startFailed(startupTake: OpaqueId?)

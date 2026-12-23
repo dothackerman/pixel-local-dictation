@@ -25,8 +25,9 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
     override fun takeEvent(event: RotationEvent, take: Long) {}
     override fun takeOpening(): OpaqueId? = null
     override fun observeGeometry(startupTake: OpaqueId?) {}
+    override fun collectsNextTake(retentionEligible: Boolean) = lab.collectsTakes() && retentionEligible
     override fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace =
-        NoTrace(lab.collectsTakes() && retentionEligible)
+        NoTrace(collectsNextTake(retentionEligible))
     override fun startFailed(startupTake: OpaqueId?) {}
     private class NoTrace(override val collectsTake: Boolean) : TakeTrace {
         override fun event(event: RotationEvent) {}

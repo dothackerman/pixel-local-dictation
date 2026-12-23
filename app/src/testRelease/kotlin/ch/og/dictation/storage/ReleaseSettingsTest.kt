@@ -43,17 +43,18 @@ class ReleaseSettingsTest {
         }
     }
     private val app get() = RuntimeEnvironment.getApplication()
-    private val recordings get() = File(app.filesDir, "benchmark")
+    private val earlier get() = File(app.filesDir, "benchmark")
+    private val recordings get() = File(app.noBackupFilesDir, "benchmark")
 
     @Before fun anEarlierBuildLeftTheSwitchOnAndTwoRecordings() {
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
-        recordings.mkdirs()
+        earlier.mkdirs()
         for (name in listOf("20261001-080000-000", "20261002-080000-000")) {
-            File(recordings, "$name.wav").writeBytes(ByteArray(44))
-            File(recordings, "$name.json").writeText("{}")
+            File(earlier, "$name.wav").writeBytes(ByteArray(44))
+            File(earlier, "$name.json").writeText("{}")
         }
     }
-    @After fun clean() { recordings.deleteRecursively(); ShadowDialog.reset() }
+    @After fun clean() { earlier.deleteRecursively(); recordings.deleteRecursively(); ShadowDialog.reset() }
 
     private fun open(): Page = Robolectric.buildActivity(Page::class.java).create().start().resume().visible().get()
 
@@ -65,7 +66,11 @@ class ReleaseSettingsTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun optedIn() = app.wiring.storage.settings.flag(CollectedTakeStore.OPT_IN)
+    private fun store() = CollectedTakeStore.of(app.wiring.storage)
+
+    private fun optedIn() = store().optedIn
+
+    private fun obstructTheState() = assertTrue(File(app.noBackupFilesDir, "collected-takes.xml.part").mkdirs())
 
     private fun offer(): AlertDialog? = (ShadowDialog.getLatestDialog() as AlertDialog?)?.takeIf { it.isShowing }
 
@@ -84,8 +89,8 @@ class ReleaseSettingsTest {
     }
 
     @Test fun turningItOffOffersToDeleteWhatIsKeptAndKeepingIsTheOtherAnswer() {
-        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, true)
-        app.wiring.storage.collectedTakeCounts.setNumber(CollectionGroup.GERMAN.name, 2)
+        store().optedIn = true
+        app.wiring.storage.collectionState.setNumber(CollectionGroup.GERMAN.name, 2)
         val page = open()
         page.switch().performClick()
         idle()
@@ -107,8 +112,8 @@ class ReleaseSettingsTest {
     }
 
     @Test fun turningItOffWithNothingKeptOffersNothing() {
-        recordings.deleteRecursively()
-        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, true)
+        earlier.deleteRecursively()
+        store().optedIn = true
         val page = open()
         page.switch().performClick()
         idle()
@@ -141,8 +146,47 @@ class ReleaseSettingsTest {
         assertTrue(switch.paddingTop >= (12 * dp).toInt() && switch.paddingBottom >= (12 * dp).toInt())
     }
 
+    @Test @Config(qualifiers = "xxhdpi")
+    fun theSwitchRowIsAsTallAndAsInsetAsTheOtherRows() {
+        val switch = open().switch()
+        val dp = app.resources.displayMetrics.density
+        assertTrue("${switch.height}", switch.height >= (64 * dp).toInt())
+        assertEquals((24 * dp).toInt(), switch.paddingStart)
+        assertEquals((24 * dp).toInt(), switch.paddingEnd)
+    }
+
+    @Test fun aSwitchThatCannotBeStoredShowsWhatIsStored() {
+        store().optedIn = true
+        val page = open()
+        obstructTheState()
+        page.switch().performClick()
+        idle()
+        assertTrue(optedIn())
+        assertTrue(page.switch().isChecked)
+        assertNull(offer())
+    }
+
+    @Test fun aDeleteThatCannotResetTheFillLevelsIsShownAsFailed() {
+        app.wiring.storage.collectionState.setNumber(CollectionGroup.GERMAN.name, 2)
+        val page = open()
+        obstructTheState()
+        page.findViewById<View>(R.id.benchmark_delete).performClick()
+        idle()
+        offer()!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        idle()
+        assertEquals(app.getString(R.string.benchmark_delete_failed), page.text(R.id.benchmark_stored))
+        assertEquals("German: 2 of 300", page.text(R.id.collect_fill_german))
+        assertFalse(recordings.exists())
+    }
+
+    @Test fun whatAnEarlierBuildRecordedMovesWhereNoBackupOrTransferReaches() {
+        open()
+        assertFalse(earlier.exists())
+        assertEquals(4, recordings.list()!!.size)
+    }
+
     @Test fun settingsShowsHowFullEachLanguageGroupIs() {
-        val counts = app.wiring.storage.collectedTakeCounts
+        val counts = app.wiring.storage.collectionState
         counts.setNumber(CollectionGroup.GERMAN.name, 12)
         counts.setNumber(CollectionGroup.ENGLISH.name, 300)
         assertEquals(listOf("German: 12 of 300", "English: 300 of 300", "Unclear language: 0 of 300"), open().fills())

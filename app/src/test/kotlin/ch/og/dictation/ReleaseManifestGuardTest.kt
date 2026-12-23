@@ -38,10 +38,14 @@ class ReleaseManifestGuardTest {
         assertEquals("@xml/data_extraction_rules", application.getAttributeNS(android, "dataExtractionRules"))
         val rules = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File("src/main/res/xml/data_extraction_rules.xml")).documentElement
+        val domains = setOf("root", "file", "database", "sharedpref", "external",
+            "device_root", "device_file", "device_database", "device_sharedpref")
         for (path in listOf("cloud-backup", "device-transfer")) {
-            val section = rules.getElementsByTagName(path).item(0) as Element
+            val section = rules.getElementsByTagName(path).let { list -> list.item(0).takeIf { list.length == 1 } } as Element
             val entries = section.getElementsByTagName("*").let { list -> (0 until list.length).map { list.item(it) as Element } }
-            assertEquals(path, listOf("exclude root "), entries.map { "${it.tagName} ${it.getAttribute("domain")} ${it.getAttribute("path")}" })
+            val wholeDomains = entries.filter { it.tagName == "exclude" && it.getAttribute("path") == "." }.map { it.getAttribute("domain") }
+            assertEquals("$path leaves a domain out", emptySet<String>(), domains - wholeDomains.toSet())
+            assertEquals("$path includes something", emptyList<Element>(), entries.filter { it.tagName != "exclude" })
         }
     }
 

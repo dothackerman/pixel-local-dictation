@@ -39,10 +39,11 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
 
     override fun observeGeometry(startupTake: OpaqueId?) = lab.observeGeometry(startupTake)
 
-    override fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace {
-        val collects = !RotationTrace.probeActive() && lab.collectsTakes() && retentionEligible
-        return Trace(rotation, lab, number, startupTake, collects)
-    }
+    override fun collectsNextTake(retentionEligible: Boolean) =
+        !RotationTrace.probeActive() && lab.collectsTakes() && retentionEligible
+
+    override fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace =
+        Trace(rotation, lab, number, startupTake, collectsNextTake(retentionEligible))
 
     override fun startFailed(startupTake: OpaqueId?) { lab.startup?.event(TracePhase.RECORDING_FAILED, startupTake) }
 

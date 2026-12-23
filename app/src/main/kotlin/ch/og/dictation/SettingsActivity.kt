@@ -51,14 +51,15 @@ open class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showSwitch() {
-        val storage = wiring.storage
-        if (storage.alwaysCollects) findViewById<View>(R.id.collect_control).visibility = View.GONE
+        if (wiring.storage.collectsWithoutOptIn) findViewById<View>(R.id.collect_control).visibility = View.GONE
         findViewById<MaterialSwitch>(R.id.collect_switch).apply {
             isSaveEnabled = false
-            isChecked = storage.settings.flag(CollectedTakeStore.OPT_IN)
-            setOnCheckedChangeListener { _, on ->
-                storage.settings.setFlag(CollectedTakeStore.OPT_IN, on)
-                if (!on && store.keepsFiles()) askToDelete(R.string.collect_off_message, R.string.collect_keep)
+            isChecked = store.optedIn
+            setOnCheckedChangeListener { button, on ->
+                if (on == store.optedIn) return@setOnCheckedChangeListener
+                store.optedIn = on
+                if (store.optedIn != on) button.isChecked = !on
+                else if (!on && store.keepsFiles()) askToDelete(R.string.collect_off_message, R.string.collect_keep)
             }
         }
     }

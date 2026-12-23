@@ -8,7 +8,6 @@ import ch.og.dictation.collectedtake.TAKES_PER_GROUP
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.take.FakeMicrophone
 import ch.og.dictation.wiring
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.text.InputType
 import android.view.View
@@ -25,7 +24,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import org.xmlpull.v1.XmlPullParser
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -33,7 +31,7 @@ import org.xmlpull.v1.XmlPullParser
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReleaseCollectionTest {
     private val app get() = RuntimeEnvironment.getApplication()
-    private val collected get() = File(app.filesDir, "benchmark")
+    private val collected get() = File(app.noBackupFilesDir, "benchmark")
     private val bench = TakeBench()
 
     @After fun tearDown() {
@@ -42,7 +40,9 @@ class ReleaseCollectionTest {
         app.wiring.storage.takeRecordsRoot.deleteRecursively()
     }
 
-    private fun switchOn() = app.wiring.storage.settings.setFlag("collect_takes", true)
+    private fun store() = CollectedTakeStore.of(app.wiring.storage)
+
+    private fun switchOn() { store().optedIn = true }
 
     private fun TakeBench.take(info: EditorInfo? = editor()) {
         step("open on a text field") { open(info) }
@@ -53,9 +53,11 @@ class ReleaseCollectionTest {
         settleHistory()
     }
 
+    private fun switchOff() { store().optedIn = false }
+
     private fun files() = collected.listFiles().orEmpty().sortedBy { it.extension }
 
-    private fun fills() = CollectionGroup.entries.map { CollectedTakeStore.of(app.wiring.storage).fill(it) }
+    private fun fills() = CollectionGroup.entries.map { store().fill(it) }
 
     private fun marker() = bench.panel.findViewById<View>(R.id.benchmark_banner).visibility
 
@@ -135,7 +137,7 @@ class ReleaseCollectionTest {
         with(bench) {
             step("open on a text field") { open() }
             step("speech") { speak() }
-            app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, false)
+            switchOff()
             step("Stop") { press(R.id.microphone) }
             step("microphone released") { releaseMicrophone() }
             step("text prepared") { finish() }
@@ -159,7 +161,7 @@ class ReleaseCollectionTest {
 
     @Test fun whenEveryGroupIsFullNoTakeIsMarkedOrCollected() {
         switchOn()
-        CollectionGroup.entries.forEach { app.wiring.storage.collectedTakeCounts.setNumber(it.name, TAKES_PER_GROUP) }
+        CollectionGroup.entries.forEach { app.wiring.storage.collectionState.setNumber(it.name, TAKES_PER_GROUP) }
         bench.take()
         assertEquals(1, bench.commits())
         assertEquals(View.GONE, marker())
@@ -168,11 +170,80 @@ class ReleaseCollectionTest {
 
     @Test fun aTakeOfAFullGroupIsMarkedButNotCollected() {
         switchOn()
-        app.wiring.storage.collectedTakeCounts.setNumber(CollectionGroup.UNCLEAR.name, TAKES_PER_GROUP)
+        app.wiring.storage.collectionState.setNumber(CollectionGroup.UNCLEAR.name, TAKES_PER_GROUP)
         bench.take()
         assertEquals(View.VISIBLE, marker())
         assertEquals(emptyList<File>(), files())
         assertEquals(listOf(0, 0, TAKES_PER_GROUP), fills())
+    }
+
+    @Test fun aTakeStillRunningWhenCollectedTakesAreDeletedIsNotSaved() {
+        switchOn()
+        with(bench) {
+            step("open on a text field") { open() }
+            step("speech") { speak() }
+            assertTrue(store().deleteAll())
+            step("Stop") { press(R.id.microphone) }
+            step("microphone released") { releaseMicrophone() }
+            step("text prepared") { finish() }
+            settleHistory()
+        }
+        assertEquals(1, bench.commits())
+        assertEquals(emptyList<File>(), files())
+        assertEquals(listOf(0, 0, 0), fills())
+    }
+
+    @Test fun aTakeWhoseTextTheFieldRejectsIsNeverCollected() {
+        switchOn()
+        bench.accepts = false
+        bench.take()
+        assertEquals("the field was asked once", 1, bench.commits())
+        val record = JSONObject(app.wiring.storage.takeRecordsRoot.listFiles()!!.single().readLines().single())
+        assertEquals("stop", record.getString("take.outcome"))
+        assertEquals(false, record.getBoolean("take.insertion.succeeded"))
+        assertEquals(emptyList<File>(), files())
+        assertEquals(listOf(0, 0, 0), fills())
+    }
+
+    @Test fun theMarkerShowsWhatARunningTakeStartedWithAndTheSettingBetweenTakes() {
+        switchOn()
+        with(bench) {
+            step("open on a text field") { open() }
+            step("speech") { speak() }
+            assertEquals("recording", View.VISIBLE, marker())
+            switchOff()
+            step("Stop") { press(R.id.microphone) }
+            assertEquals("the running take keeps what it started with", View.VISIBLE, marker())
+            step("microphone released") { releaseMicrophone() }
+            step("text prepared") { finish() }
+            settleHistory()
+        }
+        assertEquals(2, files().size)
+        assertEquals("idle after it", View.GONE, marker())
+        val service = bench.firstField.keys.single()
+        fun showAgain(info: EditorInfo) = bench.step("the field again") { service.onStartInput(info, false) }
+        switchOn()
+        showAgain(bench.editor())
+        assertEquals("switched on between takes", View.VISIBLE, marker())
+        showAgain(bench.editor(privateField = true))
+        assertEquals("a private field", View.GONE, marker())
+        showAgain(bench.editor())
+        switchOff()
+        showAgain(bench.editor())
+        assertEquals("switched off between takes", View.GONE, marker())
+    }
+
+    @Test fun everyFileACollectedTakeAndItsSwitchLeaveIsWhereNoBackupOrTransferReaches() {
+        fun stored() = app.dataDir.walk().filter { it.isFile }.map { it.canonicalPath }.toSet()
+        val before = stored()
+        switchOn()
+        bench.take()
+        val noBackup = app.noBackupFilesDir.canonicalPath + File.separator
+        val left = stored() - before
+        assertEquals(emptyList<String>(), left.filterNot { it.startsWith(noBackup) }.sorted())
+        val kept = left.map { it.removePrefix(noBackup) }
+        assertEquals(listOf("json", "wav"), kept.filter { it.startsWith("benchmark/") }.map { it.substringAfterLast('.') }.sorted())
+        assertTrue(kept.toString(), "collected-takes.xml" in kept)
     }
 
     @Test fun clearingHistoryLeavesCollectedTakes() {
@@ -187,22 +258,6 @@ class ReleaseCollectionTest {
         assertEquals(emptyList<Any>(), bench.historyRows())
         assertEquals(2, before.size)
         assertEquals(before, contents())
-    }
-
-    @Test fun collectedTakesAreExcludedFromBackupAndDeviceTransfer() {
-        switchOn()
-        bench.take()
-        assertEquals(2, files().size)
-        for (file in files()) assertTrue(file.path, file.canonicalPath.startsWith(app.dataDir.canonicalPath + File.separator))
-        assertEquals(0, app.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
-        val rules = app.resources.getXml(R.xml.data_extraction_rules)
-        val entries = mutableListOf<String>()
-        while (rules.next() != XmlPullParser.END_DOCUMENT) {
-            if (rules.eventType != XmlPullParser.START_TAG) continue
-            entries += listOfNotNull(rules.name, rules.getAttributeValue(null, "domain"),
-                rules.getAttributeValue(null, "path")).joinToString(" ")
-        }
-        assertEquals(listOf("data-extraction-rules", "cloud-backup", "exclude root", "device-transfer", "exclude root"), entries)
     }
 
     @Test fun theMergedReleaseManifestAsksForTheMicrophoneOnly() {

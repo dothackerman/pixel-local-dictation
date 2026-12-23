@@ -133,26 +133,36 @@ class ReleaseStorageTest {
         } finally { ShadowApplication.setProcessName("ch.og.dictation") }
     }
 
-    @Test fun recordingsAndTheLabFolderAreTheOwners() {
+    @Test fun recordingsLieWhereAndroidBacksNothingUpAndTheLabFolderIsTheOwners() {
         val storage = app.wiring.storage
-        assertEquals(File(app.filesDir, "benchmark"), storage.recordingsRoot)
-        assertTrue(storage.recordingsRoot.path, storage.recordingsRoot.path.endsWith("/files/benchmark"))
+        assertEquals(File(app.noBackupFilesDir, "benchmark"), storage.recordingsRoot)
+        assertTrue(storage.recordingsRoot.path, storage.recordingsRoot.path.endsWith("/no_backup/benchmark"))
         assertEquals(File(app.filesDir, "lab"), storage.labFolder)
         assertTrue(storage.labFolder.path, storage.labFolder.path.endsWith("/files/lab"))
         assertEquals(storage.recordingsRoot, Wiring.forApp(app).storage.recordingsRoot)
         val base = Files.createTempDirectory("storage").toFile()
-        assertEquals(File(base, "files/benchmark"), Storage.under(base).recordingsRoot)
+        assertEquals(File(base, "no_backup/benchmark"), Storage.under(base).recordingsRoot)
         assertEquals(File(base, "files/lab"), Storage.under(base).labFolder)
         base.deleteRecursively()
     }
 
+    @Test fun aStateWriteThatFailsKeepsWhatWasStored() {
+        val base = Files.createTempDirectory("storage").toFile()
+        val state = Storage.under(base).collectionState
+        assertTrue(state.setNumber("GERMAN", 2))
+        assertTrue(File(base, "no_backup/collected-takes.xml.part").mkdirs())
+        assertFalse(state.setNumber("GERMAN", 3))
+        assertEquals(2, state.number("GERMAN"))
+        base.deleteRecursively()
+    }
+
     @Test fun releaseCollectsOnlyOnceTheOwnerSwitchesItOnWhateverTheOldSwitchSays() {
-        assertFalse(app.wiring.storage.alwaysCollects)
+        assertFalse(app.wiring.storage.collectsWithoutOptIn)
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
         assertFalse(CollectedTakeStore.collects(app))
-        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, true)
+        CollectedTakeStore.of(app.wiring.storage).optedIn = true
         assertTrue(CollectedTakeStore.collects(app))
-        app.wiring.storage.settings.setFlag(CollectedTakeStore.OPT_IN, false)
+        CollectedTakeStore.of(app.wiring.storage).optedIn = false
         assertFalse(CollectedTakeStore.collects(app))
     }
 
