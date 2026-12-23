@@ -1,11 +1,9 @@
-import difflib
 import unicodedata
 
-from reference_transcripts.segment import Word
-from reference_transcripts.sherpa import samples
+from reference_transcripts.local_model import LocalModel
+from reference_transcripts.segment import Word, pcm_to_samples
 
 MODEL = 'cohere-transcribe-2.0'
-ENVIRONMENT = 'models/reference-venv'
 MODEL_FILES = ('config.json', 'model.safetensors', 'processor_config.json', 'tokenizer.json', 'tokenizer_config.json',
                'chat_template.jinja', 'alignment_tokenizer/tokenizer.json')
 
@@ -20,7 +18,7 @@ class Cohere:
 
     def transcribe(self, audio, language):
         inputs = self.processor.apply_transcription_request(
-            self.array(samples(audio)), language=language, transcript_mode='verbatim'
+            self.array(pcm_to_samples(audio)), language=language, transcript_mode='verbatim'
         ).to(self.model.device, dtype=self.model.dtype)
         outputs = self.model.generate(**inputs, return_alignment_logits=True)
         chunks = inputs['audio_chunk_index']
@@ -32,9 +30,6 @@ class Cohere:
 
 def load(models):
     folder = models / MODEL
-    missing = [str(folder / name) for name in MODEL_FILES if not (folder / name).is_file()]
-    if missing:
-        raise FileNotFoundError('missing model files: ' + ', '.join(missing))
     import numpy
     import torch
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
@@ -45,11 +40,17 @@ def load(models):
     return Cohere(processor, model.to(device), numpy.asarray)
 
 
+LOCAL = LocalModel(name=MODEL, environment='models/reference-venv',
+                   files=tuple(f'{MODEL}/{name}' for name in MODEL_FILES), load=load)
+
+
 def _timed(words, aligned):
-    matcher = difflib.SequenceMatcher(
-        None, [_form(word) for word in words], [_form(chunk['text']) for chunk in aligned], autojunk=False)
-    times = {block.a + offset: aligned[block.b + offset]['timestamp']
-             for block in matcher.get_matching_blocks() for offset in range(block.size)}
+    forms = [_form(word) for word in words]
+    times, reached = {}, 0
+    for chunk in aligned:
+        if (form := _form(chunk['text'])) in forms[reached:]:
+            number = forms.index(form, reached)
+            times[number], reached = chunk['timestamp'], number + 1
     return [Word(word, *times.get(number, (None, None))) for number, word in enumerate(words)]
 
 

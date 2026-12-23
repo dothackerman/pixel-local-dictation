@@ -8,11 +8,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import score
 from owner_corpus import store
-from reference_transcripts import batch, cohere, mistral, sherpa
+from reference_transcripts import batch, cohere, local_model, mistral, sherpa
 from reference_transcripts.segment import Segment, Word
 
 MODELS = Path(__file__).resolve().parents[2] / 'models'
-LOCAL_MODELS = {'cohere': cohere}
+LOCAL_MODELS = {'cohere': cohere.LOCAL}
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
                'transcribes them with one local Reference model, in the language of its Take record. Takes that model '
                'has already done are skipped. Start it with the Python of the environment of that model (see --model). '
@@ -125,12 +125,14 @@ def _normalised(words, language):
 
 
 def _load(name, models):
-    return sherpa.load(models), LOCAL_MODELS[name].load(models)
+    local = LOCAL_MODELS[name]
+    local_model.require_files(models, (sherpa.VAD_FILE, *local.files))
+    return sherpa.load(models), local.load(models)
 
 
 def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=mistral.open_model):
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS)
-    environments = ', '.join(f'{name}: {model.ENVIRONMENT}' for name, model in LOCAL_MODELS.items())
+    environments = ', '.join(f'{name}: {local.environment}' for name, local in LOCAL_MODELS.items())
     parser.add_argument('--model', choices=LOCAL_MODELS, default='cohere',
                         help=f'the local Reference model, with its Python environment ({environments}); '
                              'default: %(default)s')

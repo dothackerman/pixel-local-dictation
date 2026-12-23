@@ -12,7 +12,7 @@ from reference_transcripts import batch, cohere, mistral, review, run, triggers
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason
 
 VOTERS = 3
-KNOWN_MODELS = frozenset({mistral.MODEL, *(adapter.MODEL for adapter in run.LOCAL_MODELS.values())})
+KNOWN_MODELS = frozenset({mistral.MODEL, *(local.name for local in run.LOCAL_MODELS.values())})
 BASE_MODEL = cohere.MODEL
 SECOND_CLOCK = None
 EDGE_PUNCTUATION = '.,;:!?…"\'“”„‘’‚«»‹›()[]{}-–—'

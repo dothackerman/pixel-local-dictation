@@ -1,6 +1,11 @@
+import array
 from dataclasses import dataclass, replace
 
 from owner_corpus.store import RATE
+
+
+def pcm_to_samples(pcm):
+    return array.array('f', (value / 32768 for value in array.array('h', pcm)))
 
 
 @dataclass(frozen=True)

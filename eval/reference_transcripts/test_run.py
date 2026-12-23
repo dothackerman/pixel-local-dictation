@@ -216,13 +216,18 @@ class CommandTests(CorpusWorkspace):
             run.main(['--model', 'unknown'], corpus=self.folder)
         self.assertEqual(refused.exception.code, 2)
 
-    def test_missing_model_files_are_named_before_any_take_is_touched(self):
+    def test_every_missing_model_file_is_named_at_once_before_any_take_is_touched(self):
         self.add_takes('one')
-        output, errors = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-            status = run.main(['--models', str(self.root / 'absent')], corpus=self.folder)
+        models = self.root / 'models'
+        folder = models / 'cohere-transcribe-2.0'
+        folder.mkdir(parents=True)
+        (folder / 'config.json').write_text('{}')
+        status, output = captured(run.main, ['--models', str(models)], corpus=self.folder)
         self.assertEqual(status, 1)
-        self.assertIn('silero_vad.onnx', errors.getvalue())
+        for missing in (models / 'silero_vad.onnx', folder / 'model.safetensors',
+                        folder / 'alignment_tokenizer' / 'tokenizer.json'):
+            self.assertIn(str(missing), output)
+        self.assertNotIn(str(folder / 'config.json'), output)
         self.assertIsNone(self.corpus.takes()[0].state.segments)
 
     def test_help_says_what_it_does_and_how_it_exits(self):
