@@ -8,11 +8,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import normalization, score
 from owner_corpus import store
-from reference_transcripts import batch, review, sherpa, triggers
+from reference_transcripts import batch, cohere, review, triggers
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason
 
 VOTERS = 3
-BASE_MODEL = sherpa.Cohere.name
+BASE_MODEL = cohere.Cohere.name
 SECOND_CLOCK = None
 EDGE_PUNCTUATION = '.,;:!?…"\'“”„‘’‚«»‹›()[]{}-–—'
 DASHES = ('-', '–', '—')

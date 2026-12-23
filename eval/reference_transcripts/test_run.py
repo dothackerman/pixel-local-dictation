@@ -184,8 +184,8 @@ class RunTests(CorpusWorkspace):
 def run_main(corpus, model, *arguments, **options):
     loaded = []
 
-    def load(models):
-        loaded.append(models)
+    def load(name, models):
+        loaded.append((name, models))
         return lambda pcm: HALVES, model
 
     return (*captured(run.main, list(arguments), corpus=corpus, load=load, **options), loaded)
@@ -201,7 +201,7 @@ class CommandTests(CorpusWorkspace):
                       output)
         self.assertIn('Skipped, no Take record with language de or en: two', output)
         self.assertNotIn('private', output)
-        self.assertEqual(loaded, [run.MODELS])
+        self.assertEqual(loaded, [('cohere', run.MODELS)])
 
     def test_a_failed_take_exits_one_and_prints_only_the_kind_of_error(self):
         self.add_takes('one')
@@ -209,7 +209,15 @@ class CommandTests(CorpusWorkspace):
         self.assertEqual(status, 1)
         self.assertIn('Failed, rerun to retry: one (RuntimeError)', output)
         self.assertNotIn('private', output)
-        self.assertEqual(loaded, [Path('elsewhere')])
+        self.assertEqual(loaded, [('cohere', Path('elsewhere'))])
+
+    def test_the_local_model_to_run_is_an_argument(self):
+        self.add_takes('one')
+        status, _, loaded = run_main(self.folder, ReplayModel([], []), '--model', 'cohere')
+        self.assertEqual((status, loaded), (0, [('cohere', run.MODELS)]))
+        with self.assertRaises(SystemExit) as refused, contextlib.redirect_stderr(io.StringIO()):
+            run.main(['--model', 'unknown'], corpus=self.folder)
+        self.assertEqual(refused.exception.code, 2)
 
     def test_missing_model_files_are_named_before_any_take_is_touched(self):
         self.add_takes('one')
@@ -226,3 +234,5 @@ class CommandTests(CorpusWorkspace):
         self.assertIn('Exit status', result.stdout)
         self.assertIn('reference run', result.stdout)
         self.assertNotIn('Reference run', result.stdout)
+        self.assertIn('cohere: models/reference-venv', ' '.join(result.stdout.split()))
+        self.assertNotIn('models/venv', result.stdout)

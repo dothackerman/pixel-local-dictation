@@ -4,11 +4,11 @@ import random
 import subprocess
 import sys
 
-from reference_transcripts import run, sherpa, vote
+from reference_transcripts import cohere, run, vote
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, stored
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured
 
-FIRST, SECOND, THIRD = sherpa.Cohere.name, 'second-model', 'third-model'
+FIRST, SECOND, THIRD = cohere.Cohere.name, 'second-model', 'third-model'
 
 
 def reasons(take):

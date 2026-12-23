@@ -8,15 +8,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import score
 from owner_corpus import store
-from reference_transcripts import batch, mistral
+from reference_transcripts import batch, cohere, mistral, sherpa
 from reference_transcripts.segment import Segment, Word
 
 LANGUAGES = ('de', 'en')
 MODELS = Path(__file__).resolve().parents[2] / 'models'
+LOCAL_MODELS = {'cohere': cohere}
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
-               'transcribes them with the first Reference model, in the language of its Take record. Takes already '
-               'done are skipped. Needs sherpa-onnx: run it with the Python of models/venv. With --mistral the '
-               'same segments also go to the hosted Reference model.')
+               'transcribes them with one local Reference model, in the language of its Take record. Takes that model '
+               'has already done are skipped. Start it with the Python of the environment of that model (see --model). '
+               'With --mistral the same segments also go to the hosted Reference model.')
 EXIT_STATUS = ('Exit status: 0 no take failed, skipped takes included; 1 a take failed, or the model or the '
                'Owner corpus could not be read, or the Mistral gate refused; 2 wrong usage.')
 
@@ -129,20 +130,23 @@ def _normalised(words, language):
     return result
 
 
-def _load(models):
-    from reference_transcripts import sherpa
-    return sherpa.load(models)
+def _load(name, models):
+    return sherpa.load(models), LOCAL_MODELS[name].load(models)
 
 
 def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=mistral.open_model):
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS)
+    environments = ', '.join(f'{name}: {model.ENVIRONMENT}' for name, model in LOCAL_MODELS.items())
+    parser.add_argument('--model', choices=LOCAL_MODELS, default='cohere',
+                        help=f'the local Reference model, with its Python environment ({environments}); '
+                             'default: %(default)s')
     parser.add_argument('--models', type=Path, default=MODELS,
                         help='folder with silero_vad.onnx and the model folder (default: models/ of this checkout)')
     parser.add_argument('--mistral', action='store_true', help=mistral.HELP)
     args = parser.parse_args(argv)
     try:
         hosted = open_hosted(corpus) if args.mistral else None
-        segmenter, local = load(args.models)
+        segmenter, local = load(args.model, args.models)
         status = 0
         for model in filter(None, (local, hosted)):
             status |= _report(model.name, run_corpus(store.OwnerCorpus(corpus), segmenter, model))

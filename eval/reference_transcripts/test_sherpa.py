@@ -1,30 +1,10 @@
-import array
-import subprocess
-import sys
 import types
 import unittest
 
 from reference_transcripts import sherpa
 from reference_transcripts.segment import Segment
 
-MODEL_PACKAGE_DE_WAV_TEXT = 'Alles hat ein Ende, nur die Wurst hat zwei.'
 MODEL_PACKAGE_DE_WAV_SPEECH = (2144, 41376)
-
-
-class ReplayRecognizer:
-    def __init__(self, *texts):
-        self.texts = list(texts)
-        self.streams = []
-
-    def create_stream(self):
-        stream = types.SimpleNamespace(options={}, samples=None, result=None)
-        stream.set_option = stream.options.__setitem__
-        stream.accept_waveform = lambda rate, samples: setattr(stream, 'samples', (rate, list(samples)))
-        self.streams.append(stream)
-        return stream
-
-    def decode_stream(self, stream):
-        stream.result = types.SimpleNamespace(text=self.texts.pop(0), timestamps=[])
 
 
 class ReplayDetector:
@@ -58,23 +38,6 @@ def library(detector):
         return types.SimpleNamespace(silero_vad=types.SimpleNamespace(window_size=512))
 
     return types.SimpleNamespace(VadModelConfig=config, VoiceActivityDetector=detector)
-
-
-class CohereTests(unittest.TestCase):
-    def test_a_segment_is_decoded_in_the_forced_language_into_words_without_times(self):
-        recognizer = ReplayRecognizer(MODEL_PACKAGE_DE_WAV_TEXT)
-        audio = array.array('h', [16384, -32768]).tobytes()
-        words = sherpa.Cohere(recognizer).transcribe(audio, 'de')
-        self.assertEqual([word.text for word in words],
-                         ['Alles', 'hat', 'ein', 'Ende,', 'nur', 'die', 'Wurst', 'hat', 'zwei.'])
-        self.assertEqual({(word.start, word.end) for word in words}, {(None, None)})
-        self.assertEqual([stream.options for stream in recognizer.streams], [{'language': 'de'}])
-        self.assertEqual(recognizer.streams[0].samples, (16000, [0.5, -1.0]))
-
-    def test_the_model_needs_nothing_from_the_batch_command(self):
-        script = 'import sys; from reference_transcripts import sherpa; print("reference_transcripts.run" in sys.modules)'
-        result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True)
-        self.assertEqual(result.stdout, 'False\n', result.stderr)
 
 
 class SegmenterTests(unittest.TestCase):
