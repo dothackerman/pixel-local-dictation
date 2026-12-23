@@ -16,5 +16,9 @@ _Avoid_: ground truth, gold, label
 One of the three speech models outside the app whose votes propose a **Reference transcript**.
 _Avoid_: judge, oracle
 
+**Segment**:
+A stretch of a **Collected take**'s audio, cut once on the laptop and shared by every **Reference model**.
+_Avoid_: chunk, window
+
 **Feed size**:
 How many audio samples the laptop replay hands to the chunker at once; three sizes give the noise floor.

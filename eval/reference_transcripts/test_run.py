@@ -6,67 +6,95 @@ import subprocess
 import sys
 from pathlib import Path
 
-from owner_corpus.test_store import Workspace, recorded_writes
+from owner_corpus.test_store import Workspace, recorded_writes, wav_bytes
 from reference_transcripts import run
+from reference_transcripts.segment import Segment, Word
 
 
 class ReplayModel:
     name = 'replayed-model'
 
-    def __init__(self, *takes):
-        self.takes = list(takes)
+    def __init__(self, *segments):
+        self.segments = list(segments)
         self.calls = []
 
-    def transcribe(self, segments, language):
-        self.calls.append((segments, language))
-        take = self.takes.pop(0)
-        if isinstance(take, Exception):
-            raise take
-        return [[run.Word(*word) for word in segment] for segment in take]
+    def transcribe(self, audio, language):
+        self.calls.append((audio, language))
+        words = self.segments.pop(0)
+        if isinstance(words, Exception):
+            raise words
+        return [Word(*word) for word in words]
 
 
-HALVES = [(0, 4000), (4000, 8000)]
+HALVES = [Segment(0, 4000), Segment(4000, 8000)]
 
 
 def unused_segmenter(pcm):
     raise AssertionError('segmented again')
 
 
-class BatchRunTests(Workspace):
-    def add_takes(self, *names, record={'language': 'en'}):
+class CorpusWorkspace(Workspace):
+    def add_takes(self, *names, record={'language': 'en'}, audio=None):
         for name in names:
-            self.take(name)
+            self.take(name, audio=audio)
         self.corpus.add_batch(self.batch)
         for name in names:
             (self.folder / 'owner/takes' / name / 'take.json').write_text(json.dumps({'take_record': record}))
 
+
+class RunTests(CorpusWorkspace):
     def test_raw_and_normalised_output_are_stored_side_by_side_with_word_times(self):
         self.add_takes('one')
-        model = ReplayModel([[('Um,', 0.0, 0.1), ('Twenty', 0.1, 0.2), ('five.', 0.2, 0.25)],
-                             [('Done!', 0.3, 0.4)]])
-        run.run_batch(self.corpus, lambda pcm: HALVES, model)
+        model = ReplayModel([('Um,', 0.0, 0.0625), ('Twenty', 0.0625, 0.125), ('five.', 0.125, 0.1875)],
+                            [('Done!', 0.0625, 0.125)])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, model)
         [take] = self.corpus.takes()
         output = take.state.model_outputs['replayed-model']
         self.assertEqual(output['raw'], [
-            {'text': 'Um,', 'start': 0.0, 'end': 0.1, 'segment': 0},
-            {'text': 'Twenty', 'start': 0.1, 'end': 0.2, 'segment': 0},
-            {'text': 'five.', 'start': 0.2, 'end': 0.25, 'segment': 0},
-            {'text': 'Done!', 'start': 0.3, 'end': 0.4, 'segment': 1}])
+            {'text': 'Um,', 'start': 0.0, 'end': 0.0625, 'segment': 0},
+            {'text': 'Twenty', 'start': 0.0625, 'end': 0.125, 'segment': 0},
+            {'text': 'five.', 'start': 0.125, 'end': 0.1875, 'segment': 0},
+            {'text': 'Done!', 'start': 0.3125, 'end': 0.375, 'segment': 1}])
         self.assertEqual(output['normalised'], [
-            {'text': '25', 'start': 0.1, 'end': 0.25, 'segment': 0},
-            {'text': 'done', 'start': 0.3, 'end': 0.4, 'segment': 1}])
+            {'text': '25', 'start': 0.0625, 'end': 0.1875, 'segment': 0},
+            {'text': 'done', 'start': 0.3125, 'end': 0.375, 'segment': 1}])
+
+    def test_a_model_hears_one_segment_at_a_time_without_its_place_in_the_take(self):
+        samples = b'\x01\x00' * 4000 + b'\x02\x00' * 4000
+        self.add_takes('one', audio=wav_bytes()[:-len(samples)] + samples)
+        model = ReplayModel([], [])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, model)
+        self.assertEqual(model.calls, [(samples[:8000], 'en'), (samples[8000:], 'en')])
+
+    def test_fillers_are_dropped_before_numbers_are_read(self):
+        self.add_takes('one')
+        model = ReplayModel([('Twenty', 0.0, 0.0625), ('um', 0.0625, 0.125), ('five.', 0.125, 0.1875)], [])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, model)
+        [take] = self.corpus.takes()
+        self.assertEqual(take.state.model_outputs['replayed-model']['normalised'],
+                         [{'text': '25', 'start': 0.0, 'end': 0.1875, 'segment': 0}])
+
+    def test_stretched_and_humming_fillers_are_dropped_in_each_language(self):
+        spoken = {'de': 'Ähhh, ähmm öhhh mhm hmmm um acht', 'en': 'Ummm, uhhh uhmm ermm mhm mmhmm hmmm eight'}
+        for language, words in spoken.items():
+            self.add_takes(language, record={'language': language})
+        model = ReplayModel(*[segment for words in spoken.values()
+                              for segment in ([(word, None, None) for word in words.split()], [])])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, model)
+        self.assertEqual([[word['text'] for word in take.state.model_outputs['replayed-model']['normalised']]
+                          for take in self.corpus.takes()], [['um', '8'], ['8']])
 
     def test_a_rerun_skips_takes_already_done(self):
         self.add_takes('one')
-        run.run_batch(self.corpus, lambda pcm: HALVES, ReplayModel([[('first', 0.0, 0.1)], []]))
+        run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([('first', 0.0, 0.0625)], []))
         model = ReplayModel()
-        summary = run.run_batch(self.corpus, unused_segmenter, model)
+        summary = run.run_corpus(self.corpus, unused_segmenter, model)
         self.assertEqual((summary.transcribed, summary.done, model.calls), (0, 1, []))
 
     def test_the_language_comes_from_the_take_record(self):
         self.add_takes('one', record={'language': 'de'})
-        model = ReplayModel([[('Fünf', None, None)], []])
-        run.run_batch(self.corpus, lambda pcm: HALVES, model)
+        model = ReplayModel([('Fünf', None, None)], [])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, model)
         [take] = self.corpus.takes()
         output = take.state.model_outputs['replayed-model']
         self.assertEqual((model.calls[0][1], output['language']), ('de', 'de'))
@@ -77,27 +105,39 @@ class BatchRunTests(Workspace):
         for name, record in records.items():
             self.add_takes(name, record=record)
         model = ReplayModel()
-        summary = run.run_batch(self.corpus, unused_segmenter, model)
+        summary = run.run_corpus(self.corpus, unused_segmenter, model)
         self.assertEqual(summary.skipped, ('none', 'odd', 'other', 'silent'))
         self.assertEqual((summary.transcribed, model.calls), (0, []))
         self.assertEqual([take.state.model_outputs for take in self.corpus.takes()], [{}] * 4)
 
-    def test_a_failed_take_is_named_and_does_not_stop_the_batch(self):
+    def test_a_failed_take_is_named_and_does_not_stop_the_run(self):
         self.add_takes('a', 'b', 'c')
         (self.folder / 'owner/takes/a/audio.wav').write_bytes(b'damaged')
-        model = ReplayModel(RuntimeError('made up words the model heard'), [[], []])
-        summary = run.run_batch(self.corpus, lambda pcm: HALVES, model)
+        model = ReplayModel(RuntimeError('made up words the model heard'), [], [])
+        summary = run.run_corpus(self.corpus, lambda pcm: HALVES, model)
         self.assertEqual(summary.failed, (('a', 'EOFError'), ('b', 'RuntimeError')))
         self.assertEqual(summary.transcribed, 1)
         self.assertEqual([list(take.state.model_outputs) for take in self.corpus.takes()], [[], [], ['replayed-model']])
-        retry = run.run_batch(self.corpus, unused_segmenter, ReplayModel([[], []]))
+        retry = run.run_corpus(self.corpus, unused_segmenter, ReplayModel([], []))
         self.assertEqual((retry.transcribed, retry.done, [name for name, _ in retry.failed]), (1, 1, ['a']))
+
+    def test_a_take_whose_stored_files_are_corrupt_is_named_and_the_rest_run(self):
+        self.add_takes('a', 'b', 'c', 'd', 'e')
+        takes = self.folder / 'owner/takes'
+        (takes / 'a/take.json').write_text('{"take_record": ')
+        (takes / 'b/app.json').write_bytes(b'\xff')
+        (takes / 'c/take.json').unlink()
+        (takes / 'd/take.json').write_text('{"take_record": "en"}')
+        summary = run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([], []))
+        self.assertEqual(summary.failed, (('a', 'JSONDecodeError'), ('b', 'UnicodeDecodeError'),
+                                          ('c', 'FileNotFoundError'), ('d', 'AttributeError')))
+        self.assertEqual(summary.transcribed, 1)
 
     def test_a_run_writes_nothing_outside_the_corpus_folder(self):
         self.add_takes('one')
         before = sorted(path for path in self.root.rglob('*') if not path.is_relative_to(self.folder))
         with recorded_writes() as writes:
-            run.run_batch(self.corpus, lambda pcm: HALVES, ReplayModel([[], []]))
+            run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([], []))
         self.assertTrue(writes)
         inside = self.folder.resolve()
         self.assertEqual([w for w in writes if not Path(os.fsdecode(w)).resolve().is_relative_to(inside)], [])
@@ -105,24 +145,18 @@ class BatchRunTests(Workspace):
 
     def test_segments_are_cut_once_and_reused_by_a_later_model(self):
         self.add_takes('one')
-        first, second = ReplayModel([[], []]), ReplayModel([[], []])
+        first, second = ReplayModel([], []), ReplayModel([], [])
         second.name = 'later-model'
-        run.run_batch(self.corpus, lambda pcm: HALVES, first)
-        run.run_batch(self.corpus, unused_segmenter, second)
+        run.run_corpus(self.corpus, lambda pcm: HALVES, first)
+        run.run_corpus(self.corpus, unused_segmenter, second)
         [take] = self.corpus.takes()
         self.assertEqual(take.state.segments, [{'start': 0.0, 'end': 0.25}, {'start': 0.25, 'end': 0.5}])
         self.assertEqual(second.calls, first.calls)
-        self.assertEqual([(segment.start, segment.end, len(segment.pcm)) for segment in first.calls[0][0]],
-                         [(0.0, 0.25, 8000), (0.25, 0.5, 8000)])
+        self.assertEqual([len(audio) for audio, _ in first.calls], [8000, 8000])
         self.assertEqual(list(take.state.model_outputs), ['replayed-model', 'later-model'])
 
 
-class CommandTests(Workspace):
-    def add_take(self, name, record):
-        self.take(name)
-        self.corpus.add_batch(self.batch)
-        (self.folder / 'owner/takes' / name / 'take.json').write_text(json.dumps({'take_record': record}))
-
+class CommandTests(CorpusWorkspace):
     def run_command(self, model, *arguments):
         output, errors = io.StringIO(), io.StringIO()
         loaded = []
@@ -136,17 +170,17 @@ class CommandTests(Workspace):
         return status, output.getvalue() + errors.getvalue(), loaded
 
     def test_the_summary_names_skipped_takes_and_prints_no_transcript(self):
-        self.add_take('one', {'language': 'en'})
-        self.add_take('two', None)
-        status, output, loaded = self.run_command(ReplayModel([[('private', None, None)], []]))
+        self.add_takes('one')
+        self.add_takes('two', record=None)
+        status, output, loaded = self.run_command(ReplayModel([('private', None, None)], []))
         self.assertEqual(status, 0)
-        self.assertIn('1 transcribed, 0 already done, 1 skipped, 0 failed', output)
+        self.assertIn('The reference run with replayed-model: 1 transcribed, 0 already done, 1 skipped, 0 failed', output)
         self.assertIn('Skipped, no Take record with language de or en: two', output)
         self.assertNotIn('private', output)
         self.assertEqual(loaded, [run.MODELS])
 
     def test_a_failed_take_exits_one_and_prints_only_the_kind_of_error(self):
-        self.add_take('one', {'language': 'en'})
+        self.add_takes('one')
         status, output, loaded = self.run_command(ReplayModel(RuntimeError('private')), '--models', 'elsewhere')
         self.assertEqual(status, 1)
         self.assertIn('Failed, rerun to retry: one (RuntimeError)', output)
@@ -154,7 +188,7 @@ class CommandTests(Workspace):
         self.assertEqual(loaded, [Path('elsewhere')])
 
     def test_missing_model_files_are_named_before_any_take_is_touched(self):
-        self.add_take('one', {'language': 'en'})
+        self.add_takes('one')
         output, errors = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
             status = run.main(['--models', str(self.root / 'absent')], corpus=self.folder)
@@ -166,3 +200,5 @@ class CommandTests(Workspace):
         result = subprocess.run([sys.executable, run.__file__, '--help'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Exit status', result.stdout)
+        self.assertIn('reference run', result.stdout)
+        self.assertNotIn('Reference run', result.stdout)

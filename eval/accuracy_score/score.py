@@ -16,7 +16,7 @@ REVISION = 'dictionary-words-v3'
 STOP_WORDS = frozenset(('and', 'und', 'frau', 'herr', 'mrs', 'mr', 'station', 'chip', 'bahnhof'))
 
 
-def normalise(text, language):
+def normalise(text, language, drop_fillers=False):
     protected = {}
 
     def decimal(match):
@@ -31,7 +31,7 @@ def normalise(text, language):
     text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
     text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
     text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + normalization.CURRENCY[m[1]], text)
-    words = [protected.get(word, word) for word in normalization.normalise(text, language)]
+    words = [protected.get(word, word) for word in normalization.normalise(text, language, drop_fillers)]
     result, i = [], 0
     while i < len(words):
         if (i + 2 < len(words) and words[i].isdigit()

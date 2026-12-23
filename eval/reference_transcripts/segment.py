@@ -1,0 +1,32 @@
+from dataclasses import dataclass, replace
+
+from owner_corpus.store import RATE
+
+
+@dataclass(frozen=True)
+class Word:
+    text: str
+    start: float | None
+    end: float | None
+
+
+@dataclass(frozen=True)
+class Segment:
+    start: int
+    end: int
+
+    @classmethod
+    def restore(cls, stored):
+        return cls(round(stored['start'] * RATE), round(stored['end'] * RATE))
+
+    def stored(self):
+        return {'start': self.start / RATE, 'end': self.end / RATE}
+
+    def audio(self, pcm):
+        return pcm[self.start * 2:self.end * 2]
+
+    def place(self, word):
+        if word.start is None:
+            return word
+        offset = self.start / RATE
+        return replace(word, start=word.start + offset, end=word.end + offset)

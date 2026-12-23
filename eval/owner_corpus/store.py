@@ -48,13 +48,13 @@ class BatchSummary:
     record_files_skipped: tuple[str, ...]
 
 
-class BatchError(ValueError):
+class CorpusError(ValueError):
     pass
 
 
 def _read_batch(batch):
     if not batch.is_dir():
-        raise BatchError('the batch is not a folder')
+        raise CorpusError('the batch is not a folder')
     entries = {path.name: path for path in batch.iterdir()}
     takes, records, problems = {}, {}, []
     for name, path in sorted(entries.items()):
@@ -67,7 +67,7 @@ def _read_batch(batch):
         elif suffix == '.jsonl':
             try:
                 records[name] = _read_records(path)
-            except BatchError as error:
+            except CorpusError as error:
                 problems.append(str(error))
         elif partner is None:
             problems.append(name + ': not part of a Collected take')
@@ -76,12 +76,12 @@ def _read_batch(batch):
         elif suffix == '.wav':
             try:
                 takes[stem] = _read_take(path, entries[partner])
-            except BatchError as error:
+            except CorpusError as error:
                 problems.append(str(error))
     if problems:
-        raise BatchError('; '.join(problems))
+        raise CorpusError('; '.join(problems))
     if not takes and not records:
-        raise BatchError('no takes or Take records in the batch')
+        raise CorpusError('no takes or Take records in the batch')
     return takes, records
 
 
@@ -93,7 +93,7 @@ def _read_records(path):
         if not all(isinstance(json.loads(line.decode('utf-8')), dict) for line in content.splitlines()):
             raise ValueError
     except ValueError:
-        raise BatchError(path.name + ': not complete Take record lines') from None
+        raise CorpusError(path.name + ': not complete Take record lines') from None
     return content
 
 
@@ -104,11 +104,11 @@ def _read_take(audio, sidecar):
         if not isinstance(sidecar_fields['text'], (str, type(None))):
             raise TypeError
     except (ValueError, KeyError, TypeError):
-        raise BatchError(sidecar.name + ': no readable app transcript') from None
+        raise CorpusError(sidecar.name + ': no readable app transcript') from None
     seconds = _verify_audio(audio, audio_bytes)
     stated = sidecar_fields.get('audioSeconds')
     if stated is not None and (not isinstance(stated, (int, float)) or abs(stated - seconds) > 0.01):
-        raise BatchError(audio.name + ': length differs from the one in ' + sidecar.name)
+        raise CorpusError(audio.name + ': length differs from the one in ' + sidecar.name)
     return {'audio.wav': audio_bytes, 'app.json': sidecar_bytes}
 
 
@@ -119,11 +119,11 @@ def _verify_audio(path, content):
             expected = audio.getnframes() * 2
             complete = len(audio.readframes(audio.getnframes())) == expected
     except (wave.Error, EOFError):
-        raise BatchError(path.name + ': not a WAV file') from None
+        raise CorpusError(path.name + ': not a WAV file') from None
     if shape != (RATE, 1, 2):
-        raise BatchError(path.name + ': not 16 kHz mono 16-bit')
+        raise CorpusError(path.name + ': not 16 kHz mono 16-bit')
     if not complete or not expected:
-        raise BatchError(path.name + ': empty or truncated')
+        raise CorpusError(path.name + ': empty or truncated')
     return expected / 2 / RATE
 
 
@@ -157,7 +157,7 @@ class OwnerCorpus:
     def save_segments(self, take_id, segments):
         path, state = self._state(take_id)
         if state.segments is not None:
-            raise BatchError(take_id + ': segments are already stored')
+            raise CorpusError(take_id + ': segments are already stored')
         self._store(path, replace(state, segments=segments).encode())
 
     def save_model_output(self, take_id, model, output):
@@ -167,7 +167,7 @@ class OwnerCorpus:
 
     def _state(self, take_id):
         if take_id not in self._index()['takes']:
-            raise BatchError(take_id + ': not a take of the Owner corpus')
+            raise CorpusError(take_id + ': not a take of the Owner corpus')
         path = self.root / 'takes' / take_id / 'take.json'
         return path, TakeState.decode(path.read_bytes())
 
@@ -180,7 +180,7 @@ class OwnerCorpus:
                 known = index[name]
                 stored = path.read_bytes()[:known['bytes']] if path.is_file() else b''
                 if _digest(stored) != known['sha256']:
-                    raise BatchError(name + ': the stored copy is damaged')
+                    raise CorpusError(name + ': the stored copy is damaged')
                 added = known['added']
             file = {'bytes': len(content), 'sha256': _digest(content)}
             if file in added:
@@ -197,7 +197,7 @@ class OwnerCorpus:
 
     def _store(self, path, content):
         if not path.resolve().is_relative_to(self.root.parent.resolve()):
-            raise BatchError('the Owner corpus has a link leading out of the corpus folder')
+            raise CorpusError('the Owner corpus has a link leading out of the corpus folder')
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as target:
             target.write(content)
@@ -205,7 +205,7 @@ class OwnerCorpus:
             os.fsync(target.fileno())
         os.replace(target.name, path)
         if path.read_bytes() != content:
-            raise BatchError(path.parent.name + '/' + path.name + ': the copy does not read back')
+            raise CorpusError(path.parent.name + '/' + path.name + ': the copy does not read back')
         self._sync_folders(path)
 
     def _sync_folders(self, path):
@@ -216,22 +216,25 @@ class OwnerCorpus:
 
     def _check_known(self, name, files, digests):
         if {filename: _digest(content) for filename, content in files.items()} != digests:
-            raise BatchError(name + ': differs from the take already in the Owner corpus')
+            raise CorpusError(name + ': differs from the take already in the Owner corpus')
         for filename, digest in digests.items():
             stored = self.root / 'takes' / name / filename
             if not stored.is_file() or _digest(stored.read_bytes()) != digest:
-                raise BatchError(name + ': the stored copy is damaged')
+                raise CorpusError(name + ': the stored copy is damaged')
             _sync(stored)
             self._sync_folders(stored)
 
     def takes(self):
-        result = []
-        for name in sorted(self._index()['takes']):
-            folder = self.root / 'takes' / name
-            sidecar = json.loads((folder / 'app.json').read_text(encoding='utf-8'))
-            state = TakeState.decode((folder / 'take.json').read_bytes())
-            result.append(CollectedTake(name, folder / 'audio.wav', sidecar['text'], state))
-        return result
+        return [self.take(name) for name in self.take_ids()]
+
+    def take_ids(self):
+        return sorted(self._index()['takes'])
+
+    def take(self, take_id):
+        folder = self.root / 'takes' / take_id
+        sidecar = json.loads((folder / 'app.json').read_text(encoding='utf-8'))
+        state = TakeState.decode((folder / 'take.json').read_bytes())
+        return CollectedTake(take_id, folder / 'audio.wav', sidecar['text'], state)
 
     def _index(self):
         path = self.root / 'index.json'
@@ -265,7 +268,7 @@ def main(argv=None, corpus=CORPUS):
     args = parser.parse_args(argv)
     try:
         summary = OwnerCorpus(corpus).add_batch(args.batch)
-    except BatchError as error:
+    except CorpusError as error:
         print(f'Batch refused: {error}', file=sys.stderr)
         return 1
     except (OSError, ValueError, KeyError, TypeError):

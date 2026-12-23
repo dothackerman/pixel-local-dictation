@@ -82,7 +82,7 @@ class BatchTests(Workspace):
         self.assertEqual((two.id, two.app_transcript), ('two', None))
 
     def assert_refused(self, fragment):
-        with self.assertRaisesRegex(store.BatchError, fragment):
+        with self.assertRaisesRegex(store.CorpusError, fragment):
             self.corpus.add_batch(self.batch)
         self.assertEqual(self.corpus.takes(), [])
         self.assertFalse((self.folder / 'owner').exists())
@@ -162,7 +162,7 @@ class BatchTests(Workspace):
         self.corpus.add_batch(self.batch)
         self.take('one', 'other')
         self.take('two')
-        with self.assertRaisesRegex(store.BatchError, 'one.*differs'):
+        with self.assertRaisesRegex(store.CorpusError, 'one.*differs'):
             self.corpus.add_batch(self.batch)
         self.assertEqual([(t.id, t.app_transcript) for t in self.corpus.takes()], [('one', 'first')])
 
@@ -170,7 +170,7 @@ class BatchTests(Workspace):
         self.take('one')
         self.corpus.add_batch(self.batch)
         (self.folder / 'owner/takes/one/audio.wav').write_bytes(b'damaged')
-        with self.assertRaisesRegex(store.BatchError, 'one.*damaged'):
+        with self.assertRaisesRegex(store.CorpusError, 'one.*damaged'):
             self.corpus.add_batch(self.batch)
 
     def test_take_records_are_indexed_beside_the_takes(self):
@@ -229,7 +229,7 @@ class BatchTests(Workspace):
         (self.batch / 'month.jsonl').write_text('{"n": 1}\n')
         self.corpus.add_batch(self.batch)
         (self.folder / 'owner/records/month.jsonl').write_text('')
-        with self.assertRaisesRegex(store.BatchError, 'month.jsonl.*damaged'):
+        with self.assertRaisesRegex(store.CorpusError, 'month.jsonl.*damaged'):
             self.corpus.add_batch(self.batch)
 
 
@@ -263,7 +263,7 @@ class ContainmentTests(Workspace):
                 path = folder / link
                 path.parent.mkdir(parents=True)
                 path.symlink_to(outside / 'file' if path.suffix else outside)
-                with self.assertRaises(store.BatchError):
+                with self.assertRaises(store.CorpusError):
                     store.OwnerCorpus(folder).add_batch(self.batch)
                 self.assertEqual(list(outside.iterdir()), [])
 
@@ -284,13 +284,13 @@ class ResultTests(Workspace):
 
     def test_segments_are_stored_only_once(self):
         self.corpus.save_segments('one', [])
-        with self.assertRaisesRegex(store.BatchError, 'one.*already'):
+        with self.assertRaisesRegex(store.CorpusError, 'one.*already'):
             self.corpus.save_segments('one', [{'start': 0.0, 'end': 0.5}])
         self.assertEqual(self.corpus.takes()[0].state.segments, [])
 
     def test_a_result_for_an_unknown_take_is_refused(self):
         for name in ('two', '../one'):
-            with self.subTest(name), self.assertRaisesRegex(store.BatchError, 'not a take'):
+            with self.subTest(name), self.assertRaisesRegex(store.CorpusError, 'not a take'):
                 self.corpus.save_model_output(name, 'first', {})
 
     def test_a_result_is_never_written_through_a_link_out_of_the_corpus_folder(self):
@@ -298,7 +298,7 @@ class ResultTests(Workspace):
         os.rename(folder, outside)
         folder.symlink_to(outside)
         before = (outside / 'take.json').read_bytes()
-        with self.assertRaisesRegex(store.BatchError, 'link'):
+        with self.assertRaisesRegex(store.CorpusError, 'link'):
             self.corpus.save_model_output('one', 'first', {})
         self.assertEqual((outside / 'take.json').read_bytes(), before)
 
@@ -309,7 +309,7 @@ class ResultTests(Workspace):
             Path(source).write_bytes(b'short')
             replace(source, target)
 
-        with mock.patch('os.replace', lossy), self.assertRaisesRegex(store.BatchError, 'take.json'):
+        with mock.patch('os.replace', lossy), self.assertRaisesRegex(store.CorpusError, 'take.json'):
             self.corpus.save_model_output('one', 'first', {})
 
 
@@ -323,7 +323,7 @@ class CopyTests(Workspace):
                 Path(source).write_bytes(b'short')
             replace(source, target)
 
-        with mock.patch('os.replace', lossy), self.assertRaisesRegex(store.BatchError, 'audio.wav'):
+        with mock.patch('os.replace', lossy), self.assertRaisesRegex(store.CorpusError, 'audio.wav'):
             self.corpus.add_batch(self.batch)
         self.assertEqual(self.corpus.takes(), [])
 

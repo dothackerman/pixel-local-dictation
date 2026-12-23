@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from owner_corpus.store import RATE
-from reference_transcripts.run import Word
+from reference_transcripts.segment import Segment, Word
 
 LONGEST_SEGMENT = 30 * RATE
 MODEL = 'sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01'
@@ -16,13 +16,10 @@ class Cohere:
     def __init__(self, recognizer):
         self.recognizer = recognizer
 
-    def transcribe(self, segments, language):
-        return [self._decode(segment.pcm, language) for segment in segments]
-
-    def _decode(self, pcm, language):
+    def transcribe(self, audio, language):
         stream = self.recognizer.create_stream()
         stream.set_option('language', language)
-        stream.accept_waveform(RATE, _samples(pcm))
+        stream.accept_waveform(RATE, _samples(audio))
         self.recognizer.decode_stream(stream)
         return [Word(text, None, None) for text in stream.result.text.split()]
 
@@ -44,22 +41,23 @@ def segmenter(sherpa_onnx, vad_model):
         samples = _samples(pcm)
         detector = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=len(samples) / RATE + 10)
         window = config.silero_vad.window_size
-        spans = []
+        segments = []
         for offset in range(0, len(samples), window):
             detector.accept_waveform(samples[offset:offset + window])
-            _drain(detector, spans, len(samples))
+            _drain(detector, segments, len(samples))
         detector.flush()
-        _drain(detector, spans, len(samples))
-        return spans
+        _drain(detector, segments, len(samples))
+        return segments
 
     return cut
 
 
-def _drain(detector, spans, total):
+def _drain(detector, segments, total):
     while not detector.empty():
         start = detector.front.start
         end = min(start + len(detector.front.samples), total)
-        spans += [(cut, min(cut + LONGEST_SEGMENT, end)) for cut in range(start, end, LONGEST_SEGMENT)]
+        segments += [Segment(piece, min(piece + LONGEST_SEGMENT, end))
+                     for piece in range(start, end, LONGEST_SEGMENT)]
         detector.pop()
 
 

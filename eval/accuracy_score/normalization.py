@@ -105,7 +105,11 @@ def _years(words, lang):
     return out
 
 
-def normalise(text, lang):
+FILLERS = {"de": re.compile(r"ä+h+m*|ö+h+m*|h+m+|m+h+m+"),
+           "en": re.compile(r"u+h+m*|u+m+|e+r+m+|h+m+|m+h+m+")}
+
+
+def normalise(text, lang, drop_fillers=False):
     t = _accents(text.lower()).replace("ß", "ss")
     t = t.replace("&", " and " if lang == "en" else " und ")
     t = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", t)
@@ -118,6 +122,8 @@ def normalise(text, lang):
     t = re.sub(r"(\d)([^\W\d])", r"\1 \2", t)
     words = [VARIANTS.get(w, w) for w in t.split()]
     words = [UNITS.get(w, w) for w in words]
+    if drop_fillers:
+        words = [w for w in words if not FILLERS[lang].fullmatch(w)]
     if lang == "en":
         words = _english_numbers(words)
     else:
@@ -134,11 +140,3 @@ def normalise(text, lang):
         else:
             i += 1
     return words
-
-
-FILLERS = {"de": frozenset(("äh", "ähm", "öh", "öhm", "hm", "hmm")),
-           "en": frozenset(("uh", "um", "uhm", "erm", "hm", "hmm"))}
-
-
-def without_fillers(words, lang):
-    return [word for word in words if word not in FILLERS[lang]]
