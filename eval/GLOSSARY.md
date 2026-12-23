@@ -20,5 +20,13 @@ _Avoid_: judge, oracle
 A stretch of a **Collected take**'s audio, cut once on the laptop and shared by every **Reference model**.
 _Avoid_: chunk, window
 
+**Disputed slot**:
+A place in a **Collected take** where the **Reference models** do not all write the same words, or where none of them heard any. Case, punctuation around words, ß or ss, fillers and writing a number in words or in digits make no difference.
+_Avoid_: conflict, diff
+
+**Review queue**:
+The **Collected takes** a vote could not settle: each has no **Reference transcript** until the owner or a later vote gives it one.
+_Avoid_: inbox, backlog
+
 **Feed size**:
 How many audio samples the laptop replay hands to the chunker at once; three sizes give the noise floor.

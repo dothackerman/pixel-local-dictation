@@ -33,7 +33,23 @@ def unused_segmenter(pcm):
     raise AssertionError('segmented again')
 
 
+def captured(main, *arguments, **options):
+    output, errors = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+        status = main(*arguments, **options)
+    return status, output.getvalue() + errors.getvalue()
+
+
 class CorpusWorkspace(Workspace):
+    def assert_writes_stay_in_the_corpus(self, action):
+        before = sorted(path for path in self.root.rglob('*') if not path.is_relative_to(self.folder))
+        with recorded_writes() as writes:
+            action()
+        self.assertTrue(writes)
+        inside = self.folder.resolve()
+        self.assertEqual([w for w in writes if not Path(os.fsdecode(w)).resolve().is_relative_to(inside)], [])
+        self.assertEqual(sorted(path for path in self.root.rglob('*') if not path.is_relative_to(self.folder)), before)
+
     def add_takes(self, *names, record={'language': 'en'}, audio=None):
         for name in names:
             self.take(name, audio=audio)
@@ -135,13 +151,8 @@ class RunTests(CorpusWorkspace):
 
     def test_a_run_writes_nothing_outside_the_corpus_folder(self):
         self.add_takes('one')
-        before = sorted(path for path in self.root.rglob('*') if not path.is_relative_to(self.folder))
-        with recorded_writes() as writes:
-            run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([], []))
-        self.assertTrue(writes)
-        inside = self.folder.resolve()
-        self.assertEqual([w for w in writes if not Path(os.fsdecode(w)).resolve().is_relative_to(inside)], [])
-        self.assertEqual(sorted(path for path in self.root.rglob('*') if not path.is_relative_to(self.folder)), before)
+        self.assert_writes_stay_in_the_corpus(
+            lambda: run.run_corpus(self.corpus, lambda pcm: HALVES, ReplayModel([], [])))
 
     def test_segments_are_cut_once_and_reused_by_a_later_model(self):
         self.add_takes('one')
@@ -157,16 +168,13 @@ class RunTests(CorpusWorkspace):
 
 
 def run_main(corpus, model, *arguments, **options):
-    output, errors = io.StringIO(), io.StringIO()
     loaded = []
 
     def load(models):
         loaded.append(models)
         return lambda pcm: HALVES, model
 
-    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-        status = run.main(list(arguments), corpus=corpus, load=load, **options)
-    return status, output.getvalue() + errors.getvalue(), loaded
+    return (*captured(run.main, list(arguments), corpus=corpus, load=load, **options), loaded)
 
 
 class CommandTests(CorpusWorkspace):

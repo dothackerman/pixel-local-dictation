@@ -433,3 +433,24 @@ class CommandTests(Workspace):
         result = subprocess.run([sys.executable, store.__file__, '--help'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
         self.assertIn('Exit status', result.stdout)
+
+
+class SettlingTests(Workspace):
+    def setUp(self):
+        super().setUp()
+        self.take('one')
+        self.corpus.add_batch(self.batch)
+
+    def test_an_accepted_take_leaves_the_review_queue(self):
+        self.corpus.queue_for_review('one', [{'text': 'made up'}])
+        self.assertEqual([take.id for take in self.corpus.review_queue()], ['one'])
+        self.corpus.accept_reference_transcript('one', 'made up words')
+        self.assertEqual(self.corpus.review_queue(), [])
+
+    def test_neither_queueing_nor_accepting_nothing_clears_a_reference_transcript(self):
+        self.corpus.accept_reference_transcript('one', 'made up words')
+        with self.assertRaisesRegex(store.CorpusError, 'one: already has a Reference transcript'):
+            self.corpus.queue_for_review('one', [{'text': 'other words'}])
+        with self.assertRaisesRegex(store.CorpusError, 'one: no Reference transcript to accept'):
+            self.corpus.accept_reference_transcript('one', None)
+        self.assertEqual(self.corpus.take('one').state.reference_transcript, 'made up words')
