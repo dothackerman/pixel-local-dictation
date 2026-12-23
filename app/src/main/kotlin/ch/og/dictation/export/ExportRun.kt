@@ -11,6 +11,7 @@ class ExportRun {
     var outcome: ExportOutcome? = null
         private set
     var watcher: (() -> Unit)? = null
+    var deleteOfferWaiting = false
 
     fun start(export: Export) {
         if (running) return

@@ -5,6 +5,9 @@ import ch.og.dictation.diagnostics.Diagnostics
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.storage.Storage
+import ch.og.dictation.storage.exportedCollectedTakes
+import ch.og.dictation.storage.exportedTakeRecords
+import ch.og.dictation.takerecord.recordFileMonth
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -19,12 +22,9 @@ sealed interface ExportOutcome {
     data object Failed : ExportOutcome
 }
 
-private const val RECORDS = "take-records"
-internal const val EXPORTED_TAKES = "collected-takes"
 private const val PENDING = "exporting"
 private const val UNFINISHED = ".part"
 private val PAIR = listOf("wav", "json")
-private val MONTH_FILE = Regex("take-records-\\d{4}-\\d{2}\\.jsonl")
 
 class Export(private val storage: Storage, private val recordThread: ExecutorService = HistoryIo.executor) {
     private val collected = CollectedTakeStore.of(storage)
@@ -32,8 +32,8 @@ class Export(private val storage: Storage, private val recordThread: ExecutorSer
     fun run(): ExportOutcome {
         val folder = storage.exportRoot ?: return ExportOutcome.Failed
         return try {
-            val records = recordThread.submit(Callable { moveRecords(File(folder, RECORDS)) }).get()
-            val takes = moveTakes(File(folder, EXPORTED_TAKES))
+            val records = recordThread.submit(Callable { moveRecords(exportedTakeRecords(folder)) }).get()
+            val takes = moveTakes(exportedCollectedTakes(folder))
             if (records == 0 && takes == 0) ExportOutcome.Empty else ExportOutcome.Moved(records, takes)
         } catch (e: Exception) {
             Diagnostics.log(LogEvent.EXPORT_FAILED, failure = e)
@@ -45,7 +45,7 @@ class Export(private val storage: Storage, private val recordThread: ExecutorSer
         removeUnfinished(to)
         val root = storage.takeRecordsRoot
         val pending = File(root, PENDING)
-        for (file in root.listFiles().orEmpty().filter { it.isFile && MONTH_FILE.matches(it.name) }) {
+        for (file in root.listFiles().orEmpty().filter { it.isFile && recordFileMonth(it.name) != null }) {
             pending.mkdirs()
             move(file, File(pending, "${file.nameWithoutExtension}-${UUID.randomUUID()}.jsonl"))
         }

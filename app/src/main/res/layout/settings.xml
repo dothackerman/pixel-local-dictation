@@ -107,6 +107,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:minHeight="48dp"
+                android:textColor="@color/destructive_content"
+                app:iconTint="@color/destructive_content"
                 app:icon="@drawable/ic_delete"
                 android:text="@string/benchmark_delete" />
             <TextView
@@ -132,7 +134,7 @@
                 android:id="@+id/export_status" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:paddingTop="12dp" android:paddingHorizontal="24dp" android:visibility="gone"
                 android:accessibilityLiveRegion="polite"
-                android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurface" />
+                android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

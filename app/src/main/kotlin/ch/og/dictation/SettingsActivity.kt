@@ -28,7 +28,7 @@ open class SettingsActivity : AppCompatActivity() {
     private val store by lazy { CollectedTakeStore.of(wiring.storage) }
     private var stored: TextView? = null
     private val exportRun get() = (application as DictationApplication).exportRun
-    private val exportWatcher: () -> Unit = { showExport(); showStored() }
+    private val exportWatcher: () -> Unit = { showExport(); showStored(); offerWaitingDelete() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +55,7 @@ open class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.export_button).setOnClickListener { exportRun.start(Export(wiring.storage)) }
         exportRun.watcher = exportWatcher
         showExport()
+        offerWaitingDelete()
     }
 
     override fun onDestroy() {
@@ -75,6 +76,7 @@ open class SettingsActivity : AppCompatActivity() {
             else -> null
         }
         findViewById<View>(R.id.export_button).isEnabled = !exportRun.running
+        findViewById<View>(R.id.benchmark_delete).isEnabled = !exportRun.running
         findViewById<TextView>(R.id.export_status).apply {
             this.text = text
             visibility = if (text == null) View.GONE else View.VISIBLE
@@ -90,9 +92,18 @@ open class SettingsActivity : AppCompatActivity() {
                 if (on == store.optedIn) return@setOnCheckedChangeListener
                 store.optedIn = on
                 if (store.optedIn != on) button.isChecked = !on
-                else if (!on && store.keepsFiles()) askToDelete(R.string.collect_off_message, R.string.collect_keep)
+                else if (!on) {
+                    exportRun.deleteOfferWaiting = true
+                    offerWaitingDelete()
+                }
             }
         }
+    }
+
+    private fun offerWaitingDelete() {
+        if (exportRun.running || !exportRun.deleteOfferWaiting) return
+        exportRun.deleteOfferWaiting = false
+        if (!store.optedIn && store.keepsFiles()) askToDelete(R.string.collect_off_message, R.string.collect_keep)
     }
 
     private fun askToDelete(message: Int, refuse: Int) {

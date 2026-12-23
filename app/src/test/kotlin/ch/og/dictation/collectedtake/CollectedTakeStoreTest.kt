@@ -19,7 +19,7 @@ class CollectedTakeStoreTest {
 
     private fun countsBeside(dir: File) = Storage.under(dir.parentFile!!).collectionState
 
-    private fun store(dir: File, counts: Preferences = countsBeside(dir)) = CollectedTakeStore(dir, counts)
+    private fun store(dir: File, counts: Preferences = countsBeside(dir)) = CollectedTakeStore(dir, counts, { File(dir.parentFile, "export") })
 
     private fun spoken(language: String?) =
         JSONObject().put("take.configuration", JSONObject.NULL).put("language", language ?: JSONObject.NULL)

@@ -14,6 +14,8 @@ import org.json.JSONObject
 private val MONTH_FILE = DateTimeFormatter.ofPattern("'take-records-'uuuu-MM'.jsonl'")
 private val KEPT_MONTHS = TakeRecordField.entries.minOf { it.keptMonths }.toLong()
 
+fun recordFileMonth(name: String): YearMonth? = runCatching { YearMonth.parse(name, MONTH_FILE) }.getOrNull()
+
 class TakeRecordStore(
     private val root: File,
     private val clock: Clock,
@@ -51,7 +53,7 @@ class TakeRecordStore(
         try {
             Files.newDirectoryStream(root.toPath()).use { files ->
                 for (file in files) {
-                    val month = runCatching { YearMonth.parse(file.fileName.toString(), MONTH_FILE) }.getOrNull() ?: continue
+                    val month = recordFileMonth(file.fileName.toString()) ?: continue
                     if (month >= oldestKept) continue
                     try { Files.delete(file) } catch (e: Exception) { onRemovalFailure(e) }
                 }

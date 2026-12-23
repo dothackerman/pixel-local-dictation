@@ -5,6 +5,7 @@ import ch.og.dictation.SettingsActivity
 import ch.og.dictation.TakeBench
 import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.collectedtake.CollectionGroup
+import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.overrideWiring
 import ch.og.dictation.wiring
 import android.content.DialogInterface
@@ -12,12 +13,16 @@ import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -158,6 +163,67 @@ class ReleaseExportTest {
         assertEquals(emptyList<File>(), files(exportFolder))
         assertEquals(View.GONE, page.findViewById<View>(R.id.export_status).visibility)
         assertEquals(0, store().fill(CollectionGroup.UNCLEAR))
+    }
+
+    private fun Page.delete() = findViewById<View>(R.id.benchmark_delete)
+
+    private fun Page.switch() = findViewById<MaterialSwitch>(R.id.collect_switch)
+
+    private fun offer(): AlertDialog? = (ShadowDialog.getLatestDialog() as AlertDialog?)?.takeIf { it.isShowing }
+
+    private fun duringAnExport(page: Page, action: () -> Unit) {
+        val busy = CountDownLatch(1)
+        HistoryIo.executor.execute { busy.await(10, TimeUnit.SECONDS) }
+        try {
+            page.findViewById<View>(R.id.export_button).performClick()
+            idle()
+            action()
+        } finally {
+            busy.countDown()
+        }
+    }
+
+    @Test fun deleteWaitsUntilARunningExportHasEnded() {
+        dictate()
+        val controller = controller()
+        duringAnExport(controller.get()) {
+            assertFalse(controller.get().delete().isEnabled)
+            controller.recreate()
+            assertFalse("a rebuilt page", controller.get().delete().isEnabled)
+        }
+        controller.get().outcome()
+        assertTrue(controller.get().delete().isEnabled)
+    }
+
+    @Test fun switchingCollectionOffDuringAnExportOffersTheDeleteAfterIt() {
+        dictate()
+        val controller = controller()
+        duringAnExport(controller.get()) {
+            controller.get().switch().performClick()
+            idle()
+            assertFalse(store().optedIn)
+            assertNull(offer())
+            controller.recreate()
+            assertNull("a rebuilt page", offer())
+        }
+        controller.get().outcome()
+        assertEquals("Keep", offer()!!.getButton(DialogInterface.BUTTON_NEGATIVE).text.toString())
+        offer()!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        idle()
+        assertEquals(emptyList<File>(), files(exportFolder))
+    }
+
+    @Test fun collectionSwitchedOnAgainDuringAnExportIsOfferedNoDelete() {
+        dictate()
+        val page = open()
+        duringAnExport(page) {
+            page.switch().performClick()
+            page.switch().performClick()
+            idle()
+        }
+        page.outcome()
+        assertTrue(store().optedIn)
+        assertNull(offer())
     }
 
     @Test fun theExportFolderLiesInADomainThatIsNeitherBackedUpNorTransferred() {

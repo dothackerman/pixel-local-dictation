@@ -220,6 +220,12 @@ class ExportTest {
         assertEquals(emptyList<File>(), filesUnder(recordings))
     }
 
+    @Test fun aFileNamedAfterNoMonthIsNoTakeRecordFile() {
+        recordFile("2020-13", "{\"a\":1}\n")
+        assertEquals(ExportOutcome.Empty, export())
+        assertEquals(listOf("take-records-2020-13.jsonl"), filesUnder(records).map { it.name })
+    }
+
     @Test fun aTakeRecordFileMovesToTheExportFolderLineForLine() {
         recordFile("2026-12", "{\"a\":1}\n{\"a\":2}\n")
         assertEquals(ExportOutcome.Moved(records = 2, takes = 0), export())
