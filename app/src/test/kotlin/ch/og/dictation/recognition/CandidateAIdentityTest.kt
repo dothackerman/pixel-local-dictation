@@ -25,7 +25,7 @@ class CandidateAIdentityTest {
 
     private fun JSONObject.artifacts() = getJSONObject("artifacts")
 
-    private fun baseline(manifest: JSONObject) = ProvisionalBaseline.load(lab, manifest)!!.receipt().getString("baseline")
+    private fun baseline(manifest: JSONObject) = ProvisionalBaseline.load(lab, manifest)!!.receipt().json().getString("baseline")
 
     private fun refusal(manifest: JSONObject) =
         assertThrows(IllegalArgumentException::class.java) { ProvisionalBaseline.load(lab, manifest) }.message

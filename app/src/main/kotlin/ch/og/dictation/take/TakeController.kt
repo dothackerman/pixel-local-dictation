@@ -1,7 +1,10 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.audio.RecordingFeedback
+import ch.og.dictation.diagnostics.LogEvent
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.diagnostics.RotationEvent
+import ch.og.dictation.diagnostics.TraceDetail
 import ch.og.dictation.history.HistoryDelivery
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.HistoryTakeOutput
@@ -114,7 +117,7 @@ class TakeController(
     private val rotationHold: RotationHold = RotationHold(scheduler, rotations,
         gapExpired = {
             if (rotationHold.inEpisode) {
-                if (rotationHold.holding) { log.info("rotation hold: panel did not return"); rotationEvent(RotationEvent.HOLD_GAP_EXPIRED); interruptTake() }
+                if (rotationHold.holding) { log.record(LogEvent.ROTATION_HOLD_PANEL_DID_NOT_RETURN); rotationEvent(RotationEvent.HOLD_GAP_EXPIRED); interruptTake() }
                 else rotationSettled()
             }
         },
@@ -123,7 +126,7 @@ class TakeController(
 
     val takeActive: Boolean get() = latest?.takeSession?.active == true
 
-    var startupTake: String? = null
+    var startupTake: OpaqueId? = null
         private set
 
     private val interrupted: Boolean get() = latest?.interrupted == true
@@ -236,12 +239,12 @@ class TakeController(
     private fun judgeField() {
         val now = editorIdentity
         val same = now?.isSameFieldAs(latest?.field) == true
-        rotationEvent(RotationEvent.FIELD_JUDGED, same, detail = mapOf(
-            "sameField" to same, "typeNull" to (now?.typeNull ?: true), "selValid" to (now?.selValid ?: false),
-            "connectionChanged" to (editor.live() != latest?.connection)))
+        rotationEvent(RotationEvent.FIELD_JUDGED, same, detail = TraceDetail.FieldJudged(
+            sameField = same, typeNull = now?.typeNull ?: true, selValid = now?.selValid ?: false,
+            connectionChanged = editor.live() != latest?.connection))
         when (rotationHold.judge(same, stopWait)) {
-            RotationHold.Judgement.WITHHELD -> log.info("authority withheld: input is not the take's field")
-            RotationHold.Judgement.RETURNED -> log.info("authority returned: the take's field, inside the hold")
+            RotationHold.Judgement.WITHHELD -> log.record(LogEvent.AUTHORITY_WITHHELD)
+            RotationHold.Judgement.RETURNED -> log.record(LogEvent.AUTHORITY_RETURNED)
             RotationHold.Judgement.UNCHANGED -> Unit
         }
     }
@@ -257,7 +260,7 @@ class TakeController(
         latest?.heldForRotation = true
         if (entered) {
             rotationEvent(RotationEvent.HOLD_ENTERED)
-            log.info("rotation hold")
+            log.record(LogEvent.ROTATION_HOLD_ENTERED)
             setRingLive(false)
         }
         if (stopWait) latest?.takeSession?.holdDelivery(DeliveryHold.ROTATION)
@@ -279,7 +282,7 @@ class TakeController(
     }
 
     private fun silencedDuringHold() {
-        log.info("rotation hold: capture silenced")
+        log.record(LogEvent.ROTATION_HOLD_CAPTURE_SILENCED)
         rotationEvent(RotationEvent.HOLD_SILENCED)
         interruptTake()
     }
@@ -322,7 +325,7 @@ class TakeController(
     }
 
     fun rotationEvent(event: RotationEvent, flag: Boolean? = null, configDiff: Int? = null, handledConfig: Int? = null,
-                      retention: EditorRetention? = null, detail: Map<String, Any>? = null) {
+                      retention: EditorRetention? = null, detail: TraceDetail? = null) {
         if (!diagnostics.tracing) return
         diagnostics.event(event, traceFacts(), flag, configDiff, handledConfig, retention, detail)
     }
@@ -411,7 +414,7 @@ class TakeController(
             record.takeSession = opened.session
             started = true
             render()
-            log.info("recording started")
+            log.record(LogEvent.RECORDING_STARTED)
         } catch (e: Exception) {
             rotationEvent(RotationEvent.CAPTURE_FAILED)
             rotationEvent(RotationEvent.CAPTURE_NOT_ACQUIRED)
@@ -421,7 +424,7 @@ class TakeController(
             startupTake = null
             record.feedback?.stop()
             showIdle()
-            log.error("start failed")
+            log.record(LogEvent.TAKE_START_FAILED, e)
             showPhase(PanelPhase.FAILED)
             if (microphone.state().occupied) updateSharedMicrophone()
         }
@@ -453,7 +456,8 @@ class TakeController(
         } else if (notInsertedText(result) != null) {
             showPhase(PanelPhase.NOT_INSERTED)
         } else if (result.outcome == TakeOutcome.FAILED || result.outcome == TakeOutcome.COMMIT_REJECTED) {
-            log.error("take failed: ${result.outcome}")
+            log.record(if (result.outcome == TakeOutcome.FAILED) LogEvent.TAKE_FAILED else LogEvent.TAKE_COMMIT_REJECTED,
+                result.failure)
             showPhase(PanelPhase.FAILED)
         }
         if (microphone.state().occupied) updateSharedMicrophone()
@@ -480,7 +484,7 @@ class TakeController(
             EditorAccess(editor.live(), { editor.live() }, { it.textBeforeCursor(1) },
                 { connection, content -> onAttempt(); writeAndVerify(record, connection, content, token) }, refused = {
                     onAttempt()
-                    log.warn("commit refused: connection inactive")
+                    log.record(LogEvent.COMMIT_REFUSED_INACTIVE)
                     rotationEvent(RotationEvent.COMMIT_REFUSED_INACTIVE)
                 }))
         if (result == null) return false
@@ -502,7 +506,7 @@ class TakeController(
     }
 
     private fun traceVerified(verified: Boolean, check: InsertCheck) =
-        rotationEvent(RotationEvent.COMMIT_VERIFIED, verified, detail = mapOf("verified" to verified, "check" to check.ordinal))
+        rotationEvent(RotationEvent.COMMIT_VERIFIED, verified, detail = TraceDetail.CommitVerified(verified, check.ordinal))
 
     private fun confirmLater(pending: PendingConfirm, result: TakeResult, record: Take, history: HistoryTakeOutput?) {
         record.readBackWait = true
@@ -640,7 +644,7 @@ class TakeController(
         record.authority = null
         microphone.requireExplicitStart()
         current.cancel()
-        log.info("cancelled: by user")
+        log.record(LogEvent.TAKE_CANCELLED_BY_USER)
         record.stopWait = false
         showIdle()
     }
@@ -721,7 +725,7 @@ class TakeController(
     private fun discardHeld() {
         clearHeld()
         microphone.acceptExplicitStart()
-        log.info("held text discarded")
+        log.record(LogEvent.HELD_TEXT_DISCARDED)
         showIdle()
     }
 

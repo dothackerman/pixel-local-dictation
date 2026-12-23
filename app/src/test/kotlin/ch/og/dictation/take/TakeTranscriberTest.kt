@@ -1,5 +1,6 @@
 package ch.og.dictation.take
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.recognition.Chunk
 import ch.og.dictation.recognition.PauseChunker
 import ch.og.dictation.recognition.Recognizer
@@ -31,19 +32,19 @@ class TakeTranscriberTest {
             val take = TakeTranscriber({ rec }, ChunkSegmenter(pending = seg(4)), queue, direct,
                 timeline = TimelineObserver { events.add(it) }) {}
             take.feed(seg(1)); assertTrue(entered.await(5, TimeUnit.SECONDS))
-            take.feed(seg(2)); take.timelineSnapshot("producerStop")
+            take.feed(seg(2)); take.timelineSnapshot(TracePhase.PRODUCER_STOP)
             take.finish { assertEquals("word word word", it.getOrThrow()); done.countDown() }
             assertEquals(1L, done.count)
-            val stopped = events.single { it.phase == "producerStop" }
+            val stopped = events.single { it.phase == TracePhase.PRODUCER_STOP }
             assertEquals(true, stopped.active); assertEquals(1, stopped.queued)
             release.countDown(); assertTrue(done.await(5, TimeUnit.SECONDS))
             queue.shutdown(); assertTrue(queue.awaitTermination(5, TimeUnit.SECONDS))
             val phases = events.map { it.phase }
-            assertTrue(phases.indexOf("firstUsablePreview") > phases.indexOf("producerStop"))
-            assertTrue(phases.indexOf("finishDrain") > phases.lastIndexOf("chunkWorkerEnd"))
-            assertTrue(phases.indexOf("finalCallback") > phases.indexOf("finishDrain"))
-            assertEquals(listOf(0, 1, 2), events.filter { it.phase == "chunkReady" }.map { it.chunkId })
-            assertEquals(1, events.count { it.phase == "firstUsablePreview" })
+            assertTrue(phases.indexOf(TracePhase.FIRST_USABLE_PREVIEW) > phases.indexOf(TracePhase.PRODUCER_STOP))
+            assertTrue(phases.indexOf(TracePhase.FINISH_DRAIN) > phases.lastIndexOf(TracePhase.CHUNK_WORKER_END))
+            assertTrue(phases.indexOf(TracePhase.FINAL_CALLBACK) > phases.indexOf(TracePhase.FINISH_DRAIN))
+            assertEquals(listOf(0, 1, 2), events.filter { it.phase == TracePhase.CHUNK_READY }.map { it.chunkId })
+            assertEquals(1, events.count { it.phase == TracePhase.FIRST_USABLE_PREVIEW })
         } finally { release.countDown(); queue.shutdownNow(); queue.awaitTermination(5, TimeUnit.SECONDS) }
     }
 
@@ -62,7 +63,7 @@ class TakeTranscriberTest {
         take.feed(opening); take.feed(seg(2)); take.finish { result = it.getOrThrow() }
         assertTrue(gate === opening); assertTrue(decoded.first() === opening)
         assertEquals("usable", result)
-        assertEquals(1, events.single { it.phase == "firstUsablePreview" }.chunkId)
+        assertEquals(1, events.single { it.phase == TracePhase.FIRST_USABLE_PREVIEW }.chunkId)
     }
 
     @Test fun timingMetadataTracksTheAudioFrontierWithoutRetainingText() {
@@ -72,9 +73,9 @@ class TakeTranscriberTest {
             timeline = TimelineObserver { events.add(it) }, onPreview = {},
             onTimedPreview = { text, sampleEnd -> previews.add(text to sampleEnd) })
         take.feed(seg(1)); take.feed(seg(2)); take.finish { it.getOrThrow() }
-        assertEquals(listOf(1L, 2L, 3L), events.filter { it.phase == "chunkReady" }.map { it.sampleEnd })
+        assertEquals(listOf(1L, 2L, 3L), events.filter { it.phase == TracePhase.CHUNK_READY }.map { it.sampleEnd })
         assertEquals(listOf(1L, 2L, 3L), previews.map { it.second })
-        assertTrue(events.filter { it.phase == "chunkReady" }.all { it.sampleStart != null && it.samples == 1 })
+        assertTrue(events.filter { it.phase == TracePhase.CHUNK_READY }.all { it.sampleStart != null && it.samples == 1 })
     }
 
     @Test fun diagnosticFailureDoesNotChangeRecognitionOrDelivery() {

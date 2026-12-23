@@ -34,7 +34,7 @@ class EditedBaselineTest {
             val changed = store.prepare(listOf("Bärlauch", "English phrase"))
             val selected = ProvisionalBaseline.load(root, manifest, changed)!!
             selected.verify(apk)
-            val receipt = selected.receipt()
+            val receipt = selected.receipt().json()
             assertTrue(receipt.getBoolean("verified"))
             assertFalse(receipt.getBoolean("accuracy_validated"))
             assertEquals("synthetic-user-dictionary", receipt.getString("baseline"))
@@ -52,7 +52,7 @@ class EditedBaselineTest {
             val emptied = store.prepare(emptyList())
             val empty = ProvisionalBaseline.load(root, manifest, emptied)!!
             assertEquals(selected.variant, empty.variant)
-            assertEquals(ArtifactFiles.hash(byteArrayOf()), empty.receipt().getString("dictionary_sha256"))
+            assertEquals(ArtifactFiles.hash(byteArrayOf()), empty.receipt().json().getString("dictionary_sha256"))
         } finally { root.deleteRecursively() }
     }
 }

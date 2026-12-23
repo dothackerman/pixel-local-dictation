@@ -1,6 +1,7 @@
 package ch.og.dictation.probe
 
 import ch.og.dictation.wiring
+import ch.og.dictation.diagnostics.EditorRow
 import ch.og.dictation.diagnostics.LabReceipts
 import ch.og.dictation.history.message
 import android.app.Activity
@@ -22,7 +23,6 @@ import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
-import org.json.JSONObject
 
 class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
     companion object {
@@ -40,17 +40,16 @@ class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
     private val maxRows = 4096
     private lateinit var root: FrameLayout
     private lateinit var editor: EditText
-    private var lastGeometry: String? = null
+    private var lastGeometry: EditorValues.Geometry? = null
     private var geometryRows = 0
     private var observationRows = 0
     private var animationCallback = false
-    private val mode get() = if (animationCallback) "animationCallback" else "plain"
     private val animations = mutableMapOf<WindowInsetsAnimation, Int>()
     private var nextAnimation = 0
     private var sawIme = false
     private var finished = false
     private var requestedKeyboard = false
-    private val deadline = Runnable { stop("duration") }
+    private val deadline = Runnable { stop(EditorStop.DURATION) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,7 +71,7 @@ class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
             setMargins(dp(16), dp(160), dp(16), 0)
         })
         setContentView(root)
-        enqueue("start", JSONObject().put("durationMs", durationMs).put("maxRows", maxRows))
+        enqueue(EditorValues.Start(durationMs, maxRows))
         editor.requestFocus()
         Choreographer.getInstance().postFrameCallback(this)
         handler.postDelayed(deadline, durationMs)
@@ -94,7 +93,7 @@ class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
     override fun doFrame(frameTimeNanos: Long) {
         if (finished) return
         if (System.nanoTime() - startNs >= durationMs * 1_000_000) {
-            stop("duration")
+            stop(EditorStop.DURATION)
             return
         }
         val insets = root.rootWindowInsets
@@ -102,15 +101,11 @@ class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
             val ime = insets.getInsets(WindowInsets.Type.ime())
             val visible = insets.isVisible(WindowInsets.Type.ime())
             sawIme = sawIme || visible
-            val geometry = JSONObject().put("imeVisible", visible)
-                .put("imeLeft", ime.left).put("imeTop", ime.top)
-                .put("imeRight", ime.right).put("imeBottom", ime.bottom)
-                .put("decor", bounds(window.decorView)).put("root", bounds(root))
-                .put("editor", bounds(editor)).toString()
+            val geometry = EditorValues.Geometry(visible, edges(ime), bounds(window.decorView), bounds(root), bounds(editor))
             if (geometry != lastGeometry) {
                 lastGeometry = geometry
                 geometryRows++
-                record("geometry", JSONObject(geometry))
+                record(geometry)
                 if (finished) return
             }
         }
@@ -120,78 +115,72 @@ class EditorProbeActivity : Activity(), Choreographer.FrameCallback {
     private fun installAnimationCallback() {
         root.setWindowInsetsAnimationCallback(object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
             override fun onPrepare(animation: WindowInsetsAnimation) {
-                animationRow("animationPrepare", animation)
+                animationRow(EditorPhase.ANIMATION_PREPARE, animation)
             }
 
             override fun onStart(animation: WindowInsetsAnimation, bounds: WindowInsetsAnimation.Bounds): WindowInsetsAnimation.Bounds {
-                animationRow("animationStart", animation, JSONObject()
-                    .put("lower", insetValues(bounds.lowerBound)).put("upper", insetValues(bounds.upperBound)))
+                animationRow(EditorPhase.ANIMATION_START, animation,
+                    lower = edges(bounds.lowerBound), upper = edges(bounds.upperBound))
                 return bounds
             }
 
             override fun onProgress(insets: WindowInsets, runningAnimations: MutableList<WindowInsetsAnimation>): WindowInsets {
-                for (animation in runningAnimations) animationRow("animationProgress", animation,
-                    JSONObject().put("ime", insetValues(insets.getInsets(WindowInsets.Type.ime()))))
+                for (animation in runningAnimations) animationRow(EditorPhase.ANIMATION_PROGRESS, animation,
+                    ime = edges(insets.getInsets(WindowInsets.Type.ime())))
                 return insets
             }
 
             override fun onEnd(animation: WindowInsetsAnimation) {
-                animationRow("animationEnd", animation)
+                animationRow(EditorPhase.ANIMATION_END, animation)
                 animations.remove(animation)
             }
         })
     }
 
-    private fun insetValues(insets: Insets) = JSONObject().put("left", insets.left)
-        .put("top", insets.top).put("right", insets.right).put("bottom", insets.bottom)
+    private fun edges(insets: Insets) = Edges(insets.left, insets.top, insets.right, insets.bottom)
 
-    private fun animationRow(phase: String, animation: WindowInsetsAnimation, values: JSONObject = JSONObject()) {
+    private fun animationRow(phase: EditorPhase, animation: WindowInsetsAnimation,
+                             lower: Edges? = null, upper: Edges? = null, ime: Edges? = null) {
         if (finished || animation.typeMask and WindowInsets.Type.ime() == 0) return
         val number = animations.getOrPut(animation) { ++nextAnimation }
-        record(phase, values.put("animation", number).put("typeMask", animation.typeMask)
-            .put("durationMs", animation.durationMillis).put("fraction", animation.fraction)
-            .put("interpolatedFraction", animation.interpolatedFraction))
+        record(EditorValues.Animation(phase, number, animation.typeMask, animation.durationMillis,
+            animation.fraction, animation.interpolatedFraction, lower, upper, ime))
     }
 
-    private fun record(phase: String, values: JSONObject) {
+    private fun record(values: EditorValues) {
         observationRows++
-        enqueue(phase, values)
-        if (observationRows >= maxRows) stop("rows")
+        enqueue(values)
+        if (observationRows >= maxRows) stop(EditorStop.ROWS)
     }
 
-    private fun bounds(view: View): JSONObject {
+    private fun bounds(view: View): Bounds {
         val position = IntArray(2)
         view.getLocationOnScreen(position)
-        return JSONObject().put("x", position[0]).put("y", position[1])
-            .put("width", view.width).put("height", view.height)
+        return Bounds(position[0], position[1], view.width, view.height)
     }
 
-    private fun enqueue(phase: String, values: JSONObject) {
-        val line = JSONObject().put("protocol", "editor-geometry-v1")
-            .put("clock", "CLOCK_MONOTONIC").put("runStartNs", startNs)
-            .put("ns", System.nanoTime()).put("mode", mode).put("phase", phase).put("values", values)
-            .toString() + "\n"
+    private fun enqueue(values: EditorValues) {
+        val row = EditorRow(startNs, System.nanoTime(), animationCallback, values)
         writer.execute {
-            if (writeFailure.get() == null && !LabReceipts.append(File(wiring.storage.labFolder, "editor-geometry.jsonl"), line))
+            if (writeFailure.get() == null && !LabReceipts.append(File(wiring.storage.labFolder, "editor-geometry.jsonl"), row))
                 writeFailure.compareAndSet(null, "write failed; LabReceipts logged the cause")
         }
     }
 
-    private fun stop(reason: String) {
+    private fun stop(reason: EditorStop) {
         if (finished) return
         finished = true
         handler.removeCallbacks(deadline)
         Choreographer.getInstance().removeFrameCallback(this)
-        enqueue("end", JSONObject().put("reason", reason).put("geometryRows", geometryRows)
-            .put("observationRows", observationRows).put("sawIme", sawIme))
+        enqueue(EditorValues.End(reason, geometryRows, observationRows, sawIme))
         val rows = geometryRows
         val visible = sawIme
-        writer.execute { receipt.complete(Receipt(rows, visible, reason, writeFailure.get())) }
+        writer.execute { receipt.complete(Receipt(rows, visible, reason.wire, writeFailure.get())) }
         writer.shutdown()
     }
 
     override fun onDestroy() {
-        stop("destroyed")
+        stop(EditorStop.DESTROYED)
         super.onDestroy()
     }
 }

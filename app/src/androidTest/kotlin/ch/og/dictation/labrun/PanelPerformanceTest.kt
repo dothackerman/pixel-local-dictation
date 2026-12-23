@@ -1,5 +1,6 @@
 package ch.og.dictation.labrun
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.wiring
 import ch.og.dictation.recognition.ArtifactFiles
 import ch.og.dictation.recognition.DictationRuntime
@@ -211,8 +212,8 @@ class PanelPerformanceTest {
                 .put("audioSeconds", samples.size.toDouble() / SAMPLE_RATE)
                 .put("outcome", result.outcome.name).put("commitAccepted", result.commitAccepted ?: false)
                 .put("output_sha256", result.text?.let { ArtifactFiles.hash(it.toByteArray()) } ?: JSONObject.NULL)
-                .put("stopCommitMs", result.eventsNs["commitAccepted"]?.let { end ->
-                    result.eventsNs["stopRequested"]?.let { start -> (end - start) / 1e6 }
+                .put("stopCommitMs", result.eventsNs[TracePhase.COMMIT_ACCEPTED]?.let { end ->
+                    result.eventsNs[TracePhase.STOP_REQUESTED]?.let { start -> (end - start) / 1e6 }
                 } ?: JSONObject.NULL)
                 .put("frames", frames).put("meanSoftwareDrawMs", if (frames == 0) 0.0 else drawNs / 1e6 / frames)
                 .put("maxSoftwareDrawMs", maxDrawNs / 1e6).put("maxFeedMs", maxFeedNs / 1e6)

@@ -53,7 +53,7 @@ class AdmissibleManifestTest {
         selected.verify(apk)
         assertEquals(5f, selected.variant.cutting.minChunkS)
         assertEquals(4, selected.variant.decoding.maxActivePaths)
-        val receipt = selected.receipt()
+        val receipt = selected.receipt().json()
         assertTrue(receipt.getBoolean("verified"))
         assertEquals("beam4-chunk5-stream-dictionary", receipt.getString("baseline"))
         assertEquals("#157", receipt.getString("decision"))
@@ -102,7 +102,7 @@ class AdmissibleManifestTest {
         val selected = ProvisionalBaseline.load(lab, otherConfiguration())!!
         File(lab, "models/parakeet-v3-fp32/encoder.onnx").appendText("tampered")
         assertThrows(IllegalArgumentException::class.java) { selected.verify(apk) }
-        assertFalse(selected.receipt().getBoolean("verified"))
+        assertFalse(selected.receipt().json().getBoolean("verified"))
     }
 
     @Test fun aWrongRuntimeHashIsRefused() {
@@ -126,7 +126,7 @@ class AdmissibleManifestTest {
         val produced = JSONObject(File("src/test/golden/manifest/adopted.json").readText())
         val selected = ProvisionalBaseline.load(lab, produced)!!
         selected.verify(apk)
-        assertEquals("beam4-chunk5-stream-dictionary", selected.receipt().getString("baseline"))
+        assertEquals("beam4-chunk5-stream-dictionary", selected.receipt().json().getString("baseline"))
     }
 
     private fun greedy() = provisioned {
@@ -144,7 +144,7 @@ class AdmissibleManifestTest {
         for (dictionary in listOf(null, owners)) {
             val selected = ProvisionalBaseline.load(lab, manifest, dictionary)!!
             selected.verify(apk)
-            val receipt = selected.receipt()
+            val receipt = selected.receipt().json()
             assertEquals("greedy", receipt.getString("baseline"))
             assertEquals("1".repeat(64), receipt.getString("configuration_sha256"))
             assertFalse(receipt.has("dictionary_sha256"))

@@ -1,7 +1,10 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.candidateAManifest
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeResult
+import ch.og.dictation.recognition.BaselineIdentity
+import ch.og.dictation.recognition.ProvisionalBaseline
 import android.os.Process
 import java.io.File
 import java.nio.file.Files
@@ -26,13 +29,20 @@ class StartupTraceFileTest {
         throw AssertionError()
     }
 
+    private fun identity(root: File): BaselineIdentity {
+        File(root, "issue11-dictionary.txt").writeText("synthetic term")
+        val manifest = JSONObject(candidateAManifest())
+        return ProvisionalBaseline.load(root, manifest)!!.receipt()
+    }
+
     @Test fun persistsCapturedClocksAndOwnProcessBounds() {
         val directory = Files.createTempDirectory("trace").toFile()
         try {
             val trace = StartupTrace(ch.og.dictation.storage.Storage.under(directory).labFolder)
-            trace.event("serviceCreate", ns = 123_000_000L, uptimeMs = 123L)
-            trace.event("panelDraw", "test-take")
-            trace.event("modelReady", ns = 456_000_000L)
+            val take = OpaqueId.random()
+            trace.event(TracePhase.SERVICE_CREATE, ns = 123_000_000L, uptimeMs = 123L)
+            trace.event(TracePhase.PANEL_DRAW, take)
+            trace.event(TracePhase.MODEL_READY, ns = 456_000_000L)
             val file = File(directory, "files/lab/startup.jsonl")
             val rows = rows(file, 3)
             assertEquals("all asynchronous receipts must reach disk", 3, rows.size)
@@ -42,7 +52,7 @@ class StartupTraceFileTest {
             assertEquals(Process.getStartRequestedUptimeMillis(), create.getLong("processStartRequestedUptimeMs"))
             assertEquals(Process.getStartUptimeMillis(), create.getLong("processStartUptimeMs"))
             val draw = rows[1]
-            assertEquals("test-take", draw.getString("takeId"))
+            assertEquals(take.toString(), draw.getString("takeId"))
             assertTrue(draw.getLong("uptimeMs") >= Process.getStartUptimeMillis())
             assertFalse(draw.has("processStartUptimeMs"))
             assertEquals(create.getString("processId"), draw.getString("processId"))
@@ -59,28 +69,39 @@ class StartupTraceFileTest {
         try {
             val trace = StartupTrace(File(directory, "lab"))
             val take = trace.beginTake(modelReady = true)
-            trace.geometry("preDraw", take, 7L, JSONObject().put("panelHeightPx", 1))
-            trace.liveResult(take, JSONObject().put("verified", true),
-                TakeResult(TakeOutcome.COMPLETED, "never written", mapOf("finalReady" to 3L), true, true))
+            trace.geometry(TracePhase.PRE_DRAW, take, 7L, PanelGeometry(decorHeightPx = 2, decorTopScreenPx = 3,
+                panelMeasuredHeightPx = 1, panelHeightPx = 1, panelWidthPx = null, panelTopWindowPx = 4, panelTopScreenPx = 5,
+                bannerVisible = false, contentTopInsetsPx = 6, visibleTopInsetsPx = 7, touchableInsets = null))
+            val identity = identity(directory)
+            trace.liveResult(take, identity,
+                TakeResult(TakeOutcome.COMPLETED, "never written", mapOf(TracePhase.FINAL_READY to 3L), true, true))
             val startup = rows(File(directory, "lab/startup.jsonl"), 1).single()
             assertEquals("ime-startup-v1", startup.getString("protocol"))
             assertEquals("panelRequested", startup.getString("phase"))
             assertTrue(startup.getBoolean("modelReadyAtPanelRequest"))
             val geometry = rows(File(directory, "lab/geometry.jsonl"), 1).single()
             assertEquals("ime-geometry-v1", geometry.getString("protocol"))
-            assertEquals(take, geometry.getString("takeId"))
+            assertEquals(take.toString(), geometry.getString("takeId"))
+            assertEquals("preDraw", geometry.getString("phase"))
+            val bounds = geometry.getJSONObject("geometry")
+            assertEquals(setOf("decorHeightPx", "decorTopScreenPx", "panelMeasuredHeightPx", "panelHeightPx", "panelWidthPx",
+                "panelTopWindowPx", "panelTopScreenPx", "bannerVisible", "contentTopInsetsPx", "visibleTopInsetsPx",
+                "touchableInsets"), bounds.keys().asSequence().toSet())
+            assertTrue(bounds.isNull("panelWidthPx"))
+            assertEquals(5, bounds.getInt("panelTopScreenPx"))
             assertEquals(7L, geometry.getLong("ns"))
             val live = File(directory, "lab/live-results.jsonl")
             val result = rows(live, 1).single()
             assertEquals("ime-candidate-live-v1", result.getString("protocol"))
+            assertEquals(identity.toString(), result.getJSONObject("identity").toString())
             assertEquals("COMPLETED", result.getString("outcome"))
             assertEquals(3L, result.getJSONObject("eventsNs").getLong("finalReady"))
             assertFalse("no recognized text in receipts", live.readText().contains("never written"))
 
             val bound = LabReceipts.MAX_BYTES
             live.writeBytes(ByteArray((bound - 10).toInt()) { ' '.code.toByte() })
-            trace.liveResult(take, JSONObject(), TakeResult(TakeOutcome.CANCELLED, null, emptyMap()))
-            trace.liveResult(take, JSONObject(), TakeResult(TakeOutcome.FAILED, null, emptyMap()))
+            trace.liveResult(take, identity, TakeResult(TakeOutcome.CANCELLED, null, emptyMap()))
+            trace.liveResult(take, identity, TakeResult(TakeOutcome.FAILED, null, emptyMap()))
             val after = rows(live, 2)
             assertEquals(listOf("CANCELLED", "FAILED"), after.map { it.getString("outcome") })
             assertEquals(bound - 10, LabReceipts.previous(live).length())

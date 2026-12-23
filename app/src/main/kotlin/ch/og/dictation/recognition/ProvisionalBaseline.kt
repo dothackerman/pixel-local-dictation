@@ -101,7 +101,9 @@ class ProvisionalBaseline private constructor(private val root: File, private va
         verified = true
     }
 
-    fun receipt() = JSONObject().also { result ->
+    fun receipt(): BaselineIdentity = Receipt(row().toString())
+
+    private fun row() = JSONObject().also { result ->
         for (key in listOf("plan_sha256", "configuration_sha256", "model_sha256", "dictionary_sha256", "runtime_sha256", "historical_build_sha256", "decision"))
             if (manifest.has(key)) result.put(key, manifest.getString(key))
         val binding = if (userDictionary == null) "stream" else "user"
@@ -121,4 +123,11 @@ class ProvisionalBaseline private constructor(private val root: File, private va
             .put("configuration_sha256", ArtifactFiles.inventoryHash(mapOf(
                 "dictionary_configuration" to result.getString("configuration_sha256"), "dictionary_binding" to "per-stream-v1")))
     }
+}
+
+sealed interface BaselineIdentity { fun json(): JSONObject }
+
+private class Receipt(private val row: String) : BaselineIdentity {
+    override fun json() = JSONObject(row)
+    override fun toString() = row
 }
