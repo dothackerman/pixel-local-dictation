@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-DESCRIPTION = 'Host-only quality gate: Python regressions (host checks included), Kotlin unit tests for the lab\nbuild and release, Android lint and the build markers of the merged manifests.\nComments and docstrings in Python or Kotlin source are refused (a Python test in checks/ checks it).\nThe tests under eval/ run with PYTHONPATH=eval.\n\n--staged requires tracked worktree/index parity and staged source/test inputs.\nIt tests this checkout; stage relevant files first. No instrumentation runs.\nWith --staged, Gradle and the build marker check are skipped when the build inputs equal those of\nthe last passing Gradle run; the Python tests always run. Without --staged everything runs. Build\ninputs: what tools/build_marker.py hashes, this file and prepare_checkout.py. Each passing Gradle\nrun stores their hash in .gradle/last-passing-gradle-inputs.\nIn an unprepared clone or worktree it stops and names the one command that prepares it,\npython3 checks/prepare_checkout.py.\n'
+DESCRIPTION = 'Host-only quality gate: Python regressions (host checks included), Kotlin unit tests for the lab\nbuild and release, Android lint and the build markers of the merged manifests.\nComments and docstrings in Python or Kotlin source are refused (a Python test in checks/ checks it).\nThe tests under eval/ run with PYTHONPATH=eval.\n\n--staged requires tracked worktree/index parity and staged source/test inputs.\nIt tests this checkout; stage relevant files first. No instrumentation runs.\nWith --staged, Gradle and the build marker check are skipped when the build inputs equal those of\nthe last passing Gradle run; the Python tests always run. Without --staged everything runs. Build\ninputs: what tools/build_marker.py hashes, whether gradlew is executable, this file and\nprepare_checkout.py. Each passing Gradle run stores their hash in .gradle/last-passing-gradle-inputs.\nIn an unprepared clone or worktree it stops and names the one command that prepares it,\npython3 checks/prepare_checkout.py.\n'
 EXIT_STATUS = ('Exit status: 0 gate passed; 1 unprepared checkout, unstaged inputs or a failed check; 2 wrong usage;\n'
                'otherwise the status of the failed test run or Gradle.')
 import argparse
@@ -85,7 +85,9 @@ def gradle(command, root, environment):
 
 
 def gradle_inputs(root):
-    return input_digest(root, extra=GRADLE_RUN_DEFINITION).hexdigest()
+    digest = input_digest(root, extra=GRADLE_RUN_DEFINITION)
+    digest.update(b'\0gradlewExecutable\0' + str(os.access(root / 'gradlew', os.X_OK)).encode())
+    return digest.hexdigest()
 
 
 def passed_before(root, inputs):
@@ -93,6 +95,14 @@ def passed_before(root, inputs):
         return (root / LAST_PASS).read_bytes() == inputs.encode()
     except OSError:
         return False
+
+
+def store_pass(root, inputs):
+    try:
+        (root / LAST_PASS).parent.mkdir(exist_ok=True)
+        (root / LAST_PASS).write_text(inputs)
+    except OSError as error:
+        print(f'quality: passing Gradle run not stored, the next commit runs Gradle again: {error}', file=sys.stderr)
 
 
 def build(root, environment):
@@ -132,8 +142,7 @@ def main(arguments=None, root=ROOT, run_build=build):
     elif code := run_build(root, environment):
         return code
     elif inputs == gradle_inputs(root):
-        (root / LAST_PASS).parent.mkdir(exist_ok=True)
-        (root / LAST_PASS).write_text(inputs)
+        store_pass(root, inputs)
     if args.staged and (staged_errors(root) or index_before != subprocess.check_output(['git', 'ls-files', '--stage'], cwd=root)):
         print('checkout changed during quality gate', file=sys.stderr)
         return 1

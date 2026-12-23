@@ -172,6 +172,23 @@ class GradleSkipTests(IsolatedGitTests):
             self.git('reset', '-q', '--hard')
             self.builds.clear()
 
+    def test_a_record_that_cannot_be_written_never_fails_a_passing_run(self):
+        (self.root / '.gradle/last-passing-gradle-inputs').mkdir()
+        for arguments in (['--staged'], []):
+            with self.subTest(arguments):
+                self.assertEqual((self.gate(*arguments)[0], self.builds), (0, [self.root]))
+                self.builds.clear()
+
+    def test_a_wrapper_that_lost_its_executable_bit_runs_gradle(self):
+        self.write('gradlew', '#!/bin/sh\n')
+        (self.root / 'gradlew').chmod(0o755)
+        self.git('add', 'gradlew')
+        self.commit()
+        self.passed()
+        (self.root / 'gradlew').chmod(0o644)
+        self.git('add', 'gradlew')
+        self.assertEqual((self.gate('--staged', build_code=1)[0], self.builds), (1, [self.root]))
+
     def test_a_failing_gradle_run_stores_nothing(self):
         self.stage('app/Broken.kt')
         self.assertEqual(self.gate('--staged', build_code=1)[0], 1)
