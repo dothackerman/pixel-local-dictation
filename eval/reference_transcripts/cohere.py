@@ -4,13 +4,14 @@ import unicodedata
 from reference_transcripts.segment import Word
 from reference_transcripts.sherpa import samples
 
+MODEL = 'cohere-transcribe-2.0'
 ENVIRONMENT = 'models/reference-venv'
 MODEL_FILES = ('config.json', 'model.safetensors', 'processor_config.json', 'tokenizer.json', 'tokenizer_config.json',
                'chat_template.jinja', 'alignment_tokenizer/tokenizer.json')
 
 
 class Cohere:
-    name = 'cohere-transcribe-2.0'
+    name = MODEL
 
     def __init__(self, processor, model, array):
         self.processor = processor
@@ -30,7 +31,7 @@ class Cohere:
 
 
 def load(models):
-    folder = models / Cohere.name
+    folder = models / MODEL
     missing = [str(folder / name) for name in MODEL_FILES if not (folder / name).is_file()]
     if missing:
         raise FileNotFoundError('missing model files: ' + ', '.join(missing))

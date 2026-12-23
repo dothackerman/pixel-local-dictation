@@ -2,17 +2,18 @@ import argparse
 import re
 import sys
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import normalization, score
 from owner_corpus import store
-from reference_transcripts import batch, cohere, review, triggers
+from reference_transcripts import batch, cohere, mistral, review, run, triggers
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason
 
 VOTERS = 3
-BASE_MODEL = cohere.Cohere.name
+KNOWN_MODELS = frozenset({mistral.MODEL, *(adapter.MODEL for adapter in run.LOCAL_MODELS.values())})
+BASE_MODEL = cohere.MODEL
 SECOND_CLOCK = None
 EDGE_PUNCTUATION = '.,;:!?…"\'“”„‘’‚«»‹›()[]{}-–—'
 DASHES = ('-', '–', '—')
@@ -20,7 +21,8 @@ NUMBER_PART = re.compile(r'\d+|[^\W\d_]+(-[^\W\d_]+)*')
 DESCRIPTION = ('The vote aligns the stored Reference model outputs of every Collected take of corpus/owner/. A take '
                'on which three models agree everywhere gets its Reference transcript, unless it holds a number, date, '
                'unit, name or Listed term, or a model reports another language than its Take record. Every other '
-               'transcribed take goes to the Review queue with its reasons. Settled takes are left alone. Calls no '
+               'transcribed take goes to the Review queue with its reasons. Settled takes are left alone. Counts only '
+               'the Reference models it knows by name; other stored outputs are kept, ignored and named. Calls no '
                'model. Takes --dictionary FILE or --no-dictionary.')
 EXIT_STATUS = ('Exit status: 0 no take failed; 1 a take failed, or the Owner corpus or the Dictionary could not be '
                'read; 2 wrong usage.')
@@ -33,6 +35,7 @@ class Summary:
     settled: int
     unheard: int
     failed: tuple[tuple[str, str], ...]
+    ignored: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -78,8 +81,17 @@ class Heard:
 
 def vote_corpus(corpus, second_clock=SECOND_CLOCK, dictionary=()):
     clocks = BASE_MODEL, second_clock
-    _, counts, failed = batch.each_take(corpus, lambda take: _vote_take(corpus, take, clocks, dictionary))
-    return Summary(counts['accepted'], counts['queued'], counts['settled'], counts['unheard'], failed)
+    ignored = set()
+
+    def vote_known(take):
+        outputs = take.state.model_outputs
+        known = {name: output for name, output in outputs.items() if name in KNOWN_MODELS}
+        ignored.update(outputs.keys() - known.keys())
+        return _vote_take(corpus, replace(take, state=replace(take.state, model_outputs=known)), clocks, dictionary)
+
+    _, counts, failed = batch.each_take(corpus, vote_known)
+    return Summary(counts['accepted'], counts['queued'], counts['settled'], counts['unheard'], failed,
+                   tuple(sorted(ignored)))
 
 
 def _vote_take(corpus, take, clocks, dictionary):
@@ -118,7 +130,8 @@ def _reasons(take, parts, dictionary):
 def _vote(take, clocks):
     outputs, segments = take.state.model_outputs, take.state.segments
     models = sorted(outputs, key=lambda name: name != BASE_MODEL)
-    by_segment = [{model: _heard(outputs[model], number) for model in models} for number in range(len(segments))]
+    by_segment = [{model: _heard(outputs[model], number, segment) for model in models}
+                  for number, segment in enumerate(segments)]
     if not any(heard.tokens for segment in by_segment for heard in segment.values()):
         return [_silence(take, models)]
     parts, agreed = [], []
@@ -148,9 +161,25 @@ def _silence(take, models):
     return DisputedSlot(segments[0]['start'], segments[-1]['end'], [Alternative('', models)])
 
 
-def _heard(output, number):
+def _heard(output, number, segment):
     raw = [word for word in output['raw'] if word['segment'] == number]
-    return Heard(raw, _tokens([word['text'] for word in raw], output['language']))
+    return Heard(_between_neighbours(raw, segment), _tokens([word['text'] for word in raw], output['language']))
+
+
+def _between_neighbours(raw, segment):
+    if all(word['start'] is None for word in raw):
+        return raw
+    following = [segment['end']]
+    for word in reversed(raw[1:]):
+        following.append(following[-1] if word['start'] is None else word['start'])
+    previous, placed = segment['start'], []
+    for word, until in zip(raw, reversed(following)):
+        if word['start'] is None:
+            word = {**word, 'start': previous, 'end': until}
+        else:
+            previous = word['end']
+        placed.append(word)
+    return placed
 
 
 def _folded(text):
@@ -266,6 +295,8 @@ def main(argv=None, corpus=store.CORPUS):
         return 1
     print(f'The vote: {summary.accepted} accepted, {summary.queued} queued for review, {summary.settled} already '
           f'settled, {summary.unheard} not transcribed, {len(summary.failed)} failed.')
+    if summary.ignored:
+        print('Ignored, stored under no known Reference model: ' + ', '.join(summary.ignored))
     return batch.report_failures(summary.failed)
 
 

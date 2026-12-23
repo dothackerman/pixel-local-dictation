@@ -3,8 +3,9 @@ import io
 import random
 import subprocess
 import sys
+from unittest import mock
 
-from reference_transcripts import cohere, run, vote
+from reference_transcripts import cohere, mistral, run, vote
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, stored
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured
 
@@ -20,6 +21,12 @@ def untimed(text):
 
 
 class VoteWorkspace(CorpusWorkspace):
+    def setUp(self):
+        super().setUp()
+        known = mock.patch.object(vote, 'KNOWN_MODELS', {FIRST, SECOND, THIRD})
+        known.start()
+        self.addCleanup(known.stop)
+
     def heard(self, model, *segments):
         replay = ReplayModel(*segments)
         replay.name = model
@@ -83,6 +90,33 @@ class VoteTests(VoteWorkspace):
         self.heard(THIRD, timed('all clear'), untimed('open the blue door'))
         vote.vote_corpus(self.corpus)
         self.assertEqual(self.spans(), [(0.25, 0.5)])
+
+    def test_a_word_without_times_spans_the_gap_between_its_timed_neighbours(self):
+        self.add_takes('one')
+        self.heard(FIRST, [('only', 0.0, 0.03125), ('50', 0.03125, 0.0625), ('%', None, None),
+                           ('here', 0.125, 0.15625)], [])
+        self.heard(SECOND, untimed('only 50 percent here'), [])
+        self.heard(THIRD, untimed('only 50 percent here'), [])
+        vote.vote_corpus(self.corpus)
+        self.assertEqual(self.spans(), [(0.0625, 0.125)])
+
+    def test_words_without_times_at_a_segment_edge_reach_that_edge(self):
+        self.add_takes('one')
+        self.heard(FIRST, [], [('&', None, None), ('€', None, None), ('go', 0.0625, 0.09375), ('now', 0.09375, 0.125),
+                               ('%', None, None)])
+        self.heard(SECOND, [], untimed('and go now percent'))
+        self.heard(THIRD, [], untimed('and go now percent'))
+        vote.vote_corpus(self.corpus)
+        self.assertEqual(self.spans(), [(0.25, 0.3125), (0.375, 0.5)])
+
+    def test_the_second_clock_takes_neighbour_times_too(self):
+        self.add_takes('one')
+        self.heard(FIRST, untimed('only 50 % here'), [])
+        self.heard(SECOND, [('only', 0.0, 0.03125), ('50', 0.03125, 0.0625), ('percent', None, None),
+                            ('here', 0.125, 0.15625)], [])
+        self.heard(THIRD, untimed('only 50 percent here'), [])
+        vote.vote_corpus(self.corpus, second_clock=SECOND)
+        self.assertEqual(self.spans(), [(0.0625, 0.125)])
 
     def heard_by_all(self, *texts, **clocks):
         self.add_takes('one')
@@ -459,6 +493,40 @@ class AgreementTests(VoteWorkspace):
         voted = self.disputed_after_the_vote([(language, texts) for language, texts, _ in cases])
         self.assertEqual([texts for (_, texts, differs), (_, disputed) in zip(cases, voted)
                           if disputed != differs], [])
+
+
+REMOVED = 'cohere-transcribe-03-2026-int8'
+
+
+class KnownModelTests(CorpusWorkspace):
+    def heard_by(self, *models):
+        for model in models:
+            replay = ReplayModel(*[segment for _ in self.corpus.take_ids() for segment in (timed('all clear'), [])])
+            replay.name = model
+            run.run_corpus(self.corpus, lambda pcm: HALVES, replay)
+
+    def test_an_output_under_a_name_the_vote_does_not_know_is_ignored_named_and_kept(self):
+        self.add_takes('one')
+        self.heard_by(cohere.Cohere.name, mistral.MODEL, REMOVED)
+        summary = vote.vote_corpus(self.corpus)
+        [take] = self.corpus.review_queue()
+        self.assertEqual((summary.accepted, summary.ignored), (0, (REMOVED,)))
+        self.assertEqual(reasons(take), [Reason.MISSING_OUTPUT])
+        self.assertEqual(list(take.state.model_outputs), [cohere.Cohere.name, mistral.MODEL, REMOVED])
+
+    def test_a_take_only_unknown_models_heard_is_not_transcribed(self):
+        self.add_takes('one')
+        self.heard_by(REMOVED)
+        summary = vote.vote_corpus(self.corpus)
+        self.assertEqual((summary.queued, summary.unheard, self.corpus.review_queue()), (0, 1, []))
+
+    def test_the_report_names_each_ignored_model_once(self):
+        self.add_takes('one', 'two')
+        self.heard_by(cohere.Cohere.name, REMOVED)
+        status, output = captured(vote.main, ['--no-dictionary'], corpus=self.folder)
+        self.assertEqual((status, output.count(REMOVED)), (0, 1))
+        self.assertIn('Ignored, stored under no known Reference model: ' + REMOVED, output)
+        self.assertNotIn('Ignored', captured(vote.main, ['--no-dictionary'], corpus=self.root / 'empty')[1])
 
 
 class CommandTests(VoteWorkspace):
