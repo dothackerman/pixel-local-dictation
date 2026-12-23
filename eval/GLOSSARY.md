@@ -20,7 +20,7 @@ _Avoid_: judge, oracle
 How many audio samples the laptop replay hands to the chunker at once; three sizes give the noise floor.
 
 **Meaning-changing error**:
-A word error that changes what was said: a negation added, lost or replaced, a number whose value differs, or a wrong name (a **Listed term**, or in English a word the reference text capitalises mid-sentence).
+An edit that changes what was said, whether or not it is a word error: a negation added, lost or replaced; a number added, lost or with another value, however it is written; or a wrong name (a **Listed term**, or in English a word the reference text capitalises mid-sentence). A spelled "one" or "ein" that is only lost or added does not count: it reads as an article. An edit that is wrong in two of these ways counts once.
 _Avoid_: critical error, semantic error
 
 **Accuracy guard**:

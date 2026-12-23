@@ -34,7 +34,8 @@ def _german_numbers():
     return out
 
 
-GERMAN_COMPOUNDS = _german_numbers()
+GERMAN_NUMBERS = _german_numbers()
+GERMAN_COMPOUNDS = dict(GERMAN_NUMBERS)
 
 GERMAN_COMPOUNDS.update({w + "ten": n for w, n in list(NUM["de"].items()) if 13 <= n <= 19 and not w.endswith("ten")})
 GERMAN_COMPOUNDS.update({w + "sten": n for w, n in list(GERMAN_COMPOUNDS.items()) if 20 < n <= 31 and not w.endswith("ten")})
@@ -75,6 +76,7 @@ def _english_numbers(words):
 UNITS = {"km": "kilometer", "kilometern": "kilometer", "ml": "milliliter", "millilitres": "milliliter",
          "milliliters": "milliliter", "g": "gramm", "fr": "franken", "litern": "liter", "litres": "liters"}
 CURRENCY = {"£": "pounds", "€": "euros"}
+CURRENCIES = (*CURRENCY.values(), "franken")
 
 
 def _accents(t):
@@ -106,7 +108,7 @@ def _years(words, lang):
     return out
 
 
-def normalise(text, lang, fold_numbers=True):
+def _spelled(text, lang):
     t = _accents(text.lower()).replace("ß", "ss")
     t = t.replace("&", " and " if lang == "en" else " und ")
     t = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", t)
@@ -118,9 +120,11 @@ def normalise(text, lang, fold_numbers=True):
     t = re.sub(r"[^\w\s%]", " ", t)
     t = re.sub(r"(\d)([^\W\d])", r"\1 \2", t)
     words = [VARIANTS.get(w, w) for w in t.split()]
-    words = [UNITS.get(w, w) for w in words]
-    if not fold_numbers:
-        return words
+    return [UNITS.get(w, w) for w in words]
+
+
+def normalise(text, lang):
+    words = _spelled(text, lang)
     if lang == "en":
         words = _english_numbers(words)
     else:
@@ -139,7 +143,7 @@ def normalise(text, lang, fold_numbers=True):
     return words
 
 
-def transcript_words(text, language, fold_numbers=True):
+def _keeping_decimals(text, words_of):
     protected = {}
 
     def decimal(match):
@@ -154,13 +158,18 @@ def transcript_words(text, language, fold_numbers=True):
     text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
     text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
     text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + CURRENCY[m[1]], text)
-    words = [protected.get(word, word) for word in normalise(text, language, fold_numbers)]
-    if not fold_numbers:
-        return words
+    return [protected.get(word, word) for word in words_of(text)]
+
+
+def spelled_words(text, language):
+    return _keeping_decimals(text, lambda kept: _spelled(kept, language))
+
+
+def transcript_words(text, language):
+    words = _keeping_decimals(text, lambda kept: normalise(kept, language))
     result, i = [], 0
     while i < len(words):
-        if (i + 2 < len(words) and words[i].isdigit()
-                and words[i + 1] in ('franken', 'pounds', 'euros')
+        if (i + 2 < len(words) and words[i].isdigit() and words[i + 1] in CURRENCIES
                 and words[i + 2].isdigit() and 0 <= int(words[i + 2]) < 100):
             result.extend((format(Decimal(words[i] + '.' + words[i + 2].zfill(2)).normalize(), 'f'), words[i + 1]))
             i += 3

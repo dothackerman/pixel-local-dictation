@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import meaning
-from accuracy_score.normalization import transcript_words as normalise
+from accuracy_score.normalization import transcript_words
 from stop_wait_sweep import variant as variant_mod
 
 REVISION = 'dictionary-words-v3'
@@ -69,7 +69,7 @@ def align(reference, hypothesis):
 def _listed_words(dictionary, language):
     listed = set()
     for entry in dictionary:
-        words = normalise(entry, language)
+        words = transcript_words(entry, language)
         listed.update(word for word in words if not any(c.isdigit() for c in word))
         if words and not any(c.isdigit() for c in ''.join(words)):
             listed.add(''.join(words))
@@ -77,7 +77,7 @@ def _listed_words(dictionary, language):
 
 
 def score_text(reference, hypothesis, language, dictionary=()):
-    r, h = normalise(reference, language), normalise(hypothesis, language)
+    r, h = transcript_words(reference, language), transcript_words(hypothesis, language)
     alignment = align(r, h)
     listed = _listed_words(dictionary, language)
     strict = listed - STOP_WORDS

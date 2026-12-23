@@ -25,6 +25,13 @@ FORMS = {
         (['twelfth', '12th'], ['thirteenth', '13th']),
         (['fortieth', '40th'], ['fiftieth', '50th']),
         (['four pounds eighty', '4 pounds 80', '£4.80', '4.80 pounds'], ['four pounds ninety', '£4.90']),
+        (['£5 million', 'five million pounds', '5 million pounds'], ['£6 million', 'six million pounds']),
+        (['four pounds and eighty pence', '4 pounds 80 pence', '£4.80'], ['four pounds and ninety pence', '£4.90']),
+        (['three quarters', '3/4'], ['one quarter', '1/4']),
+        (['two and a quarter', '2.25'], ['three and a quarter', '3.25']),
+        (['one point oh five', '1.05'], ['one point oh six', '1.06']),
+        (['nineteen oh five', '1905'], ['nineteen oh six', '1906']),
+        (['twice', 'two times', '2 times'], ['three times', 'thrice', '3 times']),
         (['minus five', '-5', '- 5'], ['minus six', '-6']),
         (['minus seven', '-7'], ['seven', '7']),
     ],
@@ -47,6 +54,11 @@ FORMS = {
         (['zwölfte', '12.'], ['dreizehnte', '13.']),
         (['vierzigste', '40.'], ['fünfzigste', '50.']),
         (['vier Euro achtzig', '4 Euro 80', '€4,80', '4,80 Euro'], ['vier Euro neunzig', '€4,90']),
+        (['€5 Millionen', 'fünf Millionen Euro', '5 Millionen €'], ['€6 Millionen', 'sechs Millionen Euro']),
+        (['vier Euro und achtzig Cent', '4 Euro 80 Cent', '4,80 €'], ['vier Euro und neunzig Cent', '4,90 €']),
+        (['drei Viertel', 'dreiviertel', '3/4'], ['ein Viertel', '1/4']),
+        (['zwei Komma null fünf', '2,05'], ['zwei Komma null sechs', '2,06']),
+        (['zweimal', 'zwei mal', '2 mal'], ['dreimal', 'drei mal', '3 mal']),
         (['minus fünf', '-5', '- 5'], ['minus sechs', '-6']),
         (['minus sieben', '-7'], ['sieben', '7']),
     ],
@@ -64,6 +76,11 @@ CURRENCY_SWAPS = {
             ['four pounds eighty', '4 pounds 80', '£4.80', '4.80 pounds'])],
     'de': [(['vier Euro achtzig', '4 Euro 80', '€4,80', '4,80 Euro'],
             ['vier Franken achtzig', '4 Franken 80', '4,80 Franken'])],
+}
+MARKS = (',', '.', ';', '!', ' –')
+CROSSED = {
+    'en': {'numbers': [('five', '5')], 'names': [('Aster', 'Aster')], 'negations': [('not', 'not'), ('never', 'never')]},
+    'de': {'numbers': [('fünf', '5')], 'names': [('Aster', 'Aster')], 'negations': [('nicht', 'nicht'), ('nie', 'nie')]},
 }
 DICTIONARY = ['Aster', 'euros']
 WORD_FIELDS = ('errors', 'words', 'listed_errors', 'number_format_errors', 'other_errors', 'dictionary_insertions',
@@ -98,13 +115,55 @@ def sentences(seed, language, count, *, changed=False, reworded=False, beside=Fa
         yield (' '.join([*reference, 'home']), ' '.join([*hypothesis, 'home']), kind)
 
 
+def neighbours(seed, language, count, *, changed=False, reworded=False):
+    source = random.Random(f'{seed} neighbours {language}')
+    signed = [form for form in FORMS[language] if form[0][0].startswith('minus')]
+    for index in range(count):
+        forms = [source.choice(FORMS[language]) for _ in range(source.randint(2, 4))]
+        forms[index % 2] = FORMS[language][index % len(FORMS[language])]
+        target = source.randrange(len(forms))
+        reference, hypothesis = [], []
+        for position, (spellings, others) in enumerate(forms):
+            if position:
+                gap = source.choice(('mark', 'word', 'mark and word', 'none'))
+                if gap == 'none' and forms[position] in signed:
+                    gap = 'mark'
+                if 'mark' in gap:
+                    mark = source.choice(MARKS)
+                    reference[-1] += mark
+                    hypothesis[-1] += mark
+                if 'word' in gap:
+                    word = source.choice(FILLERS[language])
+                    reference.append(word)
+                    if not reworded or forms[position] in signed:
+                        hypothesis.append(word)
+                    else:
+                        hypothesis += source.choice(([word], ['zebra'], []))
+            reference.append(source.choice(spellings))
+            hypothesis.append(source.choice(others if changed and position == target else spellings))
+        yield ' '.join(reference), ' '.join(hypothesis), None
+
+
+def crossings(language):
+    for kind, before in CROSSED[language].items():
+        for other, after in CROSSED[language].items():
+            for lost, _ in before:
+                for _, added in after:
+                    if kind != other:
+                        for frame in ('{}', 'home {}', '{} home', 'home {} green'):
+                            yield frame.format(lost), frame.format(added), {kind, other}
+
+
 class MeaningInvariantTests(unittest.TestCase):
-    def assert_counts(self, *, count=200, changed=False, **options):
+    def counts(self, reference, hypothesis, language):
+        result = score.score_text(reference, hypothesis, language, DICTIONARY)
+        return (result['number_value_errors'], result['name_errors'], result['negation_errors'],
+                result['meaning_changing_errors'])
+
+    def assert_counts(self, *, count=200, changed=False, cases=sentences, **options):
         for language in FORMS:
-            for reference, hypothesis, kind in sentences(184, language, count, changed=changed, **options):
-                result = score.score_text(reference, hypothesis, language, DICTIONARY)
-                counts = (result['number_value_errors'], result['name_errors'], result['negation_errors'],
-                          result['meaning_changing_errors'])
+            for reference, hypothesis, kind in cases(184, language, count, changed=changed, **options):
+                counts = self.counts(reference, hypothesis, language)
                 expected = (int(changed), int(kind == 'names'), int(kind == 'negations'), changed + bool(kind))
                 if counts != expected:
                     with self.subTest(reference=reference, hypothesis=hypothesis):
@@ -118,6 +177,37 @@ class MeaningInvariantTests(unittest.TestCase):
         self.assert_counts(changed=True)
         self.assert_counts(changed=True, reworded=True)
 
+    def test_neighbouring_numbers_keep_their_values_at_edges_marks_and_lost_words(self):
+        for changed in (False, True):
+            for reworded in (False, True):
+                self.assert_counts(cases=neighbours, changed=changed, reworded=reworded)
+
+    def test_an_edit_that_crosses_kinds_counts_under_each_kind_and_once_in_the_total(self):
+        for language in CROSSED:
+            for reference, hypothesis, kinds in crossings(language):
+                with self.subTest(reference=reference, hypothesis=hypothesis):
+                    self.assertEqual(self.counts(reference, hypothesis, language),
+                                     (*(int(kind in kinds) for kind in ('numbers', 'names', 'negations')), 1))
+
+    def test_a_word_lost_between_two_numbers_changes_no_value_unless_they_were_written_as_one(self):
+        for language, reference, hypothesis, expected in [
+            ('en', 'twenty apples five pears', 'twenty five pears', 0),
+            ('en', 'twenty apples five pears', '20 5 pears', 0),
+            ('en', 'twenty apples five pears', '25 pears', 2),
+            ('de', 'hundert Birnen zwanzig Äpfel', 'hundert zwanzig Äpfel', 0),
+        ]:
+            with self.subTest(reference=reference, hypothesis=hypothesis):
+                self.assertEqual(self.counts(reference, hypothesis, language)[0], expected)
+
+    def test_any_run_of_number_words_and_marks_equals_itself(self):
+        source = random.Random(184)
+        for language, forms in FORMS.items():
+            words = sorted({word for spellings, _ in forms for spelling in spellings for word in spelling.split()})
+            for _ in range(300):
+                text = ' '.join(source.choices([*words, *MARKS, 'Aster', 'home'], k=8))
+                with self.subTest(text=text):
+                    self.assertEqual(self.counts(text, text, language), (0, 0, 0, 0))
+
     def test_a_listed_term_or_negation_beside_a_number_phrase_still_counts(self):
         self.assert_counts(beside=True)
         self.assert_counts(beside=True, changed=True)
@@ -130,6 +220,10 @@ class MeaningInvariantTests(unittest.TestCase):
     def test_reviewed_examples(self):
         for reference, hypothesis, expected in [
             ('I paid 4 euros 80 today', 'I paid 4 pounds 80 today', (0, 1, 1)),
+            ('In twenty twenty, five people came', 'In 2020, five people came', (0, 0, 0)),
+            ('I counted twenty. Five were red', 'I counted 20. 5 were red', (0, 0, 0)),
+            ('It cost £5 million', 'It cost five million pounds', (0, 0, 0)),
+            ('Take 5 pills', 'Take Aster pills', (1, 1, 1)),
             ('We measured three point five yesterday five today and seven tomorrow',
              'We measured 3.5 overnight 5 today and 8 tomorrow', (1, 0, 1)),
         ]:
@@ -183,12 +277,12 @@ class MeaningWorkTests(unittest.TestCase):
 
 
 PINNED_TOTALS = {
-    'errors': 3396, 'words': 9145, 'listed_errors': 274,
-    'number_format_errors': 634, 'other_errors': 2488, 'dictionary_insertions': 0,
-    'dictionary_substitutions': 398, 'strict_listed_errors': 274, 'strict_dictionary_insertions': 0,
-    'strict_dictionary_substitutions': 398,
+    'errors': 3672, 'words': 9329, 'listed_errors': 318,
+    'number_format_errors': 714, 'other_errors': 2640, 'dictionary_insertions': 12,
+    'dictionary_substitutions': 404, 'strict_listed_errors': 318, 'strict_dictionary_insertions': 12,
+    'strict_dictionary_substitutions': 404,
 }
-PINNED_DIGEST = 'e9bcb29e7db921095a7e7779dc2275138e8b24979b15d4044d5392a60bb085b9'
+PINNED_DIGEST = '0b73805b88bf4b632a6445f95033aa936fbd9d76d35684f071fe3494c1d68e58'
 
 
 if __name__ == '__main__':
