@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from quality import gradle, gradle_environment, jvm_environment, preparation_problem, staged_errors, test_environment
+from quality import gradle, gradle_environment, jvm_environment, main, preparation_problem, staged_errors, test_environment
 
 
 class StagedQualityTests(unittest.TestCase):
@@ -36,6 +36,111 @@ class StagedQualityTests(unittest.TestCase):
             self.assertEqual(staged_errors(root), [])
             (root / 'tools/test_new.py').write_text('new test')
             self.assertTrue(staged_errors(root))
+
+
+class GradleSkipTests(unittest.TestCase):
+    passing = 'import unittest\n\n\nclass Pass(unittest.TestCase):\n    def test_pass(self):\n        pass\n'
+
+    def setUp(self):
+        StagedQualityTests.setUp(self)
+        os.environ.pop('GRADLE_USER_HOME', None)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git('init', '-q')
+        self.write('.gitignore', '.gradle/\n__pycache__/\n')
+        for folder in ('checks', 'tools', 'eval'):
+            self.write(f'{folder}/test_{folder}_fixture.py', self.passing)
+        self.write('.gradle/robolectric/android-all-instrumented-test.jar', '')
+        (self.root / '.gradle/home').mkdir()
+        self.git('add', '-A')
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x')
+        self.builds = []
+
+    def git(self, *arguments):
+        subprocess.run(['git', *arguments], cwd=self.root, check=True)
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def stage(self, *names):
+        for name in names:
+            self.write(name, self.passing)
+        self.git('add', '--', *names)
+
+    def gate(self, *arguments):
+        out = io.StringIO()
+        saved = os.dup(2)
+        self.addCleanup(os.close, saved)
+        with open(os.devnull, 'w') as devnull:
+            os.dup2(devnull.fileno(), 2)
+            try:
+                with redirect_stdout(out):
+                    code = main(list(arguments), self.root, lambda root, environment: self.builds.append(root) or 0)
+            finally:
+                os.dup2(saved, 2)
+        return code, out.getvalue()
+
+    def test_an_eval_only_change_skips_gradle_and_says_why(self):
+        self.stage('eval/score.py')
+        code, out = self.gate('--staged')
+        self.assertEqual((code, self.builds), (0, []))
+        self.assertIn('skipped Gradle and the build marker check: no build input is staged', out)
+
+    def test_markdown_outside_the_build_inputs_skips_gradle(self):
+        self.stage('README.md', 'eval/GLOSSARY.md', 'docs/a.md')
+        self.assertEqual((self.gate('--staged')[0], self.builds), (0, []))
+
+    def test_every_build_input_runs_gradle(self):
+        for name in ('app/GLOSSARY.md', 'app/src/main/kotlin/A.kt', 'gradle/libs.toml', 'build.gradle.kts',
+                     'settings.gradle.kts', 'gradle.properties', 'tools/build_marker.py'):
+            with self.subTest(name):
+                self.stage('eval/score.py', name)
+                self.builds.clear()
+                code, out = self.gate('--staged')
+                self.assertEqual((code, self.builds), (0, [self.root]))
+                self.assertNotIn('skipped', out)
+                self.git('reset', '-q', '--hard')
+
+    def test_the_wrapper_script_and_the_files_that_define_the_gradle_run_run_gradle(self):
+        for name in ('gradlew', 'checks/quality.py', 'checks/prepare_checkout.py'):
+            with self.subTest(name):
+                self.stage(name)
+                self.builds.clear()
+                self.gate('--staged')
+                self.assertEqual(self.builds, [self.root])
+                self.git('reset', '-q', '--hard')
+
+    def test_a_build_input_moved_out_of_the_app_runs_gradle(self):
+        self.stage('app/notes.md')
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'y')
+        self.git('mv', 'app/notes.md', 'notes.md')
+        self.gate('--staged')
+        self.assertEqual(self.builds, [self.root])
+
+    def test_without_staged_the_whole_gate_runs(self):
+        self.stage('eval/score.py')
+        self.assertEqual((self.gate()[0], self.builds), (0, [self.root]))
+
+    def test_a_skipping_commit_still_runs_every_python_test_folder(self):
+        for folder in ('checks', 'tools', 'eval'):
+            with self.subTest(folder):
+                self.stage(f'{folder}/test_broken.py')
+                self.write(f'{folder}/test_broken.py', self.passing.replace('        pass\n', '        self.fail()\n'))
+                self.git('add', '-A')
+                self.assertEqual((self.gate('--staged')[0], self.builds), (1, []))
+                self.git('reset', '-q', '--hard')
+
+
+class HelpTests(unittest.TestCase):
+    def test_help_names_the_comment_ban_and_how_the_eval_tests_run(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            main(['--help'])
+        self.assertIn('Comments and docstrings in Python or Kotlin source are refused', out.getvalue())
+        self.assertIn('PYTHONPATH=eval', out.getvalue())
 
 
 class PreparationTests(unittest.TestCase):
