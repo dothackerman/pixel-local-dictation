@@ -49,7 +49,7 @@ class TakeTranscriber(
     @Volatile var decodedSamples = 0L
         private set
 
-    fun pauses(): List<Long> = segmenter.pauses()
+    fun drainPauses(): List<Long> = segmenter.drainPauses()
 
     fun timelineSnapshot(phase: TracePhase, scheduledNs: Long? = null) = synchronized(stateLock) {
         timeline?.emit(TimelineEvent(phase, active = active, queued = queued, scheduledNs = scheduledNs))

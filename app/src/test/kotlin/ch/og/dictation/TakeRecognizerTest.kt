@@ -61,7 +61,7 @@ class TakeRecognizerTest {
             override val observer: TimelineObserver? = null
             override fun finished(result: TakeResult, pcm: ByteArray, receipt: TakeReceipt) {}
         }, RecordingFeedback(), {}, {}, direct, false, {})
-        return openTake(start, Recorder { microphone }, engine, { HistoryStore(File(folder.root, "history")) }, direct)
+        return openTake(start, Recorder { microphone }, engine, { HistoryStore(File(folder.root, "history")) }, direct, {})
     }
 
     private fun recognizerOfATake(engine: Engine): String? {

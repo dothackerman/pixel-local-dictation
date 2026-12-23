@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class TakeRecordingTest {
+class TakeRecordOfResultTest {
     private val result = TakeResult(TakeOutcome.COMPLETED, "words",
         mapOf(TracePhase.STOP_REQUESTED to 5_000_000_000L, TracePhase.COMMIT_ACCEPTED to 6_500_000_000L),
         commitAccepted = true,

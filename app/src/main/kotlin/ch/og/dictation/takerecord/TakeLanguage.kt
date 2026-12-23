@@ -12,7 +12,9 @@ private val ENGLISH = words(
         "about as by he she our their them then than when where why which who today tomorrow",
 )
 
-private val WORD = Regex("""[\p{L}']+""")
+private val WORD = Regex("""[\p{L}'-]+""")
+
+private const val WORDS_THAT_MAKE_IT_CLEAR = 2
 
 private fun words(list: String) = list.split(' ').toSet()
 
@@ -23,12 +25,12 @@ enum class TakeLanguage(val recorded: String) {
 
     companion object {
         fun of(text: String?): TakeLanguage? {
-            val said = WORD.findAll(text.orEmpty().lowercase().replace('’', '\'')).map { it.value }.toList()
-            val german = said.count { word -> word in GERMAN || word.any { it in "äöü" } }
+            val said = WORD.findAll(text.orEmpty().lowercase().replace('’', '\'')).map { it.value }.toSet()
+            val german = said.count { it in GERMAN }
             val english = said.count { it in ENGLISH }
             return when {
-                german > english -> DE
-                english > german -> EN
+                german >= WORDS_THAT_MAKE_IT_CLEAR && english == 0 -> DE
+                english >= WORDS_THAT_MAKE_IT_CLEAR && german == 0 -> EN
                 else -> null
             }
         }

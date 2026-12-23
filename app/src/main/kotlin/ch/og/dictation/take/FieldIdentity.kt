@@ -18,11 +18,9 @@ class FieldIdentity(
     val selValid: Boolean get() = initialSelStart >= 0
     private val hasId: Boolean get() = fieldId > 0
 
-    fun targetApp(): TargetApp? {
-        val asksNotToBeLearned = (imeOptions and EditorBits.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
-        return if (asksNotToBeLearned || EditorRetentionPolicy.classify(inputType, imeOptions).positivelyPrivate) TargetApp.PRIVATE
+    fun targetApp(): TargetApp? =
+        if (EditorRetentionPolicy.asksNotToBeLearned(EditorRetentionPolicy.classify(inputType, imeOptions), imeOptions)) TargetApp.PRIVATE
         else TargetApp.named(packageName)
-    }
 
     fun isSameFieldAs(start: FieldIdentity?): Boolean {
         if (start == null || typeNull || start.typeNull || !selValid || !start.selValid) return false

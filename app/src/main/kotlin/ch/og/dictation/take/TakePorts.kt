@@ -7,6 +7,7 @@ import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
 import ch.og.dictation.panel.PanelFrame
 import ch.og.dictation.takerecord.ConfigurationLabel
+import ch.og.dictation.takerecord.TakeRecords
 import java.util.concurrent.Executor
 
 interface TakeHost {
@@ -50,6 +51,7 @@ class OpenedTake(
     val session: TakeSession,
     val history: HistoryTakeOutput,
     val receipt: TakeReceipt,
+    val records: TakeRecords,
 )
 
 interface TakeReceipt {

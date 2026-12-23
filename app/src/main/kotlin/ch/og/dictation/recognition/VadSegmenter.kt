@@ -40,7 +40,7 @@ class VadSegmenter(private val v: Variant, private val vadModel: ModelFiles) : S
         }
     }
 
-    override fun pauses(): List<Long> {
+    override fun drainPauses(): List<Long> {
         vad?.let {
             it.flush()
             drain(it) {}

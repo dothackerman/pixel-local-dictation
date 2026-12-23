@@ -47,15 +47,17 @@ History keeps ordinary-field transcripts on this device until you delete them. Y
 
 Audio stays in memory and is discarded after the take; the release build never writes it to storage. Benchmark recording exists only in the lab build used for phone tests, opt-in and visibly marked. Model downloads are separate from on-device inference.
 
-Every take, cancelled and discarded ones included, leaves one **Take record**: a JSON line (schema `dictation.usage/1`) in a monthly file in app-private storage, excluded from backup and device transfer. It holds no words and no audio:
+Each take, cancelled and discarded ones included, leaves one **Take record**: a JSON line (schema `dictation.usage/1`) in a monthly file in app-private storage, excluded from backup and device transfer. It holds no words and no audio:
 
-- the hour of the take with its timezone, never minutes or seconds;
+- the hour the take started, with its timezone, never minutes or seconds;
 - audio length, and the number and lengths of the pauses the voice detector found (seconds);
-- language, `de` or `en`, guessed from common words of the transcript, or null when it shows neither;
+- language, `de` or `en`, only when the transcript holds at least two different common words of one and none of the other, else null; a discarded take has none;
 - the target app’s package name, or `private` for password and no-personalized-learning fields;
 - Stop wait, and the audio still undecoded at Stop (seconds);
 - outcome: `stop` (Stop was pressed), `discard` (Discard take) or `cancel` (ended with neither, for example because the phone locked);
 - whether the text was inserted, and the configuration the take ran on (the recognizer label described below).
+
+A take leaves no record when the app’s process dies before it ends, when its start fails before recording is set up, or when the record cannot be written (the log then says so).
 
 A Take record leaves the phone only by the owner’s pull, and this version offers none. The [field register](app/src/main/kotlin/ch/og/dictation/takerecord/TakeRecordField.kt) names the question each field answers and how long it is to be kept (three months); this version removes no record files.
 

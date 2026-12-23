@@ -28,7 +28,7 @@ class ReleaseTakeRecordTest {
     private val marker = "Quittenmarker"
     private var recognizerFails = false
     private val bench = TakeBench(perTakeMicrophones = true, recognize = {
-        val said = "Ich nenne $marker"
+        val said = "Ich nenne dir $marker"
         if (recognizerFails) error(said) else said
     })
 
@@ -56,7 +56,7 @@ class ReleaseTakeRecordTest {
     }
 
     @Test fun theWordsOfATakeReachNoRecordFileAndNoSystemLog() {
-        val inputs = List(4) { FakeMicrophone() }
+        val inputs = List(5) { FakeMicrophone() }
         bench.plug(*inputs.toTypedArray())
         bench.open(bench.editor(pkg = "org.example.chat"))
         take(inputs[0], 1) { press(R.id.microphone) }
@@ -68,15 +68,22 @@ class ReleaseTakeRecordTest {
         bench.unlock(bench.editor(pkg = "org.example.chat"))
         bench.press(R.id.microphone)
         take(inputs[3], 4) { press(R.id.microphone) }
+        recognizerFails = false
+        bench.accepts = false
+        bench.press(R.id.microphone)
+        take(inputs[4], 5) { press(R.id.microphone) }
 
-        assertEquals(listOf("stop", "discard", "cancel", "stop"), records().map { it.getString("take.outcome") })
-        assertEquals("the first take's words were inserted", listOf("Ich nenne $marker"), bench.firstField.values.single().inserted)
+        assertEquals(listOf("stop", "discard", "cancel", "stop", "stop"), records().map { it.getString("take.outcome") })
+        assertEquals(listOf(true, false, false, false, false), records().map { it.getBoolean("take.insertion.succeeded") })
+        assertEquals("the first and the refused take's words reached the field", List(2) { "Ich nenne dir $marker" },
+            bench.firstField.values.single().inserted.map { it.trim() })
         assertEquals("de", records().first().getString("language"))
         for (file in recordFiles()) {
             val text = file.readText()
-            assertTrue(text, marker !in text && "nenne" !in text)
+            assertTrue(text, !text.contains(marker, ignoreCase = true) && !text.contains("nenne", ignoreCase = true))
         }
         assertTrue(logged(), "RECORDING_STARTED" in logged() && "TAKE_FAILED" in logged())
-        assertTrue(logged().lines().filter { marker in it }.toString(), marker !in logged())
+        assertTrue(logged().lines().filter { it.contains(marker, ignoreCase = true) }.toString(),
+            !logged().contains(marker, ignoreCase = true))
     }
 }

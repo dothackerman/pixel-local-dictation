@@ -58,7 +58,7 @@ _Avoid_: bias score, hotword score
 ## Usage and corpus
 
 **Take record**:
-The facts about one **Take** without any of its words or audio: when it happened (to the hour), length, pauses, language, target app, **Stop wait** and outcome.
+The facts about one **Take** without any of its words or audio: when it started (to the hour), length, pauses, language, target app, **Stop wait**, audio not yet decoded at Stop, outcome, whether insertion succeeded and the configuration.
 _Avoid_: telemetry, usage log, receipt
 
 **Corpus collection**:

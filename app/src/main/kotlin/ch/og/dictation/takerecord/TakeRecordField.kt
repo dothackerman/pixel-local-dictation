@@ -15,7 +15,7 @@ enum class TakeRecordField(
     val value: (TakeRecord, OffsetDateTime) -> Any?,
 ) {
     SCHEMA("schema", null, MONTHS, "Which layout does this line have?", { _, _ -> SCHEMA_VERSION }),
-    TIME("time", null, MONTHS, "In which hour was the Take made?",
+    TIME("time", null, MONTHS, "In which hour did the Take start?",
         { _, hour -> DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(hour) }),
     DURATION("take.duration", "s", MONTHS, "How long are real Takes?",
         { record, _ -> record.durationSeconds }),
@@ -23,7 +23,9 @@ enum class TakeRecordField(
         { record, _ -> record.pauseSeconds.size }),
     PAUSE_DURATIONS("take.pause.durations", "s", MONTHS, "How long are the pauses a Take can be cut at?",
         { record, _ -> JSONArray(record.pauseSeconds) }),
-    LANGUAGE("language", null, MONTHS, "Which language was dictated?",
+    LANGUAGE("language", null, MONTHS,
+        "Which language was dictated? Written only when clear: at least two different listed words of one language " +
+            "and none of the other, else null. A discarded Take has none.",
         { record, _ -> record.language?.recorded }),
     TARGET_APP("take.target_app", null, MONTHS, "Which apps are dictated into?",
         { record, _ -> record.targetApp?.recorded }),

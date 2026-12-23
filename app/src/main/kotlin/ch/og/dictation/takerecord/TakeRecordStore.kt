@@ -1,20 +1,48 @@
 package ch.og.dictation.takerecord
 
 import java.io.File
+import java.io.RandomAccessFile
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.Executor
 import org.json.JSONObject
 
 private val MONTH = DateTimeFormatter.ofPattern("yyyy-MM")
 
-class TakeRecordStore(private val root: File, private val clock: Clock) : TakeRecords {
-    override fun keep(record: TakeRecord) {
+class TakeRecordStore(
+    private val root: File,
+    private val clock: Clock,
+    private val io: Executor,
+    private val onFailure: (Exception) -> Unit,
+) {
+    fun takeStarting(): TakeRecords {
         val hour = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.HOURS)
+        return TakeRecords { record ->
+            io.execute { try { append(record, hour) } catch (e: Exception) { onFailure(e) } }
+        }
+    }
+
+    private fun append(record: TakeRecord, hour: OffsetDateTime) {
         val line = JSONObject()
         for (field in TakeRecordField.entries) line.put(field.key, field.value(record, hour) ?: JSONObject.NULL)
         root.mkdirs()
-        File(root, "take-records-${MONTH.format(hour)}.jsonl").appendText("$line\n")
+        RandomAccessFile(File(root, "take-records-${MONTH.format(hour)}.jsonl"), "rw").use { file ->
+            val end = file.endOfLastWholeLine()
+            file.setLength(end)
+            file.seek(end)
+            file.write("$line\n".toByteArray())
+        }
     }
+}
+
+private fun RandomAccessFile.endOfLastWholeLine(): Long {
+    var end = length()
+    while (end > 0) {
+        seek(end - 1)
+        if (read() == '\n'.code) break
+        end--
+    }
+    return end
 }

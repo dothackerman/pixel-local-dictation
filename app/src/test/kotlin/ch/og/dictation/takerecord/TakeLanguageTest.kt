@@ -4,28 +4,62 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TakeLanguageTest {
-    private fun languageOf(vararg texts: String?) = texts.map { TakeLanguage.of(it)?.recorded }
+    private fun assertEach(expected: String?, vararg texts: String?) =
+        assertEquals(texts.map { it to expected }, texts.map { it to TakeLanguage.of(it)?.recorded })
 
-    @Test fun germanDictationIsDe() {
-        assertEquals(listOf("de", "de", "de", "de", "de"), languageOf(
-            "Ich komme morgen um acht.",
-            "Kannst du mir bitte die Datei schicken?",
-            "Genau.",
-            "Schöne Grüsse",
-            "Ich habe den Pull Request für das Backend gemerged, the rest is fine.",
-        ))
-    }
+    @Test fun aGermanTakeIsDe() = assertEach("de",
+        "Ich komme morgen um acht.",
+        "Das ist nicht mein Problem.",
+        "Kannst du mir bitte die Datei schicken?",
+        "Nein, danke.",
+        "Der Pull Request ist gemerged und deployed.",
+    )
 
-    @Test fun englishDictationIsEn() {
-        assertEquals(listOf("en", "en", "en", "en"), languageOf(
-            "I will send it to you tomorrow.",
-            "Can you please check the build in Zürich?",
-            "Thanks.",
-            "I'm on my way",
-        ))
-    }
+    @Test fun anEnglishTakeIsEn() = assertEach("en",
+        "I will send it to you tomorrow.",
+        "Can you check the build in Zürich?",
+        "Thank you.",
+        "I'm on my way",
+        "Ask Jürgen if he has the key.",
+    )
 
-    @Test fun textThatShowsNeitherLanguageHasNone() {
-        assertEquals(listOf(null, null, null, null, null), languageOf(null, "", "Okay.", "2026", "Quittenmarker Server"))
-    }
+    @Test fun aTakeTooShortToTellHasNone() = assertEach(null,
+        "Okay.",
+        "Genau.",
+        "Thanks.",
+        "Ja, ja.",
+        "No, no.",
+        "Bis morgen.",
+        "Sounds good.",
+        "Schöne Grüsse",
+        "To-do.",
+    )
+
+    @Test fun aTakeMixingBothLanguagesHasNone() = assertEach(null,
+        "Hello Thomas, Termin verschoben",
+        "Das Release is on hold.",
+        "Ich habe gesagt, it is done.",
+        "Please check, das ist wichtig.",
+        "Es que no, señor.",
+    )
+
+    @Test fun aTakeOfNamesAloneHasNone() = assertEach(null,
+        "Call Jürgen.",
+        "MIT researchers",
+        "Jürgen Müller",
+        "Simon and Garfunkel",
+        "Bang und Olufsen",
+        "Die Hard",
+        "Björk, Zoë",
+    )
+
+    @Test fun aTakeOfNumbersAloneHasNone() = assertEach(null,
+        "2026",
+        "42, 17 und 3",
+        "Zwölf Uhr dreissig.",
+        "Twenty-three.",
+        "3.14",
+        "",
+        null,
+    )
 }

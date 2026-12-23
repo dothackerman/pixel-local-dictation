@@ -34,7 +34,6 @@ import ch.og.dictation.take.TakeOpener
 import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.TakeScheduler
 import ch.og.dictation.takerecord.TakeRecordStore
-import ch.og.dictation.takerecord.TakeRecords
 import android.Manifest
 import android.view.KeyEvent
 import android.view.Display
@@ -125,7 +124,10 @@ class DictationImeService : InputMethodService() {
     private val opener = TakeOpener { start ->
         val wiring = this.wiring
         val historyRoot = wiring.storage.historyRoot
-        openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor)
+        val records = TakeRecordStore(wiring.storage.takeRecordsRoot, Clock.systemDefaultZone(), HistoryIo.executor) {
+            Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = it)
+        }.takeStarting()
+        openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor, records)
     }
 
     private val rotations = object : RotationCounter {
@@ -147,18 +149,7 @@ class DictationImeService : InputMethodService() {
         override fun record(event: LogEvent, failure: Throwable?) { Diagnostics.log(event, failure = failure) }
     }
 
-    private val records = TakeRecords { record ->
-        val root = wiring.storage.takeRecordsRoot
-        HistoryIo.executor.execute {
-            try {
-                TakeRecordStore(root, Clock.systemDefaultZone()).keep(record)
-            } catch (e: Exception) {
-                Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = e)
-            }
-        }
-    }
-
-    private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, MicrophoneOwner, log, records)
+    private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, MicrophoneOwner, log)
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {

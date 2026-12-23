@@ -2,10 +2,14 @@ package ch.og.dictation.takerecord
 
 import ch.og.dictation.R
 import ch.og.dictation.TakeBench
+import ch.og.dictation.storage.Storage
+import ch.og.dictation.take.ROTATION_HOLD_GAP_MS
+import ch.og.dictation.take.ROTATION_SETTLE_MS
 import android.text.InputType
 import android.view.Surface
 import android.view.inputmethod.EditorInfo
 import java.io.File
+import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -179,6 +183,54 @@ class TakeRecordTest {
             step("text prepared") { finish() }
         }
         assertEquals("private", records().single().getString("take.target_app"))
+    }
+
+    @Test fun aTakeKeepsItsRecordWhereItsOpeningSaid() {
+        val other = Files.createTempDirectory("other-storage").toFile()
+        with(bench) {
+            recording()
+            wiring.set { it.with(storage = Storage.under(other)) }
+            step("Stop") { press(R.id.microphone) }
+            step("microphone released") { releaseMicrophone() }
+            step("text prepared") { finish() }
+        }
+        assertEquals("stop", records().single().getString("take.outcome"))
+        assertEquals(false, File(other, "no_backup/take-records").exists())
+        other.deleteRecursively()
+    }
+
+    private fun TakeBench.stoppedAfterTurningOnto(info: EditorInfo, stopFirst: Boolean = false, settled: Boolean = false) {
+        open(editor(pkg = "org.example.chat"))
+        step("speech") { speak() }
+        if (stopFirst) step("Stop") { press(R.id.microphone) }
+        step("turn onto another field") { rotate(Surface.ROTATION_90, info) }
+        if (settled) step("the panel settles") { advance(ROTATION_SETTLE_MS) }
+        if (!stopFirst) step("Stop") { press(R.id.microphone) }
+        step("any hold runs out") { advance(ROTATION_HOLD_GAP_MS) }
+        step("microphone released") { releaseMicrophone() }
+        step("text prepared") { finish() }
+    }
+
+    @Test fun aTakeThatRotatesIntoAFieldThatAsksNotToBeLearnedFromRecordsTheTargetAppAsPrivate() {
+        val info = bench.editor(pkg = "org.example.chat").apply { imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+        bench.stoppedAfterTurningOnto(info)
+        assertEquals("private", records().single().getString("take.target_app"))
+        assertEquals(0, bench.historyRows().size)
+    }
+
+    @Test fun aPrivateFieldMetInTheStopWaitRecordsTheTargetAppAsPrivate() {
+        bench.stoppedAfterTurningOnto(bench.editor(privateField = true, pkg = "org.example.chat"), stopFirst = true)
+        assertEquals("private", records().single().getString("take.target_app"))
+        assertEquals(0, bench.historyRows().size)
+    }
+
+    @Test fun aFieldHistoryCannotClassifyForgetsTheWordsButDidNotAskForTheAppToBeForgotten() {
+        val info = bench.editor(pkg = "org.example.chat").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        bench.stoppedAfterTurningOnto(info, settled = true)
+        assertEquals("org.example.chat", records().single().getString("take.target_app"))
+        assertEquals(0, bench.historyRows().size)
     }
 
     private fun recordOfATakeSaying(said: String): JSONObject {

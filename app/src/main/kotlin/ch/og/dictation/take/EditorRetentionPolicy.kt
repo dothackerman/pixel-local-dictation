@@ -21,6 +21,9 @@ object EditorRetentionPolicy {
         EditorBits.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT,
     )
 
+    fun asksNotToBeLearned(retention: EditorRetention, imeOptions: Int = 0): Boolean =
+        retention.positivelyPrivate || (imeOptions and EditorBits.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+
     fun classify(inputType: Int?, imeOptions: Int): EditorRetention {
         if (inputType == null) return EditorRetention.NO_EDITOR
         if ((inputType and EditorBits.TYPE_MASK_CLASS) == EditorBits.TYPE_NULL) return EditorRetention.NO_EDITOR

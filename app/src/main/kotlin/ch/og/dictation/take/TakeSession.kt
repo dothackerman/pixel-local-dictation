@@ -350,7 +350,7 @@ class TakeSession internal constructor(
     }
 
     private fun heard(): TakeAudio = synchronized(audioLock) {
-        TakeAudio(capturedSamples, runCatching { take?.pauses() }.getOrNull().orEmpty(),
+        TakeAudio(capturedSamples, runCatching { take?.drainPauses() }.getOrNull().orEmpty(),
             decodedAtStop?.let { capturedSamples - it })
     }
 

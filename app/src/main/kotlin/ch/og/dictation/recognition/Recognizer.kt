@@ -18,7 +18,7 @@ class Chunk(
 interface Segmenter {
     fun accept(samples: FloatArray): List<Chunk>
     fun flush(): List<Chunk>
-    fun pauses(): List<Long> = emptyList()
+    fun drainPauses(): List<Long> = emptyList()
     fun reset()
 }
 

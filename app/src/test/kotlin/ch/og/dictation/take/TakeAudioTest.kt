@@ -16,7 +16,7 @@ class TakeAudioTest {
     private val segments = object : Segmenter {
         override fun accept(samples: FloatArray) = listOf(Chunk(samples, true))
         override fun flush() = emptyList<Chunk>()
-        override fun pauses() = if (reset) emptyList() else listOf(12_800L, 20_000L)
+        override fun drainPauses() = if (reset) emptyList() else listOf(12_800L, 20_000L)
         override fun reset() { reset = true }
     }
 

@@ -18,6 +18,9 @@ import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.panel.PanelChoice
 import ch.og.dictation.panel.PanelFrame
 import ch.og.dictation.recognition.Engine
+import ch.og.dictation.takerecord.TakeRecord
+import ch.og.dictation.takerecord.TakeRecordOutcome
+import ch.og.dictation.takerecord.TakeRecords
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -161,6 +164,8 @@ class TakeControllerTest {
         passThroughSegments(onFlush = { flushes.incrementAndGet() })) { if (decodeFails) error("synthetic decode failure") else "word" }
     private var opened = 0
     private var recorderFails = false
+    private var captureEnd: () -> Unit = {}
+    private val kept = mutableListOf<TakeRecord>()
     private val outputs = mutableListOf<TakeOutput>()
     private var heard = ""
     private val engine = Engine.prepared(runtime)
@@ -172,13 +177,14 @@ class TakeControllerTest {
         val listening = object : TakeOutput by start.output {
             override fun preview(text: String) { heard = text }
         }
+        captureEnd = start.onInterrupted
         openTake(TakeStart(listening, start.trace, start.feedback, start.onStarted, start.onInterrupted,
             start.executor, start.retentionEligible, start.notice), Recorder { input }, engine, { HistoryStore(File(folder, "history")) },
-            Executor { if (holdHistory) heldHistory.add(it) else it.run() })
+            Executor { if (holdHistory) heldHistory.add(it) else it.run() }, TakeRecords { kept += it })
     }
     private val controllers = mutableMapOf<TakeController, Boolean>()
     private fun controllerOn(host: Host) =
-        TakeController(host, scheduler, opener, EditorPort { live }, diagnostics, rotations, MicrophoneOwner, log, {}).also { controllers[it] = false }
+        TakeController(host, scheduler, opener, EditorPort { live }, diagnostics, rotations, MicrophoneOwner, log).also { controllers[it] = false }
     private val controller = controllerOn(host)
 
     @get:Rule val owner = FreeMicrophoneOwner()
@@ -1058,6 +1064,17 @@ class TakeControllerTest {
         awaitDiscardFinal()
         assertIdlePanel()
         assertEquals(0, host.panelRequests)
+    }
+
+    @Test fun aStopChosenFromThePauseAfterTheCaptureEndedIsRecordedAsStop() {
+        recordingWithSpeech()
+        controller.cancelAndReturn()
+        captureEnd()
+        controller.chooseStop()
+        awaitTakeEnded()
+        await { kept.isNotEmpty() }
+        assertEquals(TakeRecordOutcome.STOP, kept.single().outcome)
+        assertNothingWritten()
     }
 
     @Test fun discardInAPrivateFieldIsFinalAtOnceAndKeepsThePrivateLine() {

@@ -30,7 +30,6 @@ class TakeController(
     private val rotations: RotationCounter,
     private val microphone: TakeMicrophone,
     private val log: TakeLog,
-    private val records: TakeRecords,
 ) {
     companion object {
         const val CONFIRM_DELAY_MS = 100L
@@ -55,6 +54,7 @@ class TakeController(
         var history: HistoryTakeOutput? = null
         var pendingConfirm: PendingConfirm? = null
         var receipt: TakeReceipt = TakeReceipt.None
+        var takeRecords: TakeRecords? = null
         private var attempted = false
         var field: FieldIdentity? = null
         var connection: EditorConnection? = null
@@ -100,7 +100,7 @@ class TakeController(
             val lateLook = pendingConfirm != null && !result.interrupted && result.outcome == TakeOutcome.COMMIT_REJECTED
             if (!lateLook) diagnostics.terminal(result.outcome, number)
             trace.finished(result, pcm, receipt)
-            if (!(lateLook && live)) keepRecord(this, result, inserted = result.commitAccepted == true)
+            if (!(lateLook && live)) writeTakeRecord(this, result, inserted = result.commitAccepted == true)
             ifLive(Unit) { takeFinished(this, result); return }
             outcomeIn(this)
         }
@@ -234,7 +234,7 @@ class TakeController(
             EditorDecision.REVOKE_AUTHORITY -> {
                 rotationHold.authorityRevoked(granted = latest?.authority != null)
                 revokeAuthority()
-                if (event == EditorEvent.INPUT_START && editorRetention.positivelyPrivate) excludeTakeFromHistory()
+                if (event == EditorEvent.INPUT_START && editorRetention.positivelyPrivate) excludeFromHistoryAndHidePrivateApp()
                 enterRotationHold(event)
             }
             EditorDecision.INTERRUPT -> interruptTake()
@@ -296,7 +296,7 @@ class TakeController(
     private fun rotationSettled() {
         if (rotationHold.inEpisode) rotationEvent(RotationEvent.HOLD_SETTLED)
         rotationHold.settle()
-        if (takeActive && !interrupted && editorRetention.excludesSettledTake) excludeTakeFromHistory()
+        if (takeActive && !interrupted && editorRetention.excludesSettledTake) excludeFromHistoryAndHidePrivateApp()
         restoreAfterRotation()
     }
 
@@ -309,13 +309,13 @@ class TakeController(
         val record = latest ?: return
         record.recordingToken = session.token()
         if (rotationHold.authorityReturnsWithPanel && stopWait && !interrupted) record.authority = record.recordingToken
-        if (editorRetention.positivelyPrivate) excludeTakeFromHistory()
+        if (editorRetention.positivelyPrivate) excludeFromHistoryAndHidePrivateApp()
         if (rotationHold.panelReturned() && !interrupted && !stopWait && choice == null) setRingLive(true)
         settleAfterRotation()
     }
 
-    private fun excludeTakeFromHistory() {
-        if (editorRetention.positivelyPrivate) latest?.targetApp = TargetApp.PRIVATE
+    private fun excludeFromHistoryAndHidePrivateApp() {
+        if (EditorRetentionPolicy.asksNotToBeLearned(editorRetention)) latest?.targetApp = TargetApp.PRIVATE
         if (takeRetentionEligible != true) return
         takeRetentionEligible = false
         latest?.takeSession?.excludeFromHistory()
@@ -389,7 +389,7 @@ class TakeController(
             record.field = host.currentField()
             record.connection = editor.live()
             record.appPackage = editorPackage
-            record.targetApp = if (editorRetention.positivelyPrivate) TargetApp.PRIVATE else record.field?.targetApp()
+            record.targetApp = if (EditorRetentionPolicy.asksNotToBeLearned(editorRetention)) TargetApp.PRIVATE else record.field?.targetApp()
             val retentionEligible = editorRetentionEligible
             takeRetentionEligible = retentionEligible
             render()
@@ -419,6 +419,7 @@ class TakeController(
             }, executor = scheduler.executor, retentionEligible = retentionEligible, notice = { recordHistoryNotice(it) }))
             record.history = opened.history
             record.receipt = opened.receipt
+            record.takeRecords = opened.records
             record.takeSession = opened.session
             started = true
             render()
@@ -438,8 +439,8 @@ class TakeController(
         }
     }
 
-    private fun keepRecord(take: Take, result: TakeResult, inserted: Boolean) {
-        records.keep(takeRecordOf(result, take.stopPressed, inserted, take.targetApp, take.receipt.configuration))
+    private fun writeTakeRecord(take: Take, result: TakeResult, inserted: Boolean) {
+        take.takeRecords?.keep(takeRecordOf(result, take.stopPressed, inserted, take.targetApp, take.receipt.configuration))
     }
 
     private fun takeFinished(record: Take, result: TakeResult) {
@@ -478,7 +479,7 @@ class TakeController(
     private fun stopAndInsert() {
         if (!takeActive || stopWait || interrupted) return
         val record = latest ?: return
-        if (editorRetention.excludesSettledTake) excludeTakeFromHistory()
+        if (editorRetention.excludesSettledTake) excludeFromHistoryAndHidePrivateApp()
         val granted = rotationHold.stopGrantsAuthority()
         record.authority = record.recordingToken?.takeIf { granted && session.matches(it) }
         record.stopWait = true
@@ -521,31 +522,31 @@ class TakeController(
     private fun traceVerified(verified: Boolean, check: InsertCheck) =
         rotationEvent(RotationEvent.COMMIT_VERIFIED, verified, detail = TraceDetail.CommitVerified(verified, check.ordinal))
 
-    private fun confirmLater(pending: PendingConfirm, result: TakeResult, record: Take, history: HistoryTakeOutput?) {
-        record.readBackWait = true
-        outcomePending = record
+    private fun confirmLater(pending: PendingConfirm, result: TakeResult, take: Take, history: HistoryTakeOutput?) {
+        take.readBackWait = true
+        outcomePending = take
         render()
         scheduler.postDelayed(CONFIRM_DELAY_MS, Runnable {
-            record.readBackWait = false
-            if (outcomePending === record) { outcomeIn(record); render() }
+            take.readBackWait = false
+            if (outcomePending === take) { outcomeIn(take); render() }
             if (destroyed) {
-                keepRecord(record, result, inserted = false)
-                diagnostics.takeEvent(RotationEvent.TERMINAL_COMMIT_REJECTED, record.number)
+                writeTakeRecord(take, result, inserted = false)
+                diagnostics.takeEvent(RotationEvent.TERMINAL_COMMIT_REJECTED, take.number)
                 return@Runnable
             }
             val live = editor.live() == pending.connection && session.matches(pending.token)
             val check = if (live) InsertReadBack.look(pending.connection, pending.content, pending.extractedBefore) else InsertCheck.NONE
             traceVerified(check != InsertCheck.NONE, check)
-            keepRecord(record, result, inserted = check != InsertCheck.NONE)
+            writeTakeRecord(take, result, inserted = check != InsertCheck.NONE)
             if (check != InsertCheck.NONE) {
                 history?.receipt(HistoryDelivery.ACCEPTED)
-                diagnostics.takeEvent(RotationEvent.TERMINAL_COMPLETED, record.number)
+                diagnostics.takeEvent(RotationEvent.TERMINAL_COMPLETED, take.number)
                 if (held == null) host.returnToKeyboard()
                 return@Runnable
             }
-            diagnostics.takeEvent(RotationEvent.TERMINAL_COMMIT_REJECTED, record.number)
-            val keep = textToHold(record, result)
-            if (keep != null) hold(record, keep, result.historySaved, unconfirmed = true)
+            diagnostics.takeEvent(RotationEvent.TERMINAL_COMMIT_REJECTED, take.number)
+            val keep = textToHold(take, result)
+            if (keep != null) hold(take, keep, result.historySaved, unconfirmed = true)
             showPhase(PanelPhase.NOT_INSERTED)
         })
     }
@@ -649,6 +650,7 @@ class TakeController(
     fun chooseStop() {
         if (choice != PanelChoice.RECORDING) return
         choice = null
+        latest?.stopPressed = true
         render()
         if (latest?.captureEnded?.get() == true) interruptTake() else stopAndInsert()
     }

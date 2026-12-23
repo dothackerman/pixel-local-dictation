@@ -10,9 +10,11 @@ import ch.og.dictation.take.OpenedTake
 import ch.og.dictation.take.TakeReceipt
 import ch.og.dictation.take.TakeStart
 import ch.og.dictation.take.attachHistory
+import ch.og.dictation.takerecord.TakeRecords
 import java.util.concurrent.Executor
 
-fun openTake(start: TakeStart, recorder: Recorder, engine: Engine, store: () -> HistoryStore, io: Executor): OpenedTake {
+fun openTake(start: TakeStart, recorder: Recorder, engine: Engine, store: () -> HistoryStore, io: Executor,
+             records: TakeRecords): OpenedTake {
     val microphone = MicrophoneCapture(onStarted = start.onStarted, feedback = start.feedback,
         onInterrupted = start.onInterrupted, recorder = recorder)
     val capture = start.trace.traced(microphone)
@@ -26,5 +28,5 @@ fun openTake(start: TakeStart, recorder: Recorder, engine: Engine, store: () -> 
         runtime.open(capture, attached, start.executor, observer, retentionEligible = start.retentionEligible).also { it.start() }
     }
     microphone.setReleaseRetry { session.retryCaptureRelease() }
-    return OpenedTake(session, checkNotNull(history), receipt)
+    return OpenedTake(session, checkNotNull(history), receipt, records)
 }
