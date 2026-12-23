@@ -5,7 +5,6 @@ import re
 from collections import Counter
 from decimal import Decimal
 from difflib import SequenceMatcher
-from itertools import product
 from typing import NamedTuple
 
 import sys
@@ -47,6 +46,10 @@ EN_VALUES = {**normalization.NUM['en'], **normalization.EN_UNITS, **normalizatio
 ORDINAL_ENDINGS = ('st', 'nd', 'rd', 'th')
 GERMAN_HALF = re.compile(r'(?:anderthalb|(.*)einhalb)(?:e|en|er|es|em)?')
 MINUS_SIGN = re.compile(r'(?<![\w.,])[-−](?=[£€]?\d)')
+SPACED_DASH = re.compile(r'(?<![\w.,])[-−](?=\s+[£€]?\d)')
+DASH = 'zzdash'
+HALVES = {'en': ('half',), 'de': ('halbe', 'halben', 'halber', 'halbes', 'halbem')}
+GERMAN_ARTICLES = [['ein'], ['eine'], ['einen'], ['einem'], ['einer']]
 CURRENCIES = ('franken', 'pounds', 'euros')
 CONNECTORS = {'en': 'and', 'de': 'und'}
 DECIMAL_POINTS = {'en': 'point', 'de': 'komma'}
@@ -73,6 +76,13 @@ class _Value(NamedTuple):
     value: object
     at: object
     optional: bool = False
+    blocks: frozenset = frozenset((0,))
+
+
+class _Step(NamedTuple):
+    value: _Value
+    after: int
+    rank: int = 0
 
 
 def normalise(text, language, fold_numbers=True):
@@ -257,6 +267,10 @@ def _decimals(words, start, language):
 def _half(words, index, language):
     if language == 'en' and words[index:index + 3] == ['and', 'a', 'half']:
         return index + 3
+    if (language == 'de' and words[index] == 'und' and words[index + 1:index + 2] in GERMAN_ARTICLES
+            and words[index + 2:index + 3] in [[half] for half in HALVES['de']]
+            and ' '.join(words[index + 3:index + 4]) not in MULTIPLIERS['de']):
+        return index + 3
     return None
 
 
@@ -279,11 +293,15 @@ def _phrase(words, start, language, parted):
                 break
             total += (1 if current is None else current) * factor
             current, largest, below, mark = None, factor, factor, end + 1
+        elif end == start and word in HALVES[language]:
+            current = Decimal('0.5')
+            if words[end + 1:end + 2] == ['a'] and MULTIPLIERS[language].get(' '.join(words[end + 2:end + 3])):
+                end += 1
         elif end > start and _half(words, end, language):
             current = Decimal(largest) / 2 if current is None else current + Decimal('0.5')
             end, below = _half(words, end, language), None
             continue
-        elif word == CONNECTORS[language] and end > start and end not in parted and _connects(words, end, language):
+        elif word == CONNECTORS[language] and end > start and end != parted and _connects(words, end, language):
             pass
         elif word == DECIMAL_POINTS[language] and current is not None and _decimals(words, end + 1, language)[0]:
             digits, end = _decimals(words, end + 1, language)
@@ -311,39 +329,26 @@ def _phrase(words, start, language, parted):
     return _Value(total + (current or 0), (start, end), end - start == 1 and bool(first) and first[1])
 
 
-def _numbers(words, language, parted):
-    values, start = [], 0
-    while start < len(words):
-        phrase = _phrase(words, start, language, parted)
-        if not phrase:
-            start += 1
+def _price(words, phrase, language):
+    end = phrase.at[1]
+    if end < len(words) and words[end] in CURRENCIES and phrase.value == int(phrase.value):
+        cents = _phrase(words, end + 1, language, None)
+        if cents and cents.value in range(100) and not cents.optional:
+            return _Value(phrase.value + cents.value / 100, (phrase.at[0], cents.at[1]))
+    return phrase
+
+
+def _next_numbers(words, position, language, ambiguous):
+    for start in range(position, len(words)):
+        joined = _phrase(words, start, language, None)
+        if not joined:
             continue
-        values.append(phrase)
-        start = phrase.at[1]
-    return _signed(words, _prices(words, values))
-
-
-def _signed(words, values):
-    result = []
-    for value in values:
-        start, end = value.at
-        subtracted = result and result[-1].at[1] == start - 1
-        if start and words[start - 1] == 'minus' and not subtracted:
-            value = _Value(-value.value, (start - 1, end))
-        result.append(value)
-    return result
-
-
-def _prices(words, values):
-    result = []
-    for value in values:
-        before = result[-1] if result else None
-        if (before and before.at[1] + 1 == value.at[0] and words[before.at[1]] in CURRENCIES
-                and before.value == int(before.value) and value.value in range(100) and not value.optional):
-            result[-1] = _Value(before.value + value.value / 100, (before.at[0], value.at[1]))
-        else:
-            result.append(value)
-    return result
+        parted = [_phrase(words, start, language, index) for index in ambiguous if start < index < joined.at[1]]
+        phrases = [_price(words, phrase, language) for phrase in dict.fromkeys([joined, *parted])]
+        sign = words[start - 1] if start and not 0 < position == start - 1 else None
+        negative = [_Value(-value.value, (start - 1, value.at[1])) for value in phrases]
+        return negative if sign == 'minus' else phrases + negative if sign == DASH else phrases
+    return []
 
 
 def _positions(spelled, words):
@@ -353,36 +358,63 @@ def _positions(spelled, words):
     return positions
 
 
-def _number_readings(text, words, language):
-    grouped = THOUSANDS[language].sub(lambda match: re.sub(r'\D', '', match[0]), MINUS_SIGN.sub(' minus ', text))
+def _blocks(alignment, side):
+    blocks, respaced, block = [], [], 0
+    for before, row in zip([None, *alignment], alignment):
+        block += row['operation'] == 'equal' or before is None or before['operation'] == 'equal'
+        blocks += [block] * len(row[side])
+        respaced += [row['operation'] == 'equal' and row['reference'] != row['hypothesis']] * len(row[side])
+    return blocks, respaced
+
+
+def _number_readings(text, alignment, side, language):
+    words = [word for row in alignment for word in row[side]]
+    if not words:
+        return {0: []}
+    signed = SPACED_DASH.sub(f' {DASH} ', MINUS_SIGN.sub(' minus ', text))
+    grouped = THOUSANDS[language].sub(lambda match: re.sub(r'\D', '', match[0]), signed)
     spelled = normalise(grouped, language, fold_numbers=False)
-    positions = _positions(spelled, words)
+    positions = _positions([' '.join(normalise(word, language)) for word in spelled], words)
     ambiguous = _ambiguous_connectors(spelled, language)
-    for choices in product((False, True), repeat=len(ambiguous)):
-        parted = {index for index, part in zip(ambiguous, choices) if part}
-        yield [value._replace(at=(positions[value.at[0]], positions[value.at[1] - 1] + 1))
-               for value in _numbers(spelled, language, parted) if words]
+    blocks, respaced = _blocks(alignment, side)
+    readings, waiting = {}, [0]
+    while waiting:
+        position = waiting.pop()
+        if position in readings:
+            continue
+        readings[position] = []
+        for rank, value in enumerate(_next_numbers(spelled, position, language, ambiguous)):
+            start, end = positions[value.at[0]], positions[value.at[1] - 1] + 1
+            readings[position].append(_Step(value._replace(
+                at=(start, end), optional=value.optional or all(respaced[start:end]),
+                blocks=frozenset(blocks[start:end])), value.at[1], rank))
+            waiting.append(value.at[1])
+    return readings
 
 
-def _pairs(reference, hypothesis):
-    n, m = len(reference), len(hypothesis)
-    costs, steps = [[0] * (m + 1) for _ in range(n + 1)], {}
-    for i in range(n, -1, -1):
-        for j in range(m, -1, -1):
+def _sequence(values):
+    return {**{index: [_Step(value, index + 1)] for index, value in enumerate(values)}, len(values): []}
+
+
+def _pairs(reference, hypothesis, anchored=True):
+    costs, steps = {}, {}
+    for i in sorted(reference, reverse=True):
+        for j in sorted(hypothesis, reverse=True):
+            moves = [(a, b) for a in reference[i] for b in hypothesis[j]
+                     if not anchored or a.value.blocks & b.value.blocks]
+            moves += [(a, None) for a in reference[i]] + [(None, b) for b in hypothesis[j]]
             choices = []
-            if i < n and j < m:
-                choices.append((costs[i + 1][j + 1] + (reference[i].value != hypothesis[j].value), i + 1, j + 1))
-            if i < n:
-                choices.append((costs[i + 1][j] + (not reference[i].optional), i + 1, j))
-            if j < m:
-                choices.append((costs[i][j + 1] + (not hypothesis[j].optional), i, j + 1))
-            if choices:
-                costs[i][j], *steps[i, j] = min(choices, key=lambda choice: choice[0])
-    i, j = 0, 0
-    while i < n or j < m:
-        a, b = steps[i, j]
-        yield reference[i] if a > i else None, hypothesis[j] if b > j else None
-        i, j = a, b
+            for a, b in moves:
+                after = a.after if a else i, b.after if b else j
+                pair = a.value if a else None, b.value if b else None
+                differences, rank = costs[after]
+                choices.append(((differences + _differs(*pair), rank + sum(step.rank for step in (a, b) if step)),
+                                pair, after))
+            costs[i, j], *steps[i, j] = min(choices, key=lambda choice: choice[0]) if choices else ((0, 0), None, None)
+    position = 0, 0
+    while steps[position][0]:
+        pair, position = steps[position]
+        yield pair
 
 
 def _differs(before, after):
@@ -396,7 +428,8 @@ def _negation_rows(alignment, reference_values, hypothesis_values):
     for number, row in enumerate([*alignment, {'operation': 'equal', 'reference': [], 'hypothesis': []}]):
         end_i, end_j = i + len(row['reference']), j + len(row['hypothesis'])
         if row['operation'] == 'equal':
-            rows.update((before or after).at for before, after in _pairs(lost, added) if _differs(before, after))
+            rows.update((before or after).at for before, after in _pairs(_sequence(lost), _sequence(added))
+                        if _differs(before, after))
             lost, added = [], []
         else:
             lost += [_Value(value, number) for value in reference_values[i:end_i] if value]
@@ -405,16 +438,14 @@ def _negation_rows(alignment, reference_values, hypothesis_values):
     return rows
 
 
-def _agreeing_readings(reference_readings, hypothesis_readings):
-    return min(product(reference_readings, hypothesis_readings),
-               key=lambda readings: sum(_differs(*pair) for pair in _pairs(*readings)))
-
-
 def _number_changes(alignment, reference_numbers, hypothesis_numbers):
     owners = [[number for number, row in enumerate(alignment) for _ in row[side]]
               for side in ('reference', 'hypothesis')]
     rows, respelled = [], (set(), set())
-    for pair in _pairs(reference_numbers, hypothesis_numbers):
+    pairs = list(_pairs(reference_numbers, hypothesis_numbers, anchored=False))
+    if any(_differs(*pair) for pair in pairs):
+        pairs = _pairs(reference_numbers, hypothesis_numbers)
+    for pair in pairs:
         if _differs(*pair):
             candidates = [owners[side][k] for side, value in enumerate(pair) if value for k in range(*value.at)]
             rows.append(next((n for n in candidates if alignment[n]['operation'] != 'equal'), candidates[0]))
@@ -458,8 +489,8 @@ def score_text(reference, hypothesis, language, dictionary=()):
                   dictionary_insertions=0, dictionary_substitutions=0,
                   strict_listed_errors=0, strict_dictionary_insertions=0,
                   strict_dictionary_substitutions=0, alignment=alignment)
-    number_rows, respelled = _number_changes(alignment, *_agreeing_readings(
-        _number_readings(reference, r, language), _number_readings(hypothesis, h, language)))
+    number_rows, respelled = _number_changes(alignment, _number_readings(reference, alignment, 'reference', language),
+                                             _number_readings(hypothesis, alignment, 'hypothesis', language))
     negation_rows = _negation_rows(alignment, _negations(r, language), _negations(h, language))
     name_rows = _name_rows(alignment, listed,
                            _capitalised_mid_sentence(reference, r) if language == 'en' else set(), respelled)

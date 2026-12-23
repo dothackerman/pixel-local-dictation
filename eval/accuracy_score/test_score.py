@@ -6,6 +6,7 @@ import sys
 import csv
 from pathlib import Path
 import unittest
+from unittest import mock
 
 from accuracy_score import score as dictionary_score
 
@@ -472,6 +473,61 @@ class DictionaryScoringTests(unittest.TestCase):
             ('en', 'between 100 and 5', 'between 100 and 5', 0),
             ('en', 'between 100 and 5', 'between 100 and 6', 1),
             ('en', '120,000', 'one hundred and twenty thousand', 0),
+        ])
+
+    def test_numbers_pair_only_where_the_words_align(self):
+        self.assert_number_values([
+            ('en', 'We need 2 tablets today and 3 tomorrow', 'We need tablets today and 2 tomorrow', 2),
+            ('en', 'We need 2 tablets today and 3 tomorrow', 'We need 2 pills today and 4 tomorrow', 1),
+            ('en', 'We need two tablets today and three tomorrow', 'We need 2 tablets today and 3 tomorrow', 0),
+            ('de', 'Nimm 2 Tabletten heute und 3 morgen', 'Nimm Tabletten heute und 2 morgen', 2),
+            ('en', 'on the fifth of july', 'on july 5th', 0),
+            ('en', 'today two hundred and one today 201 from here', 'today 201 today two hundred and one from here', 0),
+            ('de', '3,5 heute 5 heute 5 und 500', 'drei Komma fünf heute 5 heute fünf und 500', 0),
+        ])
+
+    def test_many_ambiguous_connectors_are_read_without_trying_every_combination(self):
+        clauses = 40
+        spelled = 'one hundred and twenty thousand people ' * clauses
+        with mock.patch.object(dictionary_score, '_phrase', wraps=dictionary_score._phrase) as phrase:
+            self.assert_number_values([
+                ('en', spelled, spelled, 0),
+                ('en', spelled, '120,000 people ' * clauses, 0),
+                ('en', spelled, '100 and 20000 people ' * clauses, 0),
+                ('en', spelled, '120,000 people ' * (clauses - 1) + '130,000 people', 1),
+            ])
+        self.assertLess(phrase.call_count, 100 * clauses)
+
+    def test_a_standalone_half_is_a_value(self):
+        self.assert_number_values([
+            ('en', 'It costs half a million', 'It costs a million', 1),
+            ('en', 'It costs half a million', 'It costs 500000', 0),
+            ('en', 'It costs half a million', 'It costs 0.5 million', 0),
+            ('en', 'half an hour', '0.5 hours', 0),
+            ('en', 'half an hour', 'an hour', 1),
+            ('en', 'one half', '0.5', 0),
+            ('en', 'one million and a half', '1500000', 0),
+            ('en', 'half past three', 'half past 3', 0),
+            ('en', 'the second half', 'the 2nd half', 0),
+            ('en', 'at half-time', 'at halftime', 0),
+            ('de', 'Warte eine halbe Stunde', 'Warte eine Stunde', 1),
+            ('de', 'Warte eine halbe Stunde', 'Warte 0,5 Stunden', 0),
+            ('de', 'eine halbe Million', '500000', 0),
+            ('de', 'zwei und eine halbe Stunde', '2,5 Stunden', 0),
+            ('de', '1,5 und 500.000 Leute', 'anderthalb und eine halbe Million Leute', 0),
+            ('de', 'zwei und eine Stunde', '2 und eine Stunde', 0),
+            ('de', 'um halb drei', 'um halb 3', 0),
+        ])
+
+    def test_a_dash_before_a_spaced_number_takes_the_reading_that_agrees(self):
+        self.assert_number_values([
+            ('en', 'minus five degrees', '- 5 degrees', 0),
+            ('de', 'minus fünf Grad', '- 5 Grad', 0),
+            ('en', '- 5 degrees', '-5 degrees', 0),
+            ('en', 'minus five degrees', '- 6 degrees', 1),
+            ('en', 'We left - 5 people stayed', 'We left, five people stayed', 0),
+            ('en', 'five minus two', '5 - 2', 0),
+            ('en', 'pages 5 - 10', 'pages 5 10', 0),
         ])
 
 if __name__ == '__main__':
