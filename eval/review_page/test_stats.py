@@ -13,11 +13,10 @@ class StatsWorkspace(PageWorkspace):
     def stored(self, *names, batch='batch', **state):
         folder = self.root / batch
         for name in names:
-            self.take(name, batch=folder)
+            self.take(name, batch=folder, takeRecord={'language': 'en'})
         self.corpus.add_batch(folder)
         for name in names:
-            (self.folder / 'owner/takes' / name / 'take.json').write_text(
-                json.dumps({'take_record': {'language': 'en'}, **state}))
+            (self.folder / 'owner/takes' / name / 'take.json').write_text(json.dumps(state))
 
     def statistics(self):
         return stats.statistics(self.corpus, NOW)

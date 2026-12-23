@@ -142,6 +142,8 @@ def _read_take(audio, sidecar):
             raise TypeError
     except (ValueError, KeyError, TypeError):
         raise CorpusError(sidecar.name + ': no readable app transcript') from None
+    if not isinstance(sidecar_fields.get('takeRecord', {}), dict):
+        raise CorpusError(sidecar.name + ': the Take record is not an object')
     seconds = _verify_audio(audio, audio_bytes)
     stated = sidecar_fields.get('audioSeconds')
     if stated is not None and (not isinstance(stated, (int, float)) or abs(stated - seconds) > 0.01):
@@ -341,6 +343,7 @@ class OwnerCorpus:
         folder = self.root / 'takes' / take_id
         sidecar = json.loads((folder / 'app.json').read_text(encoding='utf-8'))
         state = TakeState.decode((folder / 'take.json').read_bytes())
+        state = replace(state, take_record=sidecar.get('takeRecord'))
         return CollectedTake(take_id, folder / 'audio.wav', sidecar['text'], state)
 
     def _index(self):

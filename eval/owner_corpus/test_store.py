@@ -128,6 +128,12 @@ class BatchTests(Workspace):
                 (self.batch / 'one.json').write_bytes(content)
                 self.assert_refused('one.json')
 
+    def test_a_take_record_that_is_not_an_object_refuses_the_batch(self):
+        for label, record in {'text': 'de', 'list': [{'language': 'de'}], 'number': 3, 'null': None}.items():
+            with self.subTest(label):
+                self.take('one', takeRecord=record)
+                self.assert_refused('one.json')
+
     def test_a_recording_that_disagrees_with_its_stated_length_refuses_the_batch(self):
         self.take('one', audioSeconds=4.0)
         self.assert_refused('one.wav')

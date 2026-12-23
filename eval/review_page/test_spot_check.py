@@ -8,11 +8,11 @@ class SpotCheckTests(PageWorkspace):
     def auto_accepted(self, *names, batch='batch'):
         folder = self.root / batch
         for name in names:
-            self.take(name, batch=folder)
+            self.take(name, batch=folder, takeRecord={'language': 'en'})
         self.corpus.add_batch(folder)
         for name in names:
             path = self.folder / 'owner/takes' / name / 'take.json'
-            path.write_text('{"take_record": {"language": "en"}, "reference_transcript": "' + SAID + '"}')
+            path.write_text('{"reference_transcript": "' + SAID + '"}')
 
     def offered(self):
         return [item.take_id for item in page.pending(self.corpus) if item.kind == 'spot-check']
