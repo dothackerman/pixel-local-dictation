@@ -1,14 +1,18 @@
 package ch.og.dictation.recognition
 
 import ch.og.dictation.wiring
-import ch.og.dictation.R
+import ch.og.dictation.candidateAManifest
+import ch.og.dictation.overrideWiring
+import ch.og.dictation.WiringOverride
 import ch.og.dictation.dictionary.DictionaryModelUnavailable
 import android.app.Application
 import java.io.File
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,11 +22,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ColdDictionarySaveTest {
+    private lateinit var scope: WiringOverride
+
+    @Before fun releaseRunsCandidateA() {
+        val app = RuntimeEnvironment.getApplication()
+        scope = app.overrideWiring { it.with(engine = Engine.forApp(app, it.storage) { candidateAManifest() }) }
+    }
+
+    @After fun restoreWiring() { scope.close() }
+
     @Test fun missingProvisioningRejectsColdEditAndPreservesWorkingFallback() {
         val app: Application = RuntimeEnvironment.getApplication()
         val store = app.wiring.engine.dictionaryStore()
         val original = store.read()
-        val manifest = JSONObject(app.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() })
+        val manifest = JSONObject(candidateAManifest())
         val lab = File(app.filesDir, "lab")
         assertNull(ProvisionalBaseline.load(lab, manifest, original))
 
@@ -38,7 +51,7 @@ class ColdDictionarySaveTest {
 
     @Test fun coldSaveRequiresEveryProvisionedArtifactButDoesNotLoadOrHashModels() {
         val app: Application = RuntimeEnvironment.getApplication()
-        val manifest = JSONObject(app.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() })
+        val manifest = JSONObject(candidateAManifest())
         val artifacts = manifest.getJSONObject("artifacts").keys().asSequence().map { path ->
             File(app.filesDir, "lab/$path").apply {
                 parentFile!!.mkdirs()
