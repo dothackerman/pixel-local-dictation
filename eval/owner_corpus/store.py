@@ -23,6 +23,7 @@ class TakeState:
     model_outputs: dict = field(default_factory=dict)
     reference_transcript: str | None = None
     segments: list | None = None
+    review: list | None = None
 
     def encode(self):
         return _encode(asdict(self))
@@ -164,6 +165,14 @@ class OwnerCorpus:
         path, state = self._state(take_id)
         outputs = {**state.model_outputs, model: output}
         self._store(path, replace(state, model_outputs=outputs).encode())
+
+    def save_vote(self, take_id, reference_transcript=None, review=None):
+        path, state = self._state(take_id)
+        self._store(path, replace(state, reference_transcript=reference_transcript, review=review).encode())
+
+    def review_queue(self):
+        return [take for take in self.takes()
+                if take.state.review is not None and take.state.reference_transcript is None]
 
     def _state(self, take_id):
         if take_id not in self._index()['takes']:
