@@ -77,6 +77,11 @@
                     android:text="@string/collect_explanation" />
             </LinearLayout>
             <TextView
+                android:id="@+id/collect_unreadable" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingTop="16dp" android:paddingHorizontal="24dp" android:visibility="gone"
+                android:text="@string/collect_unreadable"
+                android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurface" />
+            <TextView
                 android:id="@+id/collect_fill_german" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:paddingTop="16dp" android:paddingHorizontal="24dp"
                 android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />

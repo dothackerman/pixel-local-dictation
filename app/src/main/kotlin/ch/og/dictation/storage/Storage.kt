@@ -17,6 +17,8 @@ interface Preferences {
     fun setNames(key: String, names: Set<String>)
     fun number(key: String): Int
     fun setNumber(key: String, value: Int): Boolean
+    val readable: Boolean get() = true
+    fun discardUnreadable(): Boolean = true
 }
 
 fun interface Clipboard {
@@ -44,6 +46,8 @@ class Storage private constructor(
     val clipboard: Clipboard = copyTarget(system)
 
     val recordingsRoot: File get() = recordingsFolder(files, noBackup)
+
+    val earlierRecordingsRoot: File? get() = earlierRecordingsFolder(files)
 
     val collectsWithoutOptIn: Boolean get() = COLLECTS_WITHOUT_OPT_IN
 
@@ -73,21 +77,25 @@ private class AndroidPreferences(private val prefs: SharedPreferences) : Prefere
 }
 
 private class FilePreferences(private val file: File) : Preferences {
-    private fun read() = Properties().apply { if (file.isFile) file.inputStream().use(::loadFromXML) }
+    private fun read(): Properties? =
+        runCatching { Properties().apply { if (file.exists()) file.inputStream().use(::loadFromXML) } }.getOrNull()
+    override val readable: Boolean get() = read() != null
+    override fun discardUnreadable() = synchronized(lock) { readable || file.deleteRecursively() }
     private fun write(key: String, value: String): Boolean = synchronized(lock) {
+        val all = read() ?: return false
         runCatching {
-            val all = read().apply { setProperty(key, value) }
+            all.setProperty(key, value)
             file.parentFile?.mkdirs()
             val part = File("${file.path}.part")
             FileOutputStream(part).use { all.storeToXML(it, null); it.fd.sync() }
             Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }.isSuccess
     }
-    override fun flag(key: String) = read().getProperty(key) == "true"
+    override fun flag(key: String) = read()?.getProperty(key) == "true"
     override fun setFlag(key: String, on: Boolean) { write(key, on.toString()) }
-    override fun names(key: String) = read().getProperty(key).orEmpty().split('\n').filterTo(linkedSetOf()) { it.isNotEmpty() }
+    override fun names(key: String) = read()?.getProperty(key).orEmpty().split('\n').filterTo(linkedSetOf()) { it.isNotEmpty() }
     override fun setNames(key: String, names: Set<String>) { write(key, names.joinToString("\n")) }
-    override fun number(key: String) = read().getProperty(key)?.toIntOrNull() ?: 0
+    override fun number(key: String) = read()?.getProperty(key)?.toIntOrNull() ?: 0
     override fun setNumber(key: String, value: Int) = write(key, value.toString())
     private companion object { val lock = Any() }
 }

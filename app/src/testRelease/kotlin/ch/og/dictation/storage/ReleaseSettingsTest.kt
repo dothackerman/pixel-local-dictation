@@ -53,8 +53,9 @@ class ReleaseSettingsTest {
             File(earlier, "$name.wav").writeBytes(ByteArray(44))
             File(earlier, "$name.json").writeText("{}")
         }
+        startTheProcess()
     }
-    @After fun clean() { earlier.deleteRecursively(); recordings.deleteRecursively(); ShadowDialog.reset() }
+    @After fun clean() { earlier.setWritable(true); earlier.deleteRecursively(); recordings.deleteRecursively(); ShadowDialog.reset() }
 
     private fun open(): Page = Robolectric.buildActivity(Page::class.java).create().start().resume().visible().get()
 
@@ -112,7 +113,7 @@ class ReleaseSettingsTest {
     }
 
     @Test fun turningItOffWithNothingKeptOffersNothing() {
-        earlier.deleteRecursively()
+        recordings.deleteRecursively()
         store().optedIn = true
         val page = open()
         page.switch().performClick()
@@ -179,10 +180,42 @@ class ReleaseSettingsTest {
         assertFalse(recordings.exists())
     }
 
-    @Test fun whatAnEarlierBuildRecordedMovesWhereNoBackupOrTransferReaches() {
-        open()
-        assertFalse(earlier.exists())
-        assertEquals(4, recordings.list()!!.size)
+    @Test fun settingsOpensOnAStateThatCannotBeReadSaysCollectionIsOffAndADeleteRepairsIt() {
+        for ((case, spoil) in unreadableStates) {
+            store().optedIn = true
+            spoil(stateFile)
+            val page = open()
+            val notice = page.findViewById<View>(R.id.collect_unreadable)
+            assertFalse(case, page.switch().isChecked)
+            assertEquals(case, View.VISIBLE, notice.visibility)
+            page.switch().performClick()
+            idle()
+            assertFalse("$case: it cannot be turned on over an unread state", page.switch().isChecked)
+            assertNull(case, offer())
+            page.findViewById<View>(R.id.benchmark_delete).performClick()
+            idle()
+            offer()!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+            idle()
+            assertEquals(case, View.GONE, notice.visibility)
+            assertEquals(case, "German: 0 of 300", page.text(R.id.collect_fill_german))
+            assertFalse(case, page.switch().isChecked)
+            page.switch().performClick()
+            idle()
+            assertTrue(case, optedIn())
+            store().optedIn = false
+        }
+    }
+
+    @Test fun aDeleteThatCannotRemoveWhatAnEarlierBuildLeftIsShownAsFailed() {
+        earlier.mkdirs()
+        File(earlier, "20261003-080000-000.wav").writeBytes(ByteArray(44))
+        assertTrue(earlier.setWritable(false))
+        val page = open()
+        page.findViewById<View>(R.id.benchmark_delete).performClick()
+        idle()
+        offer()!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        idle()
+        assertEquals(app.getString(R.string.benchmark_delete_failed), page.text(R.id.benchmark_stored))
     }
 
     @Test fun settingsShowsHowFullEachLanguageGroupIs() {

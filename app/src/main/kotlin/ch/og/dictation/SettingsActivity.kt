@@ -113,6 +113,7 @@ open class SettingsActivity : AppCompatActivity() {
     private fun showStored() {
         val count = store.takeCount()
         stored?.text = resources.getQuantityString(R.plurals.benchmark_stored, count, count)
+        findViewById<View>(R.id.collect_unreadable).visibility = if (store.stateReadable) View.GONE else View.VISIBLE
         for (group in CollectionGroup.entries) {
             val (view, label) = when (group) {
                 CollectionGroup.GERMAN -> R.id.collect_fill_german to R.string.collect_fill_german

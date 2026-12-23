@@ -8,6 +8,9 @@ internal const val COLLECTS_WITHOUT_OPT_IN = true
 internal fun recordingsFolder(files: File, noBackup: File): File = File(files, "benchmark")
 
 @Suppress("UNUSED_PARAMETER")
+internal fun earlierRecordingsFolder(files: File): File? = null
+
+@Suppress("UNUSED_PARAMETER")
 internal fun copyTarget(system: Clipboard): Clipboard = InAppClipboard()
 
 internal class InAppClipboard : Clipboard {

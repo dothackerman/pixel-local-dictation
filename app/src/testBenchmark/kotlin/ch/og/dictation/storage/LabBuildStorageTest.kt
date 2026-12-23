@@ -35,6 +35,15 @@ class LabBuildStorageTest {
         storage.settings.setFlag("benchmark", false)
     }
 
+    @Test fun theLabBuildMovesNoRecordingAtProcessStart() {
+        val recording = File(app.filesDir, "benchmark/a.wav").apply { parentFile!!.mkdirs(); writeText("audio") }
+        app.onCreate()
+        assertEquals(null, app.wiring.storage.earlierRecordingsRoot)
+        assertEquals("audio", recording.readText())
+        assertFalse(File(app.noBackupFilesDir, "benchmark").exists())
+        recording.delete()
+    }
+
     @Test fun theLabBuildCollectsTakesWithoutAnOptIn() {
         assertTrue(app.wiring.storage.collectsWithoutOptIn)
     }

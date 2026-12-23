@@ -16,6 +16,7 @@ import java.io.File
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -175,6 +176,26 @@ class ReleaseCollectionTest {
         assertEquals(View.VISIBLE, marker())
         assertEquals(emptyList<File>(), files())
         assertEquals(listOf(0, 0, TAKES_PER_GROUP), fills())
+    }
+
+    @Test fun withAStateThatCannotBeReadTheKeyboardWorksAndCollectsNothingUntilADeleteRewritesIt() {
+        bench.close()
+        for ((case, spoil) in unreadableStates) {
+            switchOn()
+            spoil(stateFile)
+            TakeBench().use { bench ->
+                bench.take()
+                assertEquals(case, 1, bench.commits())
+                assertEquals(case, View.GONE, bench.panel.findViewById<View>(R.id.benchmark_banner).visibility)
+                assertEquals(case, emptyList<File>(), files())
+                assertFalse(case, store().optedIn)
+                assertTrue(case, store().full())
+                assertTrue(case, store().deleteAll())
+            }
+            assertTrue(case, stateFile.isFile)
+            assertFalse("$case: a delete never turns collection on", store().optedIn)
+            assertEquals(case, listOf(0, 0, 0), fills())
+        }
     }
 
     @Test fun aTakeStillRunningWhenCollectedTakesAreDeletedIsNotSaved() {

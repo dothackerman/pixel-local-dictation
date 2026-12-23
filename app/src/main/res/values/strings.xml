@@ -28,6 +28,7 @@
     <string name="collect_fill_unclear">Unclear language: %1$d of %2$d</string>
     <string name="collect_off_message">Collection is off. Delete the Collected takes on this phone? This can’t be undone.</string>
     <string name="collect_keep">Keep</string>
+    <string name="collect_unreadable">Collection is off: its saved state can’t be read. Delete Collected takes to start again.</string>
     <string name="benchmark_delete_title">Delete Collected takes?</string>
     <plurals name="settings_history_count"><item quantity="one">%d saved</item><item quantity="other">%d saved</item></plurals>
     <string name="benchmark_delete">Delete Collected takes</string>

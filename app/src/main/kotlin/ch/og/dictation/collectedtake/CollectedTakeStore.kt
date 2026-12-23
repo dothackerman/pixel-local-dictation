@@ -22,6 +22,7 @@ import org.json.JSONObject
 class CollectedTakeStore(
     private val dir: File,
     private val state: Preferences,
+    private val earlier: File? = null,
 ) : CollectedTakes {
     companion object {
         private const val OPT_IN = "collect_takes"
@@ -37,7 +38,8 @@ class CollectedTakeStore(
                 context.wiring.engine.liveReceipt() == null
         }
 
-        fun of(storage: Storage) = CollectedTakeStore(storage.recordingsRoot, storage.collectionState)
+        fun of(storage: Storage) =
+            CollectedTakeStore(storage.recordingsRoot, storage.collectionState, storage.earlierRecordingsRoot)
 
         fun timestamp(now: Date = Date()): String =
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
@@ -66,7 +68,9 @@ class CollectedTakeStore(
         get() = state.flag(OPT_IN)
         set(on) = state.setFlag(OPT_IN, on)
 
-    fun fill(group: CollectionGroup): Int = state.number(group.name)
+    val stateReadable: Boolean get() = state.readable
+
+    fun fill(group: CollectionGroup): Int = if (stateReadable) state.number(group.name) else TAKES_PER_GROUP
 
     fun full(): Boolean = CollectionGroup.entries.all { fill(it) >= TAKES_PER_GROUP }
 
@@ -106,7 +110,24 @@ class CollectedTakeStore(
         Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
     }
 
-    private fun files(): List<File> = dir.listFiles()?.filter { it.isFile }.orEmpty()
+    private fun files(folder: File = dir): List<File> = folder.listFiles()?.filter { it.isFile }.orEmpty()
+
+    private fun folders(): List<File> = listOfNotNull(dir, earlier)
+
+    fun moveEarlierRecordings() = synchronized(lock) {
+        val left = earlier?.takeIf { it.isDirectory } ?: return
+        dir.mkdirs()
+        val taken = dir.list().orEmpty().map(::takeName).toSet()
+        val moved = left.listFiles()?.groupBy { takeName(it.name) }?.map { (name, parts) ->
+            name !in taken && parts.sortedByDescending { it.extension }.all(::moveHere)
+        }
+        left.delete()
+        if (moved == null || false in moved) Diagnostics.log(LogEvent.EARLIER_RECORDING_NOT_MOVED)
+    }
+
+    private fun takeName(fileName: String) = fileName.substringBefore('.')
+
+    private fun moveHere(file: File) = runCatching { Files.move(file.toPath(), File(dir, file.name).toPath()) }.isSuccess
 
     private fun removeBrokenSaves() {
         files().filter {
@@ -128,13 +149,15 @@ class CollectedTakeStore(
         }
     }
 
-    fun keepsFiles(): Boolean = files().isNotEmpty()
+    fun keepsFiles(): Boolean = folders().any { files(it).isNotEmpty() }
 
-    fun takeCount(): Int = files().count { it.extension == "wav" && sidecarFile(it.nameWithoutExtension).isFile }
+    fun takeCount(): Int = folders().sumOf { folder ->
+        files(folder).count { it.extension == "wav" && File(folder, "${it.nameWithoutExtension}.json").isFile }
+    }
 
     fun deleteAll(): Boolean = synchronized(lock) {
         deletions.incrementAndGet()
-        val gone = !dir.exists() || dir.deleteRecursively()
-        gone && CollectionGroup.entries.map { storeFill(it, 0) }.all { it }
+        val gone = folders().map { !it.exists() || it.deleteRecursively() }.all { it }
+        gone && state.discardUnreadable() && CollectionGroup.entries.map { storeFill(it, 0) }.all { it }
     }
 }

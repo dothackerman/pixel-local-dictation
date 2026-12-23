@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.history.startHistory
 import android.app.Application
 
@@ -13,6 +14,8 @@ open class DictationApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        startHistory(owns = getProcessName() == applicationInfo.processName, root = wiring.storage.historyRoot)
+        val mainProcess = getProcessName() == applicationInfo.processName
+        if (mainProcess) CollectedTakeStore.of(wiring.storage).moveEarlierRecordings()
+        startHistory(owns = mainProcess, root = wiring.storage.historyRoot)
     }
 }
