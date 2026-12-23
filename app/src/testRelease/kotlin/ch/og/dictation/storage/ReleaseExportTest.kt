@@ -1,0 +1,175 @@
+package ch.og.dictation.storage
+
+import ch.og.dictation.R
+import ch.og.dictation.SettingsActivity
+import ch.og.dictation.TakeBench
+import ch.og.dictation.collectedtake.CollectedTakeStore
+import ch.og.dictation.collectedtake.CollectionGroup
+import ch.og.dictation.overrideWiring
+import ch.og.dictation.wiring
+import android.content.DialogInterface
+import android.os.Looper
+import android.view.View
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import java.io.File
+import java.nio.file.Files
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowDialog
+import org.w3c.dom.Element
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@LooperMode(LooperMode.Mode.PAUSED)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ReleaseExportTest {
+    class Page : SettingsActivity() {
+        override fun onCreate(savedInstanceState: android.os.Bundle?) {
+            setTheme(R.style.Theme_Dictation)
+            super.onCreate(savedInstanceState)
+        }
+    }
+
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val exportFolder get() = File(app.getExternalFilesDir(null), "export")
+    private val records get() = File(app.noBackupFilesDir, "take-records")
+    private val recordings get() = File(app.noBackupFilesDir, "benchmark")
+    private val earlier get() = File(app.filesDir, "benchmark")
+
+    @After fun clean() {
+        for (folder in listOf(exportFolder, records, recordings, earlier)) folder.deleteRecursively()
+        ShadowDialog.reset()
+    }
+
+    private fun store() = CollectedTakeStore.of(app.wiring.storage)
+
+    private fun dictate() {
+        store().optedIn = true
+        TakeBench().use { bench ->
+            bench.open(bench.editor())
+            bench.speak()
+            bench.press(R.id.microphone)
+            bench.releaseMicrophone()
+            bench.finish()
+            bench.settleHistory()
+        }
+    }
+
+    private fun files(folder: File) = folder.walkTopDown().filter { it.isFile }.toList()
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun controller() = Robolectric.buildActivity(Page::class.java).create().start().resume().visible()
+
+    private fun open(): Page = controller().get()
+
+    private fun Page.text(id: Int) = findViewById<TextView>(id).text.toString()
+
+    private fun Page.export(): String {
+        findViewById<View>(R.id.export_button).performClick()
+        return outcome()
+    }
+
+    private fun Page.outcome(): String {
+        val deadline = System.nanoTime() + 10_000_000_000
+        do {
+            Thread.sleep(5)
+            idle()
+        } while (text(R.id.export_status) == app.getString(R.string.export_running) && System.nanoTime() < deadline)
+        return text(R.id.export_status)
+    }
+
+    private fun Page.confirmDelete() {
+        findViewById<View>(R.id.benchmark_delete).performClick()
+        idle()
+        (ShadowDialog.getLatestDialog() as AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        idle()
+    }
+
+    @Test fun nothingReachesTheExportFolderWithoutTheTap() {
+        dictate()
+        startTheProcess()
+        val page = open()
+        idle()
+        assertTrue(files(records).isNotEmpty() && files(recordings).isNotEmpty())
+        assertEquals(View.GONE, page.findViewById<View>(R.id.export_status).visibility)
+        assertFalse(exportFolder.exists())
+    }
+
+    @Test fun oneTapMovesTakeRecordsAndCollectedTakesAndSaysHowMany() {
+        dictate()
+        earlier.mkdirs()
+        for (name in listOf("20261001-080000-000.wav", "20261001-080000-000.json")) File(earlier, name).writeText(name)
+        val line = files(records).single().readText()
+        val pair = files(recordings).map { it.readBytes().toList() }.toSet()
+        val page = open()
+        assertEquals("Moved 1 Take record and 2 Collected takes to the export folder", page.export())
+        assertEquals(View.VISIBLE, page.findViewById<View>(R.id.export_status).visibility)
+        assertEquals(emptyList<File>(), files(records) + files(recordings) + files(earlier))
+        assertEquals(line, files(File(exportFolder, "take-records")).single().readText())
+        assertEquals(4, files(File(exportFolder, "collected-takes")).size)
+        assertTrue(files(exportFolder).map { it.readBytes().toList() }.containsAll(pair))
+        assertEquals("0 recordings saved", page.text(R.id.benchmark_stored))
+        assertEquals("Unclear language: 1 of 300", page.text(R.id.collect_fill_unclear))
+        assertTrue(page.findViewById<View>(R.id.export_button).isEnabled)
+    }
+
+    @Test fun withNothingToExportSettingsSaysSo() {
+        assertEquals("Nothing to export", open().export())
+    }
+
+    @Test fun withoutAnExportFolderSettingsSaysExportFailedAndNothingMoves() {
+        val base = Files.createTempDirectory("export").toFile()
+        app.overrideWiring { it.with(storage = Storage.under(base) { null }) }.use {
+            dictate()
+            val before = files(base).toSet()
+            assertEquals("Export failed", open().export())
+            assertEquals(before, files(base).toSet())
+        }
+        base.deleteRecursively()
+    }
+
+    @Test fun aPageRebuiltDuringAnExportShowsItsOutcome() {
+        dictate()
+        val controller = controller()
+        controller.get().findViewById<View>(R.id.export_button).performClick()
+        controller.recreate()
+        assertEquals("Moved 1 Take record and 1 Collected take to the export folder", controller.get().outcome())
+    }
+
+    @Test fun deletingCollectedTakesAlsoEmptiesTheExportFolder() {
+        dictate()
+        val page = open()
+        page.export()
+        page.confirmDelete()
+        assertEquals(emptyList<File>(), files(exportFolder))
+        assertEquals(View.GONE, page.findViewById<View>(R.id.export_status).visibility)
+        assertEquals(0, store().fill(CollectionGroup.UNCLEAR))
+    }
+
+    @Test fun theExportFolderLiesInADomainThatIsNeitherBackedUpNorTransferred() {
+        val external = app.getExternalFilesDir(null)!!
+        assertEquals(external, app.wiring.storage.exportRoot!!.parentFile)
+        val rules = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/xml/data_extraction_rules.xml")).documentElement
+        for (section in listOf("cloud-backup", "device-transfer")) {
+            val entries = (rules.getElementsByTagName(section).item(0) as Element).getElementsByTagName("exclude")
+            val excluded = (0 until entries.length).map { entries.item(it) as Element }
+                .filter { it.getAttribute("path") == "." }.map { it.getAttribute("domain") }
+            assertTrue(section, "external" in excluded)
+        }
+    }
+}

@@ -2,6 +2,7 @@ package ch.og.dictation.collectedtake
 
 import ch.og.dictation.diagnostics.Diagnostics
 import ch.og.dictation.diagnostics.LogEvent
+import ch.og.dictation.export.EXPORTED_TAKES
 import ch.og.dictation.recognition.SAMPLE_RATE
 import ch.og.dictation.storage.Preferences
 import ch.og.dictation.storage.Storage
@@ -23,6 +24,7 @@ class CollectedTakeStore(
     private val dir: File,
     private val state: Preferences,
     private val earlier: File? = null,
+    private val exportFolder: (() -> File?)? = null,
 ) : CollectedTakes {
     companion object {
         private const val OPT_IN = "collect_takes"
@@ -39,7 +41,8 @@ class CollectedTakeStore(
         }
 
         fun of(storage: Storage) =
-            CollectedTakeStore(storage.recordingsRoot, storage.collectionState, storage.earlierRecordingsRoot)
+            CollectedTakeStore(storage.recordingsRoot, storage.collectionState, storage.earlierRecordingsRoot,
+                { storage.exportRoot })
 
         fun timestamp(now: Date = Date()): String =
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
@@ -69,6 +72,10 @@ class CollectedTakeStore(
         set(on) = state.setFlag(OPT_IN, on)
 
     val stateReadable: Boolean get() = state.readable
+
+    fun <T> unlessDeleted(action: () -> T): T? = synchronized(lock) {
+        if (deletions.get() != deletionsBefore) null else action()
+    }
 
     fun fill(group: CollectionGroup): Int = if (stateReadable) state.number(group.name) else TAKES_PER_GROUP
 
@@ -149,7 +156,10 @@ class CollectedTakeStore(
         }
     }
 
-    fun keepsFiles(): Boolean = folders().any { files(it).isNotEmpty() }
+    fun keepsFiles(): Boolean = folders().any { files(it).isNotEmpty() } || keepsExportedTakes()
+
+    private fun keepsExportedTakes(): Boolean =
+        exportFolder?.invoke()?.let { File(it, EXPORTED_TAKES).walk().any { file -> file.isFile } } == true
 
     fun takeCount(): Int = folders().sumOf { folder ->
         files(folder).count { it.extension == "wav" && File(folder, "${it.nameWithoutExtension}.json").isFile }
@@ -157,7 +167,8 @@ class CollectedTakeStore(
 
     fun deleteAll(): Boolean = synchronized(lock) {
         deletions.incrementAndGet()
-        val gone = folders().map { !it.exists() || it.deleteRecursively() }.all { it }
+        val exported = exportFolder?.let { listOf(it()) }.orEmpty()
+        val gone = (folders() + exported).map { it != null && (!it.exists() || it.deleteRecursively()) }.all { it }
         gone && state.discardUnreadable() && CollectionGroup.entries.map { storeFill(it, 0) }.all { it }
     }
 }

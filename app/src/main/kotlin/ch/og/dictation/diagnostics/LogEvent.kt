@@ -29,6 +29,7 @@ enum class LogEvent(val level: LogLevel) {
     RECEIPT_ROW_FAILED(LogLevel.ERROR),
     TAKE_RECORD_WRITE_FAILED(LogLevel.ERROR),
     TAKE_RECORD_REMOVAL_FAILED(LogLevel.ERROR),
+    EXPORT_FAILED(LogLevel.ERROR),
 }
 
 enum class LabReceipt(val file: String) {

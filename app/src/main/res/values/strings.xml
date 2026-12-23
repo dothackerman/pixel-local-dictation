@@ -26,14 +26,23 @@
     <string name="collect_fill_german">German: %1$d of %2$d</string>
     <string name="collect_fill_english">English: %1$d of %2$d</string>
     <string name="collect_fill_unclear">Unclear language: %1$d of %2$d</string>
-    <string name="collect_off_message">Collection is off. Delete the Collected takes on this phone? This can’t be undone.</string>
+    <string name="collect_off_message">Collection is off. Delete the Collected takes on this phone? The export folder is emptied too, with any Take records in it. This can’t be undone.</string>
     <string name="collect_keep">Keep</string>
     <string name="collect_unreadable">Collection is off: its saved state can’t be read. Delete Collected takes to start again.</string>
     <string name="benchmark_delete_title">Delete Collected takes?</string>
     <plurals name="settings_history_count"><item quantity="one">%d saved</item><item quantity="other">%d saved</item></plurals>
     <string name="benchmark_delete">Delete Collected takes</string>
-    <string name="benchmark_delete_confirm">Every Collected take is deleted from this phone, and each language starts again at 0. This can’t be undone.</string>
+    <string name="benchmark_delete_confirm">Every Collected take is deleted from this phone, and each language starts again at 0. The export folder is emptied too, with any Take records in it. This can’t be undone.</string>
     <string name="benchmark_delete_failed">Deleting failed</string>
+    <string name="export_section">Export</string>
+    <string name="export_explanation">Moves Take records and Collected takes into this app’s export folder on this phone, for the pull to the laptop.</string>
+    <string name="export_button">Export</string>
+    <string name="export_running">Exporting…</string>
+    <string name="export_moved">Moved %1$s and %2$s to the export folder</string>
+    <plurals name="export_records"><item quantity="one">%d Take record</item><item quantity="other">%d Take records</item></plurals>
+    <plurals name="export_takes"><item quantity="one">%d Collected take</item><item quantity="other">%d Collected takes</item></plurals>
+    <string name="export_nothing">Nothing to export</string>
+    <string name="export_failed">Export failed</string>
     <string name="dictionary_title">Dictionary</string>
     <string name="dictionary_back">Back to Settings</string>
     <string name="history_back">Back</string>

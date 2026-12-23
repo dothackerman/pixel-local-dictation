@@ -5,6 +5,8 @@ import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.collectedtake.CollectionGroup
 import ch.og.dictation.collectedtake.TAKES_PER_GROUP
 import ch.og.dictation.dictionary.DictionaryActivity
+import ch.og.dictation.export.Export
+import ch.og.dictation.export.ExportOutcome
 import ch.og.dictation.history.HistoryActivity
 import ch.og.dictation.history.HistoryIo
 import android.content.Intent
@@ -25,6 +27,8 @@ import java.util.concurrent.Executors
 open class SettingsActivity : AppCompatActivity() {
     private val store by lazy { CollectedTakeStore.of(wiring.storage) }
     private var stored: TextView? = null
+    private val exportRun get() = (application as DictationApplication).exportRun
+    private val exportWatcher: () -> Unit = { showExport(); showStored() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +52,33 @@ open class SettingsActivity : AppCompatActivity() {
             setOnClickListener { askToDelete(R.string.benchmark_delete_confirm, R.string.cancel) }
         }
         showSwitch()
+        findViewById<View>(R.id.export_button).setOnClickListener { exportRun.start(Export(wiring.storage)) }
+        exportRun.watcher = exportWatcher
+        showExport()
+    }
+
+    override fun onDestroy() {
+        if (exportRun.watcher === exportWatcher) exportRun.watcher = null
+        if (isFinishing) exportRun.forget()
+        super.onDestroy()
+    }
+
+    private fun showExport() {
+        val outcome = exportRun.outcome
+        val text = when {
+            exportRun.running -> getString(R.string.export_running)
+            outcome is ExportOutcome.Moved -> getString(R.string.export_moved,
+                resources.getQuantityString(R.plurals.export_records, outcome.records, outcome.records),
+                resources.getQuantityString(R.plurals.export_takes, outcome.takes, outcome.takes))
+            outcome == ExportOutcome.Empty -> getString(R.string.export_nothing)
+            outcome == ExportOutcome.Failed -> getString(R.string.export_failed)
+            else -> null
+        }
+        findViewById<View>(R.id.export_button).isEnabled = !exportRun.running
+        findViewById<TextView>(R.id.export_status).apply {
+            this.text = text
+            visibility = if (text == null) View.GONE else View.VISIBLE
+        }
     }
 
     private fun showSwitch() {
@@ -71,6 +102,8 @@ open class SettingsActivity : AppCompatActivity() {
             .setNegativeButton(refuse, null)
             .setPositiveButton(R.string.benchmark_delete) { _, _ ->
                 val deleted = store.deleteAll()
+                exportRun.forget()
+                showExport()
                 showStored()
                 if (!deleted) stored?.setText(R.string.benchmark_delete_failed)
             }

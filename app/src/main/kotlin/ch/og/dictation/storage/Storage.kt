@@ -29,11 +29,14 @@ class Storage private constructor(
     private val files: File,
     private val noBackup: File,
     private val preferences: (String) -> Preferences,
+    private val external: () -> File?,
     system: Clipboard,
 ) {
     val historyRoot: File = File(noBackup, "history")
 
     val takeRecordsRoot: File = File(noBackup, "take-records")
+
+    val exportRoot: File? get() = external()?.let { File(it, "export") }
 
     val dictionaryRoot: File get() = File(files, "dictionary")
 
@@ -57,12 +60,15 @@ class Storage private constructor(
         fun forApp(context: Context) = context.applicationContext.let { app ->
             Storage(app.filesDir, app.noBackupFilesDir,
                 { name -> AndroidPreferences(app.getSharedPreferences(name, Context.MODE_PRIVATE)) },
+                { app.getExternalFilesDir(null) },
                 { text -> (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                     .setPrimaryClip(ClipData.newPlainText("Transcript", text)) })
         }
 
-        fun under(base: File) = Storage(File(base, "files"), File(base, "no_backup"),
+        fun under(base: File, external: () -> File? = { File(base, "external") }) = Storage(File(base, "files"),
+            File(base, "no_backup"),
             { name -> FilePreferences(File(base, "shared_prefs/$name.xml")) },
+            external,
             { text -> runCatching { base.mkdirs(); File(base, "clipboard").writeText(text) } })
     }
 }
