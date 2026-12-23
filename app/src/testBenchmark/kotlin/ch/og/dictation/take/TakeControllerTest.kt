@@ -178,7 +178,7 @@ class TakeControllerTest {
     }
     private val controllers = mutableMapOf<TakeController, Boolean>()
     private fun controllerOn(host: Host) =
-        TakeController(host, scheduler, opener, EditorPort { live }, diagnostics, rotations, MicrophoneOwner, log).also { controllers[it] = false }
+        TakeController(host, scheduler, opener, EditorPort { live }, diagnostics, rotations, MicrophoneOwner, log, {}).also { controllers[it] = false }
     private val controller = controllerOn(host)
 
     @get:Rule val owner = FreeMicrophoneOwner()

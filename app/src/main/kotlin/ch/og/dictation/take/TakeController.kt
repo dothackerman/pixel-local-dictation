@@ -17,6 +17,8 @@ import ch.og.dictation.panel.PanelChoice
 import ch.og.dictation.panel.PanelPhase
 import ch.og.dictation.panel.PanelState
 import ch.og.dictation.panel.panelFrame
+import ch.og.dictation.takerecord.TakeRecords
+import ch.og.dictation.takerecord.TargetApp
 import java.util.concurrent.atomic.AtomicBoolean
 
 class TakeController(
@@ -28,6 +30,7 @@ class TakeController(
     private val rotations: RotationCounter,
     private val microphone: TakeMicrophone,
     private val log: TakeLog,
+    private val records: TakeRecords,
 ) {
     companion object {
         const val CONFIRM_DELAY_MS = 100L
@@ -56,9 +59,11 @@ class TakeController(
         var field: FieldIdentity? = null
         var connection: EditorConnection? = null
         var appPackage: String? = null
+        var targetApp: TargetApp? = null
         var locked = false
         var heldForRotation = false
         var interrupted = false
+        var stopPressed = false
         var atRest = false
         var stopWait = false
         var readBackWait = false
@@ -95,6 +100,7 @@ class TakeController(
             val lateLook = pendingConfirm != null && !result.interrupted && result.outcome == TakeOutcome.COMMIT_REJECTED
             if (!lateLook) diagnostics.terminal(result.outcome, number)
             trace.finished(result, pcm, receipt)
+            if (!(lateLook && live)) keepRecord(this, result, inserted = result.commitAccepted == true)
             ifLive(Unit) { takeFinished(this, result); return }
             outcomeIn(this)
         }
@@ -309,6 +315,7 @@ class TakeController(
     }
 
     private fun excludeTakeFromHistory() {
+        if (editorRetention.positivelyPrivate) latest?.targetApp = TargetApp.PRIVATE
         if (takeRetentionEligible != true) return
         takeRetentionEligible = false
         latest?.takeSession?.excludeFromHistory()
@@ -382,6 +389,7 @@ class TakeController(
             record.field = host.currentField()
             record.connection = editor.live()
             record.appPackage = editorPackage
+            record.targetApp = if (editorRetention.positivelyPrivate) TargetApp.PRIVATE else record.field?.targetApp()
             val retentionEligible = editorRetentionEligible
             takeRetentionEligible = retentionEligible
             render()
@@ -430,6 +438,10 @@ class TakeController(
         }
     }
 
+    private fun keepRecord(take: Take, result: TakeResult, inserted: Boolean) {
+        records.keep(takeRecordOf(result, take.stopPressed, inserted, take.targetApp, take.receipt.configuration))
+    }
+
     private fun takeFinished(record: Take, result: TakeResult) {
         val pending = record.pendingConfirm
         val history = record.history
@@ -470,6 +482,7 @@ class TakeController(
         val granted = rotationHold.stopGrantsAuthority()
         record.authority = record.recordingToken?.takeIf { granted && session.matches(it) }
         record.stopWait = true
+        record.stopPressed = true
         render()
         record.feedback?.stop()
         setRingLive(false)
@@ -515,10 +528,15 @@ class TakeController(
         scheduler.postDelayed(CONFIRM_DELAY_MS, Runnable {
             record.readBackWait = false
             if (outcomePending === record) { outcomeIn(record); render() }
-            if (destroyed) { diagnostics.takeEvent(RotationEvent.TERMINAL_COMMIT_REJECTED, record.number); return@Runnable }
+            if (destroyed) {
+                keepRecord(record, result, inserted = false)
+                diagnostics.takeEvent(RotationEvent.TERMINAL_COMMIT_REJECTED, record.number)
+                return@Runnable
+            }
             val live = editor.live() == pending.connection && session.matches(pending.token)
             val check = if (live) InsertReadBack.look(pending.connection, pending.content, pending.extractedBefore) else InsertCheck.NONE
             traceVerified(check != InsertCheck.NONE, check)
+            keepRecord(record, result, inserted = check != InsertCheck.NONE)
             if (check != InsertCheck.NONE) {
                 history?.receipt(HistoryDelivery.ACCEPTED)
                 diagnostics.takeEvent(RotationEvent.TERMINAL_COMPLETED, record.number)

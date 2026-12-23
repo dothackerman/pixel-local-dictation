@@ -18,6 +18,7 @@ class Chunk(
 interface Segmenter {
     fun accept(samples: FloatArray): List<Chunk>
     fun flush(): List<Chunk>
+    fun pauses(): List<Long> = emptyList()
     fun reset()
 }
 
@@ -36,6 +37,18 @@ fun joinChunks(texts: List<String>, seamCapitalize: Boolean): String {
         out.add(t)
     }
     return out.joinToString(" ")
+}
+
+class SpeechPauses {
+    private val gaps = ArrayList<Long>()
+    private var speechEnd: Long? = null
+
+    val lengths: List<Long> get() = gaps.toList()
+
+    fun heard(start: Long, end: Long) {
+        speechEnd?.let { if (start > it) gaps.add(start - it) }
+        speechEnd = end
+    }
 }
 
 class PauseChunker(private val minSamples: Int, private val padSamples: Int, private val maxSamples: Int = 0) {

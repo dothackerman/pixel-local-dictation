@@ -41,6 +41,12 @@ class ReleaseStorageTest {
         assertTrue(root.path, root.path.endsWith("/no_backup/history"))
     }
 
+    @Test fun takeRecordsLieWhereAndroidBacksNothingUp() {
+        val root = app.wiring.storage.takeRecordsRoot
+        assertEquals(File(app.noBackupFilesDir, "take-records"), root)
+        assertTrue(root.path, root.path.endsWith("/no_backup/take-records"))
+    }
+
     @Test fun theDictionaryIsTheOwnersDictionary() {
         val root = app.wiring.storage.dictionaryRoot
         assertEquals(File(app.filesDir, "dictionary"), root)

@@ -26,6 +26,8 @@ class Storage private constructor(
 ) {
     val historyRoot: File = File(noBackup, "history")
 
+    val takeRecordsRoot: File = File(noBackup, "take-records")
+
     val dictionaryRoot: File get() = File(files, "dictionary")
 
     val historyNotices: Preferences get() = preferences("history_notices")

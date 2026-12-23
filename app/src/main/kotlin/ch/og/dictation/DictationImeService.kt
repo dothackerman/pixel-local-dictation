@@ -33,6 +33,8 @@ import ch.og.dictation.take.TakeLog
 import ch.og.dictation.take.TakeOpener
 import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.TakeScheduler
+import ch.og.dictation.takerecord.TakeRecordStore
+import ch.og.dictation.takerecord.TakeRecords
 import android.Manifest
 import android.view.KeyEvent
 import android.view.Display
@@ -41,6 +43,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.res.Configuration
 import java.io.File
+import java.time.Clock
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -144,7 +147,18 @@ class DictationImeService : InputMethodService() {
         override fun record(event: LogEvent, failure: Throwable?) { Diagnostics.log(event, failure = failure) }
     }
 
-    private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, MicrophoneOwner, log)
+    private val records = TakeRecords { record ->
+        val root = wiring.storage.takeRecordsRoot
+        HistoryIo.executor.execute {
+            try {
+                TakeRecordStore(root, Clock.systemDefaultZone()).keep(record)
+            } catch (e: Exception) {
+                Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = e)
+            }
+        }
+    }
+
+    private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, MicrophoneOwner, log, records)
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {

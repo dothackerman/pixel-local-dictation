@@ -46,6 +46,10 @@ class TakeTranscriber(
     private var fallbackChunkEnd = 0L
     private val deliveredChunk = AtomicInteger(-1)
     private var usablePreview = false
+    @Volatile var decodedSamples = 0L
+        private set
+
+    fun pauses(): List<Long> = segmenter.pauses()
 
     fun timelineSnapshot(phase: TracePhase, scheduledNs: Long? = null) = synchronized(stateLock) {
         timeline?.emit(TimelineEvent(phase, active = active, queued = queued, scheduledNs = scheduledNs))
@@ -108,13 +112,17 @@ class TakeTranscriber(
         timeline?.emit(TimelineEvent(TracePhase.CHUNK_READY, chunkId = id, samples = chunk.samples.size, sampleStart = start, sampleEnd = end))
         enqueue(Work.CHUNK, id) {
             if (cancelled || failure != null) return@enqueue
-            if (post.skipSilentChunks && !chunk.speech) return@enqueue
+            if (post.skipSilentChunks && !chunk.speech) {
+                decodedSamples = end
+                return@enqueue
+            }
             try {
                 val rec = recognizer()
                 if (!begun) { begun = true; timeline?.emit(TimelineEvent(TracePhase.FIRST_CLOSED_CHUNK_GATE, chunkId = id, samples = chunk.samples.size)); rec.beginTake(chunk.samples) }
                 timeline?.emit(TimelineEvent(TracePhase.RECOGNITION_START, chunkId = id, samples = chunk.samples.size))
                 val text = try { rec.transcribe(chunk.samples).trim() }
                     finally { timeline?.emit(TimelineEvent(TracePhase.RECOGNITION_END, chunkId = id, samples = chunk.samples.size)) }
+                decodedSamples = end
                 if (text.isEmpty()) return@enqueue
                 texts.add(text)
                 val joined = written(joinChunks(texts, post.seamCapitalize))

@@ -1,6 +1,6 @@
 # Pixel Local Dictation
 
-On-device English and German dictation for the GrapheneOS Pixel 10 Pro XL. Open it through FUTO Keyboard’s microphone key, speak, then tap Stop to insert the text. Speech recognition runs locally, without an Internet permission, cloud fallback or telemetry.
+On-device English and German dictation for the GrapheneOS Pixel 10 Pro XL. Open it through FUTO Keyboard’s microphone key, speak, then tap Stop to insert the text. Speech recognition runs locally, without an Internet permission, cloud fallback or telemetry: nothing is sent anywhere.
 
 This is an experimental Android app developed for one device and workflow, not a general-purpose keyboard replacement. Other devices and keyboard combinations have not been verified.
 
@@ -46,6 +46,18 @@ Current work is tracked in [GitHub Issues](https://github.com/dothackerman/pixel
 History keeps ordinary-field transcripts on this device until you delete them. You can delete one take or clear History. Password, no-personalized-learning and unrecognized fields show a recovery-unavailable notice. A sudden process death can lose all speech since the last saved text, including the entire take before its first checkpoint.
 
 Audio stays in memory and is discarded after the take; the release build never writes it to storage. Benchmark recording exists only in the lab build used for phone tests, opt-in and visibly marked. Model downloads are separate from on-device inference.
+
+Every take, cancelled and discarded ones included, leaves one **Take record**: a JSON line (schema `dictation.usage/1`) in a monthly file in app-private storage, excluded from backup and device transfer. It holds no words and no audio:
+
+- the hour of the take with its timezone, never minutes or seconds;
+- audio length, and the number and lengths of the pauses the voice detector found (seconds);
+- language, `de` or `en`, guessed from common words of the transcript, or null when it shows neither;
+- the target app’s package name, or `private` for password and no-personalized-learning fields;
+- Stop wait, and the audio still undecoded at Stop (seconds);
+- outcome: `stop` (Stop was pressed), `discard` (Discard take) or `cancel` (ended with neither, for example because the phone locked);
+- whether the text was inserted, and the configuration the take ran on (the recognizer label described below).
+
+A Take record leaves the phone only by the owner’s pull, and this version offers none. The [field register](app/src/main/kotlin/ch/og/dictation/takerecord/TakeRecordField.kt) names the question each field answers and how long it is to be kept (three months); this version removes no record files.
 
 Each benchmark recording has a JSON receipt (timing protocol `dictation-session-v1`). Its `recognizer` names what the take’s own runtime opened, as live receipts do: `<model> family=<family> decoding=<method> beam=<paths|none> dictionary=<score|none> sherpa-onnx-<version> fingerprint=<8 hex>`, or null if none. The fingerprint is the start of a SHA-256 over every `Variant` setting in a fixed order, so configurations differing in anything else (threads, blank penalty, cutting, post-processing) stay apart; the dictionary’s score counts, its content does not. Older receipts all say `parakeet-v3-matmul8 sherpa-onnx-1.13.8` whatever ran: that exact string means recognizer unknown, never `parakeet-v3-matmul8`.
 
