@@ -1,5 +1,7 @@
 package ch.og.dictation.takerecord
 
+import org.json.JSONObject
+
 enum class TakeRecordOutcome(val recorded: String) { STOP("stop"), CANCEL("cancel"), DISCARD("discard") }
 
 data class TakeRecord(
@@ -15,5 +17,5 @@ data class TakeRecord(
 )
 
 fun interface TakeRecords {
-    fun keep(record: TakeRecord)
+    fun keep(record: TakeRecord, written: ((JSONObject) -> Unit)?)
 }

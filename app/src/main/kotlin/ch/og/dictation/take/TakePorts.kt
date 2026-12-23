@@ -1,6 +1,7 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.audio.RecordingFeedback
+import ch.og.dictation.collectedtake.CollectedTakes
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.HistoryStore
@@ -52,6 +53,7 @@ class OpenedTake(
     val history: HistoryTakeOutput,
     val receipt: TakeReceipt,
     val records: TakeRecords,
+    val collected: CollectedTakes,
 )
 
 interface TakeReceipt {

@@ -3,15 +3,14 @@ package ch.og.dictation.storage
 import ch.og.dictation.DictationApplication
 import ch.og.dictation.R
 import ch.og.dictation.Wiring
-import ch.og.dictation.diagnostics.BenchmarkStore
+import ch.og.dictation.collectedtake.CollectedTakeStore
+import org.json.JSONObject
 import ch.og.dictation.dictionary.DictionaryInput
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.copyHistoryText
 import ch.og.dictation.history.historyNotices
 import ch.og.dictation.overrideWiring
-import ch.og.dictation.take.TakeOutcome
-import ch.og.dictation.take.TakeResult
 import ch.og.dictation.wiring
 import android.content.ClipData
 import android.content.ClipDescription
@@ -148,16 +147,13 @@ class ReleaseStorageTest {
         base.deleteRecursively()
     }
 
-    @Test fun releaseNeverSavesRecordingsWhateverTheOldSwitchSays() {
+    @Test fun releaseNeverCollectsTakesWhateverTheOldSwitchSays() {
         assertFalse(app.wiring.storage.savesRecordings)
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
-        assertFalse(BenchmarkStore.isEnabled(app))
-        BenchmarkStore.setEnabled(app, true)
-        assertFalse(BenchmarkStore.isEnabled(app))
-        val completed = TakeResult(TakeOutcome.COMPLETED, "ordinary result", emptyMap(), retentionEligible = true)
-        val before = BenchmarkStore.of(app).takeCount()
-        assertNull(BenchmarkStore.of(app).saveIfEligible(true, completed, ByteArray(4), 16_000, "{}"))
-        assertEquals(before, BenchmarkStore.of(app).takeCount())
+        assertFalse(CollectedTakeStore.collects(app))
+        val before = CollectedTakeStore.of(app).takeCount()
+        assertTrue(runCatching { CollectedTakeStore.of(app).save(ByteArray(4), "words", JSONObject()) }.isFailure)
+        assertEquals(before, CollectedTakeStore.of(app).takeCount())
     }
 
     @Test fun theBuildMarkerNamesTheOwnerLayout() {

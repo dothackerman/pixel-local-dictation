@@ -19,14 +19,20 @@ class TakeRecordStore(
 ) {
     fun takeStarting(): TakeRecords {
         val hour = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.HOURS)
-        return TakeRecords { record ->
-            io.execute { try { append(record, hour) } catch (e: Exception) { onFailure(e) } }
+        return TakeRecords { record, written ->
+            io.execute {
+                val line = try { serialised(record, hour) } catch (e: Exception) { onFailure(e); return@execute }
+                try { append(line, hour) } catch (e: Exception) { onFailure(e) }
+                written?.invoke(line)
+            }
         }
     }
 
-    private fun append(record: TakeRecord, hour: OffsetDateTime) {
-        val line = JSONObject()
+    private fun serialised(record: TakeRecord, hour: OffsetDateTime) = JSONObject().also { line ->
         for (field in TakeRecordField.entries) line.put(field.key, field.value(record, hour) ?: JSONObject.NULL)
+    }
+
+    private fun append(line: JSONObject, hour: OffsetDateTime) {
         root.mkdirs()
         RandomAccessFile(File(root, "take-records-${MONTH.format(hour)}.jsonl"), "rw").use { file ->
             val end = file.endOfLastWholeLine()

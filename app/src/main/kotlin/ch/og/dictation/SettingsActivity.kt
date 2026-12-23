@@ -1,7 +1,7 @@
 package ch.og.dictation
 
 import ch.og.dictation.wiring
-import ch.og.dictation.diagnostics.BenchmarkStore
+import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.dictionary.DictionaryActivity
 import ch.og.dictation.history.HistoryActivity
 import ch.og.dictation.history.HistoryIo
@@ -11,18 +11,16 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.UnderlineSpan
 import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.concurrent.Executors
 
 open class SettingsActivity : AppCompatActivity() {
-    private val store by lazy { BenchmarkStore.of(this) }
+    private val store by lazy { CollectedTakeStore.of(this) }
     private var stored: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,13 +38,6 @@ open class SettingsActivity : AppCompatActivity() {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
         stored = findViewById(R.id.benchmark_stored)
-        if (wiring.storage.savesRecordings) findViewById<MaterialSwitch>(R.id.benchmark_switch).apply {
-            isChecked = BenchmarkStore.isEnabled(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on -> BenchmarkStore.setEnabled(this@SettingsActivity, on) }
-        } else {
-            for (id in listOf(R.id.benchmark_switch, R.id.benchmark_switch_rule, R.id.benchmark_explanation))
-                findViewById<View>(id).let { (it.parent as ViewGroup).removeView(it) }
-        }
         findViewById<MaterialButton>(R.id.benchmark_delete).apply {
             text = SpannableString(getString(R.string.benchmark_delete)).also {
                 it.setSpan(UnderlineSpan(), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

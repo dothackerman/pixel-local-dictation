@@ -1,17 +1,18 @@
 > open on a text field
 [new panel] status_opening | microphone off: status_opening | back: back_to_keyboard
 status_idle | microphone on: start_recording | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard | ringLive
-status_opening | microphone off: status_opening | back: discard_recording | stopGlyph ringLive
-status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner ringLive
+status_opening | microphone off: status_opening | back: discard_recording | stopGlyph banner ringLive
+status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph banner ringLive
 > speech
 > screen off
-status_recording | microphone on: stop_recording | back: back_to_keyboard
-status_stopping_recording | microphone off: status_stopping_recording | back: back_to_keyboard
+status_recording | microphone on: stop_recording | back: back_to_keyboard | banner
+status_stopping_recording | microphone off: status_stopping_recording | back: back_to_keyboard | banner
 > microphone released
-status_unable_insert | microphone off: status_stopping_recording | back: back_to_keyboard | unableToInsert
+status_unable_insert | microphone off: status_stopping_recording | back: back_to_keyboard | unableToInsert banner
 > text prepared
-status_unable_insert | microphone on: start_recording | back: back_to_keyboard | unableToInsert
+status_unable_insert | microphone on: start_recording | back: back_to_keyboard | unableToInsert banner
 > unlock
-status_idle | microphone on: start_recording | back: back_to_keyboard
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner

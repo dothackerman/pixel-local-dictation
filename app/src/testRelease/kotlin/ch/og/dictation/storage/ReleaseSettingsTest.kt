@@ -6,6 +6,7 @@ import android.content.DialogInterface
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CompoundButton
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import java.io.File
@@ -13,7 +14,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,18 +49,12 @@ class ReleaseSettingsTest {
 
     private fun open(): Page = Robolectric.buildActivity(Page::class.java).create().start().resume().visible().get()
 
-    private fun texts(view: View): List<String> = when (view) {
-        is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
-        is TextView -> listOf(view.text.toString())
-        else -> emptyList()
-    }
+    private fun switches(view: View): Boolean =
+        view is CompoundButton || view is ViewGroup && (0 until view.childCount).any { switches(view.getChildAt(it)) }
 
-    @Test fun settingsHasNoBenchmarkSwitch() {
+    @Test fun settingsHasNothingToSwitchOn() {
         val page = open()
-        assertNull(page.findViewById<View>(R.id.benchmark_switch))
-        val shown = texts(page.findViewById(R.id.settings_root))
-        assertFalse(shown.toString(), app.getString(R.string.benchmark_switch) in shown)
-        assertFalse("nothing explains a switch that is not there", app.getString(R.string.benchmark_explanation) in shown)
+        assertFalse(switches(page.findViewById(R.id.settings_root)))
         assertTrue(page.findViewById<View>(R.id.open_dictionary).isShown)
         assertTrue(page.findViewById<View>(R.id.open_history).isShown)
         assertTrue(page.findViewById<View>(R.id.benchmark_delete).isShown)

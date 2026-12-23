@@ -21,6 +21,7 @@ import ch.og.dictation.recognition.Engine
 import ch.og.dictation.takerecord.TakeRecord
 import ch.og.dictation.takerecord.TakeRecordOutcome
 import ch.og.dictation.takerecord.TakeRecords
+import ch.og.dictation.collectedtake.CollectedTakes
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -136,8 +137,7 @@ class TakeControllerTest {
         override val startup: StartupTrace? = null
         override fun beginStartupTake(): OpaqueId? = if (startupTrace) OpaqueId.random().also { startupTakes += it } else null
         override fun observeGeometry(take: OpaqueId?) { geometryTakes += take }
-        override fun recordingEnabled() = recordings
-        override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { recordingSaves++ }
+        override fun collectsTakes() = recordings
     }
 
     private val log = object : TakeLog {
@@ -180,7 +180,8 @@ class TakeControllerTest {
         captureEnd = start.onInterrupted
         openTake(TakeStart(listening, start.trace, start.feedback, start.onStarted, start.onInterrupted,
             start.executor, start.retentionEligible, start.notice), Recorder { input }, engine, { HistoryStore(File(folder, "history")) },
-            Executor { if (holdHistory) heldHistory.add(it) else it.run() }, TakeRecords { kept += it })
+            Executor { if (holdHistory) heldHistory.add(it) else it.run() }, TakeRecords { record, written -> kept += record; written?.invoke(JSONObject()) },
+            CollectedTakes { _, _, _ -> recordingSaves++ })
     }
     private val controllers = mutableMapOf<TakeController, Boolean>()
     private fun controllerOn(host: Host) =
@@ -351,6 +352,7 @@ class TakeControllerTest {
     }
 
     @Test fun aWriteTheReadBackNeverSeesIsHeldAsUnconfirmedAt100MsAndNotAt99() {
+        recordings = true
         stoppedWithAWriteNotSeenAtOnce()
         val before = host.frames.size
         val reads = field.reads
@@ -368,10 +370,13 @@ class TakeControllerTest {
         assertEquals(listOf("word"), host.copied)
         assertEquals(1, host.returns)
         assertEquals(listOf("word"), field.written)
+        assertEquals("a take whose text never arrived is not collected", 0, recordingSaves)
     }
 
     @Test fun aWriteSeenAtTheSecondLookCountsAsInsertedAt100MsAndNotAt99() {
+        recordings = true
         stoppedWithAWriteNotSeenAtOnce()
+        assertEquals("collected only once its record is settled", 0, recordingSaves)
         assertTrue(historyRows().single().delivery != HistoryDelivery.ACCEPTED)
         field.shows = true
         val before = host.frames.size
@@ -387,6 +392,8 @@ class TakeControllerTest {
         assertTrue(host.frames.last().microphoneEnabled)
         assertEquals("the receipt the rejected-for-now write left is corrected", HistoryDelivery.ACCEPTED, historyRows().single().delivery)
         assertEquals(listOf("word"), field.written)
+        assertEquals(1, recordingSaves)
+        assertTrue(kept.single().inserted)
     }
 
     @Test fun screenOffDuringTheReadBackWaitHoldsNothing() {

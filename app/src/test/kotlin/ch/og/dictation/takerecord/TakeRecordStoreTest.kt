@@ -39,7 +39,7 @@ class TakeRecordStoreTest {
     }
 
     private fun takeAt(instant: String) {
-        takeStartingAt(instant).keep(record)
+        takeStartingAt(instant).keep(record, null)
         io.drain()
     }
 
@@ -66,7 +66,7 @@ class TakeRecordStoreTest {
     @Test fun aTakeIsRecordedUnderTheHourAndMonthItStartedIn() {
         val take = takeStartingAt("2026-03-31T22:59:59Z")
         clock.now = Instant.parse("2026-03-31T23:00:01Z")
-        take.keep(record)
+        take.keep(record, null)
         clock.now = Instant.parse("2026-05-02T12:00:00Z")
         io.drain()
         val (name, text) = files().entries.single()
@@ -75,7 +75,7 @@ class TakeRecordStoreTest {
     }
 
     @Test fun nothingIsWrittenOnTheCallersThread() {
-        takeStartingAt("2026-12-23T06:00:00Z").keep(record)
+        takeStartingAt("2026-12-23T06:00:00Z").keep(record, null)
         assertEquals(emptyMap<String, String>(), files())
         assertEquals(1, io.waiting)
     }

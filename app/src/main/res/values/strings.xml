@@ -17,8 +17,6 @@
     <string name="finish_transcription">Stop and insert</string>
     <string name="cancel">Cancel</string>
     <string name="settings_label">Dictation</string>
-    <string name="benchmark_switch">Benchmark mode: save recordings</string>
-    <string name="benchmark_explanation">When on, every take is stored on this phone as audio plus its recognition result, until you delete it below. Nothing leaves the phone. When off, audio stays in memory and is discarded after use.</string>
     <string name="benchmark_banner">benchmark: saving audio</string>
     <string name="retention_field_off">History off for this field</string>
     <plurals name="benchmark_stored"><item quantity="one">%d recording saved</item><item quantity="other">%d recordings saved</item></plurals>

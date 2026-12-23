@@ -2,7 +2,7 @@ package ch.og.dictation
 
 import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.audio.RecordingFeedback
-import ch.og.dictation.diagnostics.BenchmarkStore
+import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.diagnostics.Diagnostics
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.diagnostics.LogFact
@@ -23,7 +23,6 @@ import ch.og.dictation.ime.fieldIdentityOf
 import ch.og.dictation.ime.retentionOf
 import ch.og.dictation.panel.PanelFrame
 import ch.og.dictation.panel.renderPanel
-import ch.og.dictation.recognition.SAMPLE_RATE
 import ch.og.dictation.take.EditorEvent
 import ch.og.dictation.take.EditorRetention
 import ch.og.dictation.take.RotationCounter
@@ -31,7 +30,6 @@ import ch.og.dictation.take.TakeController
 import ch.og.dictation.take.TakeHost
 import ch.og.dictation.take.TakeLog
 import ch.og.dictation.take.TakeOpener
-import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.TakeScheduler
 import ch.og.dictation.takerecord.TakeRecordStore
 import android.Manifest
@@ -127,7 +125,8 @@ class DictationImeService : InputMethodService() {
         val records = TakeRecordStore(wiring.storage.takeRecordsRoot, Clock.systemDefaultZone(), HistoryIo.executor) {
             Diagnostics.log(LogEvent.TAKE_RECORD_WRITE_FAILED, failure = it)
         }.takeStarting()
-        openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor, records)
+        openTake(start, wiring.recorderFactory(), wiring.engine, { HistoryIo.store(historyRoot) }, HistoryIo.executor, records,
+            CollectedTakeStore.of(this))
     }
 
     private val rotations = object : RotationCounter {
@@ -140,9 +139,7 @@ class DictationImeService : InputMethodService() {
         override val startup: StartupTrace? get() = this@DictationImeService.startup
         override fun beginStartupTake() = this@DictationImeService.startup?.beginTake(wiring.engine.modelReadyNs != null)
         override fun observeGeometry(take: OpaqueId?) { this@DictationImeService.observeGeometry(take) }
-        override fun recordingEnabled() =
-            BenchmarkStore.recordingEnabled(BenchmarkStore.isEnabled(this@DictationImeService), wiring.engine.liveReceipt() != null)
-        override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { saveBenchmarkTake(pcm, result, recognizer) }
+        override fun collectsTakes() = CollectedTakeStore.collects(this@DictationImeService)
     })
 
     private val log = object : TakeLog {
@@ -424,16 +421,6 @@ class DictationImeService : InputMethodService() {
         unregisterReceiver(screenOff)
         controller.finishDestroy()
         super.onDestroy()
-    }
-
-    private fun saveBenchmarkTake(pcm: ByteArray, result: TakeResult, recognizer: String?) {
-        try {
-            val json = BenchmarkStore.receipt(packageManager.getPackageInfo(packageName, 0).versionName, pcm, result, recognizer)
-            val name = BenchmarkStore.of(this).saveIfEligible(true, result, pcm, SAMPLE_RATE, json)
-            if (name != null) Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVED)
-        } catch (e: Exception) {
-            Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVE_FAILED, failure = e)
-        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
