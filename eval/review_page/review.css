@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light dark;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+body {
+  max-width: 60rem;
+  margin: 1rem auto;
+  padding: 0 1rem;
+}
+
+.transcript {
+  font-size: 1.4rem;
+}
+
+mark {
+  text-decoration: underline;
+  font-weight: bold;
+}
+
+fieldset {
+  margin: 0 0 1rem;
+}
+
+label {
+  display: block;
+  padding: 0.15rem 0;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
+:focus {
+  outline: 0.2rem solid Highlight;
+  outline-offset: 0.15rem;
+}
+
+label:focus-within {
+  background: color-mix(in srgb, Highlight 25%, transparent);
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  border: 1px solid GrayText;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}

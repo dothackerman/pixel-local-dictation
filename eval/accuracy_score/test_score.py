@@ -204,5 +204,10 @@ class DictionaryScoringTests(unittest.TestCase):
         self.assertNotIn('Lange', entries)
 
 
+class FillerTests(unittest.TestCase):
+    def test_the_scorer_still_keeps_fillers(self):
+        self.assertEqual(dictionary_score.normalise('twenty um five', 'en'), ['20', 'um', '5'])
+
+
 if __name__ == '__main__':
     unittest.main()

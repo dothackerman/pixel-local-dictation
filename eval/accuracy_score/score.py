@@ -16,7 +16,7 @@ REVISION = 'dictionary-words-v3'
 STOP_WORDS = frozenset(('and', 'und', 'frau', 'herr', 'mrs', 'mr', 'station', 'chip', 'bahnhof'))
 
 
-def normalise(text, language):
+def normalise(text, language, drop_fillers=False):
     protected = {}
 
     def decimal(match):
@@ -31,7 +31,7 @@ def normalise(text, language):
     text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
     text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
     text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + normalization.CURRENCY[m[1]], text)
-    words = [protected.get(word, word) for word in normalization.normalise(text, language)]
+    words = [protected.get(word, word) for word in normalization.normalise(text, language, drop_fillers)]
     result, i = [], 0
     while i < len(words):
         if (i + 2 < len(words) and words[i].isdigit()
@@ -96,7 +96,7 @@ def align(reference, hypothesis):
     return result
 
 
-def _listed_words(dictionary, language):
+def listed_words(dictionary, language):
     listed = set()
     for entry in dictionary:
         words = normalise(entry, language)
@@ -109,7 +109,7 @@ def _listed_words(dictionary, language):
 def score_text(reference, hypothesis, language, dictionary=()):
     r, h = normalise(reference, language), normalise(hypothesis, language)
     alignment = align(r, h)
-    listed = _listed_words(dictionary, language)
+    listed = listed_words(dictionary, language)
     strict = listed - STOP_WORDS
     result = dict(revision=REVISION, errors=0, words=len(r), listed_errors=0,
                   number_format_errors=0, other_errors=0,
@@ -146,7 +146,7 @@ def score_guard(reference, hypothesis, control, language, dictionary=()):
     dictionary = tuple(dictionary)
     result = score_text(reference, hypothesis, language, dictionary)
     baseline = score_text(reference, control, language, dictionary)
-    listed = _listed_words(dictionary, language)
+    listed = listed_words(dictionary, language)
 
     def occurrences(scored, words):
         found = Counter()
