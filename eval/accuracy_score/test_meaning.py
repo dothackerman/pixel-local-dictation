@@ -64,6 +64,50 @@ FORMS = {
         (['minus sieben', '-7'], ['sieben', '7']),
     ],
 }
+MORE_FORMS = {
+    'en': [
+        (['two billion', '2 billion', '2 bn', '2000000000'], ['two million', '2 million', '3 billion']),
+        (['one trillion', '1 trillion'], ['one billion', '1 billion']),
+        (['two fifths', '2 fifths', '2/5'], ['two sixths', 'three fifths', '3/5']),
+        (['one eighth', '1/8', '⅛'], ['one seventh', '1/7', '⅞']),
+        (['two and a third', '2 1/3', '2⅓'], ['two and a quarter', '2¼']),
+        (['half', '1/2', '½'], ['one quarter', '1/4', '¼']),
+        (["ten o'clock", '10:00', "10 o'clock"], ["eleven o'clock", '11:00']),
+        (['09:05 am', '9:05 am', '9.05 am', 'nine five am'], ['9:50 am', 'nine six am']),
+        (['five dollars fifty', '$5.50', '5 dollars 50', 'five dollars and fifty cents'], ['five dollars sixty', '$5.60']),
+        (['£4.05', '4 pounds 05', 'four pounds and five pence'], ['£4.06', '4 pounds 06']),
+        (['minus five dollars', '-$5', '$-5'], ['five dollars', '$5', '-$6']),
+        (['5mg', '5 mg'], ['6mg', '6 mg']),
+        (['5%', 'five percent', '5 percent'], ['6%', 'six percent']),
+        (['one half', '1/2', '0.5'], ['one third', '1/3', '⅓']),
+    ],
+    'de': [
+        (['zwei Milliarden', '2 Milliarden', '2 Mrd.', '2 Mrd'], ['zwei Millionen', '2 Mio.', '3 Mrd.']),
+        (['drei Millionen', '3 Mio.', '3 Mio', '3000000'], ['vier Millionen', '4 Mio.', '3 Mrd.']),
+        (['ein Fünftel', '1/5'], ['ein Zehntel', '1/10', 'zwei Fünftel']),
+        (['drei Achtel', 'dreiachtel', '3 Achtel', '3/8', '⅜'], ['fünf Achtel', '5/8', '⅝']),
+        (['zweidrittel', 'zwei Drittel', '2/3', '⅔'], ['ein Drittel', '1/3', '⅓']),
+        (['zehn Uhr', '10 Uhr', '10:00', '10:00 Uhr', '10.00 Uhr'], ['elf Uhr', '11:00']),
+        (['neun Uhr fünf', '9 Uhr 05', '09:05 Uhr', '9.05 Uhr'], ['neun Uhr sechs', '9 Uhr 50', '9.06 Uhr']),
+        (["10'000", '10.000', 'zehntausend', 'zehn tausend'], ["11'000", '11.000', 'elftausend']),
+        (['fünf Franken fünfzig', '5 Franken 50', '5,50 Franken'], ['fünf Franken sechzig', '5,60 Franken']),
+        (['2mal', 'zweimal', '2 mal'], ['3mal', 'dreimal']),
+        (['4 Euro 05', '€4,05', 'vier Euro und fünf Cent'], ['4 Euro 06', '€4,06']),
+        (['minus fünf Dollar', '-$5'], ['fünf Dollar', '$5', '-$6']),
+        (['ein halb', 'eine halbe', '1/2', '½'], ['ein Viertel', '1/4', '¼']),
+    ],
+}
+ALL_FORMS = {language: FORMS[language] + MORE_FORMS[language] for language in FORMS}
+UNREADABLE = ('5k', '6k', '5000k', '0791234567', '791234567k', '007', 'B12', 'B6', 'A4', 'A12B', 'v2.1', 'v2.10', '1.10.2024',
+              '1.1.2024', '1990s', '1980s', '90er', '3D', "5'10", '10²', 'm²', '192.168.0.1', '192.168.0.10', '4x4')
+GLUED = {
+    'en': {'negations': ('not', 'no', 'never', 'nor', 'none'), 'numbers': ('ten', 'five', 'twenty', 'half', 'million'),
+           'names': ('Aster',)},
+    'de': {'negations': ('nicht', 'nie', 'kein', 'ohne'), 'numbers': ('zehn', 'drei', 'zwanzig', 'halb', 'million'),
+           'names': ('Aster',)},
+}
+ENDINGS = {'en': ('able', 'table', 'der', 'green'), 'de': ('haft', 'rad', 'ung', 'stand')}
+MODIFIERS = {'en': ('half', 'quarter', 'minus'), 'de': ('halb', 'viertel', 'dreiviertel', 'minus')}
 FILLERS = {'en': 'we measured yesterday people went slowly around green tables while birds sang'.split(),
            'de': 'wir messen gestern leute gehen langsam draussen tische vögel singen gerne'.split()}
 BESIDE = {
@@ -89,11 +133,11 @@ WORD_FIELDS = ('errors', 'words', 'listed_errors', 'number_format_errors', 'othe
                'strict_dictionary_substitutions', 'alignment')
 
 
-def sentences(seed, language, count, *, changed=False, reworded=False, beside=False, swapped=False):
+def sentences(seed, language, count, *, changed=False, reworded=False, beside=False, swapped=False, table=FORMS):
     source = random.Random(f'{seed} {language}')
     for index in range(count):
-        forms = [source.choice(FORMS[language]) for _ in range(source.randint(1, 4))]
-        forms[0] = FORMS[language][index % len(FORMS[language])]
+        forms = [source.choice(table[language]) for _ in range(source.randint(1, 4))]
+        forms[0] = table[language][index % len(table[language])]
         source.shuffle(forms)
         target = source.randrange(len(forms))
         reference, hypothesis, kind = [], [], None
@@ -116,12 +160,12 @@ def sentences(seed, language, count, *, changed=False, reworded=False, beside=Fa
         yield (' '.join([*reference, 'home']), ' '.join([*hypothesis, 'home']), kind)
 
 
-def neighbours(seed, language, count, *, changed=False, reworded=False):
+def neighbours(seed, language, count, *, changed=False, reworded=False, table=FORMS):
     source = random.Random(f'{seed} neighbours {language}')
-    signed = [form for form in FORMS[language] if form[0][0].startswith('minus')]
+    signed = [form for form in table[language] if form[0][0].startswith('minus')]
     for index in range(count):
-        forms = [source.choice(FORMS[language]) for _ in range(source.randint(2, 4))]
-        forms[index % 2] = FORMS[language][index % len(FORMS[language])]
+        forms = [source.choice(table[language]) for _ in range(source.randint(2, 4))]
+        forms[index % 2] = table[language][index % len(table[language])]
         target = source.randrange(len(forms))
         reference, hypothesis = [], []
         for position, (spellings, others) in enumerate(forms):
@@ -161,7 +205,7 @@ class MeaningInvariantTests(unittest.TestCase):
 
     def assert_counts(self, *, count=200, changed=False, cases=sentences, **options):
         for language in FORMS:
-            for reference, hypothesis, kind in cases(184, language, count, changed=changed, **options):
+            for reference, hypothesis, kind in cases(184, language, count, changed=changed, table=ALL_FORMS, **options):
                 counts = self.counts(reference, hypothesis, language)
                 expected = (int(changed), int(kind == 'names'), int(kind == 'negations'), changed + bool(kind))
                 if counts != expected:
@@ -199,6 +243,10 @@ class MeaningInvariantTests(unittest.TestCase):
             ('en', '1/2 tablet', '1 2 tablet', 2),
             ('en', '3/4', '3, 4', 2),
             ('en', 'two and a half tablets', '2 1/2 tablets', 0),
+            ('en', "at ten o'clock", 'at 10:30', 1),
+            ('de', '5€-10€', '5 bis 10 Euro', 0),
+            ('en', 'on 07 March', 'on 7 March', 1),
+            ('en', 'point 10² home', 'point 102 home', 1),
             ('de', 'zweitausendzwanzig', '2000 20', 2),
             ('de', 'zweitausend zwanzig', '2020', 0),
             ('de', 'zweihundert fünfzig', '250', 0),
@@ -208,19 +256,87 @@ class MeaningInvariantTests(unittest.TestCase):
             with self.subTest(reference=reference, hypothesis=hypothesis):
                 self.assertEqual(self.counts(reference, hypothesis, language)[0], expected)
 
-    def test_only_a_lone_spelled_one_may_go_uncounted(self):
-        for language, reference, hypothesis, expected in [
-            ('en', 'I like this one', 'I like this', 0),
-            ('de', 'Nimm eine Tablette', 'Nimm Tablette', 0),
-            ('en', 'twenty one people', '20 people', 1),
-            ('en', 'one hundred, one left', '100 left', 1),
-            ('en', 'Take a quarter tablet', 'Take a tablet', 1),
-            ('de', 'Nimm eine viertel Tablette', 'Nimm eine Tablette', 1),
-            ('en', 'Take it once daily', 'Take it daily', 1),
-            ('de', 'Nimm es einmal täglich', 'Nimm es täglich', 1),
+    def assert_both_ways(self, language, reference, hypothesis, expected):
+        for before, after in ((reference, hypothesis), (hypothesis, reference)):
+            with self.subTest(language=language, before=before, after=after):
+                self.assertEqual(self.counts(before, after, language)[3], expected)
+
+    def test_a_spelled_one_is_free_only_when_it_stands_alone(self):
+        for language, words, plain in (('en', ('one',), 'green'), ('de', ('ein', 'eine', 'einen', 'einem', 'einer', 'eines'),
+                                                                   'grün')):
+            for word in words:
+                for before, after in (('home', plain), ('2020', plain), ('home', '2020'), ('2020,', plain), ('seven.', plain),
+                                      ('home', {'en': 'first', 'de': 'erste'}[language]),
+                                      ({'en': 'second', 'de': 'zweite'}[language], plain)):
+                    for frame in ('{} {{}} {} home', 'home {} {{}} {}'):
+                        written = frame.format(before, after)
+                        alone = ' '.join(written.format('').split())
+                        with self.subTest(written=written):
+                            self.assertEqual(self.counts(alone, alone, language)[3], 0)
+                        self.assert_both_ways(language, written.format(word), alone, 0)
+                        self.assert_both_ways(language, written.format(word), written.format('1'), 0)
+                        self.assert_both_ways(language, written.format(word), written.format('3'), 1)
+
+    def test_a_spelled_one_inside_a_longer_number_always_counts(self):
+        for language, reference, hypothesis in [
+            *(('en', f'{tens} one', tens) for tens in ENGLISH_TENS),
+            ('en', 'one hundred one', 'one hundred'), ('en', 'one hundred and one', 'one hundred'),
+            ('en', 'one hundred, one left', '100 left'), ('en', 'two thousand one', 'two thousand'),
+            ('de', 'hundert eins', 'hundert'), ('de', 'hundert und eins', 'hundert'), ('de', 'zweitausend eins', '2000'),
+            ('de', 'hunderteins', 'hundert'), *(('de', 'einund' + tens, tens) for tens in GERMAN_TENS),
         ]:
-            with self.subTest(reference=reference, hypothesis=hypothesis):
-                self.assertEqual(self.counts(reference, hypothesis, language)[0], expected)
+            self.assert_both_ways(language, f'we saw {reference} home', f'we saw {hypothesis} home', 1)
+
+    def test_einmal_is_free_and_once_is_not(self):
+        for reference, hypothesis, expected in [
+            ('nimm es einmal täglich', 'nimm es täglich', 0), ('noch einmal', 'nochmal', 0), ('noch einmal', 'noch mal', 0),
+            ('nicht einmal er', 'nicht mal er', 0), ('einmal täglich', '1 mal täglich', 0),
+            ('einmal täglich', 'zweimal täglich', 1), ('einmal täglich', '3 mal täglich', 1),
+        ]:
+            self.assert_both_ways('de', reference, hypothesis, expected)
+        self.assert_both_ways('en', 'we met once in May', 'we met in May', 1)
+        self.assert_both_ways('en', 'we met once in May', 'we met twice in May', 1)
+
+    def test_joining_or_splitting_words_never_hides_a_unit(self):
+        for language, kinds in GLUED.items():
+            for kind, units in kinds.items():
+                for unit in units:
+                    for ending in ENDINGS[language]:
+                        for frame in ('we saw {} home', '{}'):
+                            self.assert_both_ways(language, frame.format(f'{unit} {ending}'),
+                                                  frame.format(unit + ending), 1)
+            for first in ENDINGS[language]:
+                self.assert_both_ways(language, f'we saw {first} berry', f'we saw {first}berry', 0)
+        self.assert_both_ways('en', 'it is now here', 'it is nowhere', 1)
+        self.assert_both_ways('de', 'das ist gar nicht gut', 'das ist garnicht gut', 0)
+
+    def test_a_token_with_a_digit_the_reader_cannot_read_is_its_own_value(self):
+        for language in FORMS:
+            for before in UNREADABLE:
+                for after in (*UNREADABLE, '5', '5000', '791234567', '7', '12', '2.1', '510', '10', '102', ''):
+                    expected = (int(before != after),) * 2
+                    counts = self.counts(f'we saw {before} home', f'we saw {after} home', language)
+                    with self.subTest(before=before, after=after):
+                        self.assertEqual((counts[0], counts[3]), expected)
+
+    def test_a_price_followed_by_an_unreadable_token_keeps_both(self):
+        for language in FORMS:
+            for before in UNREADABLE:
+                self.assert_both_ways(language, f'we paid 4 pounds {before} home', 'we paid 4 pounds home', 1)
+                self.assertEqual(self.counts(f'£ {before} euros', f'£ {before} euros', language), (0, 0, 0, 0))
+
+    def test_a_modifier_beside_a_number_belongs_to_it(self):
+        for language, modifiers in MODIFIERS.items():
+            for modifier in modifiers:
+                for value in range(2, 13):
+                    for number in (str(value), {'en': in_english, 'de': in_german}[language](value)):
+                        self.assert_both_ways(language, f'we met at {modifier} {number} home', f'we met at {number} home', 1)
+            for sign in '£€$¥':
+                for minus in '-−–':
+                    for number in ('5', '5.50', '.5'):
+                        self.assert_both_ways(language, f'we saw {minus}{sign}{number} home', f'we saw {sign}{number} home', 1)
+                        self.assert_both_ways(language, f'we saw {minus}{sign}{number} home',
+                                              f'we saw {minus}{sign}{number} home', 0)
 
     def test_the_abbreviation_of_number_is_no_negation_but_its_loss_counts(self):
         for hypothesis, expected in (('We met number 5', 0), ('We met no. 5', 0), ('We met 5', 1)):
@@ -229,7 +345,7 @@ class MeaningInvariantTests(unittest.TestCase):
 
     def test_any_run_of_number_words_and_marks_equals_itself(self):
         source = random.Random(184)
-        for language, forms in FORMS.items():
+        for language, forms in ALL_FORMS.items():
             words = sorted({word for spellings, _ in forms for spelling in spellings for word in spelling.split()})
             for _ in range(300):
                 text = ' '.join(source.choices([*words, *MARKS, 'Aster', 'home'], k=8))

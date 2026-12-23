@@ -239,10 +239,10 @@ def _clips(report, references):
     for row in report.get('guard', []):
         key = row['id']
         if key in result or key not in references or row['lang'] != references[key][0] or not isinstance(row.get('text'), str):
-            raise ValueError('invalid guard row: ' + key)
+            raise ValueError('invalid clip row: ' + key)
         result[key] = row['text']
     if set(result) != set(references):
-        raise ValueError('incomplete guard coverage')
+        raise ValueError('incomplete clip coverage')
     return result
 
 
@@ -273,6 +273,8 @@ def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_wo
     runs, controls = _runs(report, references), _runs(control, references)
     if set(runs) != set(controls):
         raise ValueError('control take/feed coverage differs')
+    if {feed for _, feed in runs} != set(variant_mod.FEEDS):
+        raise ValueError('incomplete feed coverage')
     clips = _clips(report, clip_references) if clip_references else {}
     control_clips = _clips(control, clip_references) if clip_references else {}
 

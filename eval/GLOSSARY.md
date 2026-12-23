@@ -20,7 +20,7 @@ _Avoid_: judge, oracle
 How many audio samples the laptop replay hands to the chunker at once; three sizes give the noise floor.
 
 **Meaning-changing error**:
-An edit that changes what was said, whether or not it is a word error: a negation added, lost or replaced; a number added, lost or with another value, however it is written; or a wrong name (a **Listed term**, or in English a word the reference text capitalises mid-sentence). A lone spelled "one" or "ein" that is only lost or added does not count, as it reads as an article; next to another number it does. An edit that is wrong in two of these ways counts once.
+An edit that changes what was said, whether or not it is a word error: a negation added, lost or replaced; a number added, lost or with another value, however it is written; or a wrong name (a **Listed term**, or in English a word the reference text capitalises mid-sentence). A spelled "one" or "ein" (also "eine", "einen", "einem", "einer", "eines") standing alone, and "einmal" (also written "mal"), does not count when it is only lost, added or swapped with the digit 1; replaced by another number it counts. As part of a longer spelled number it always counts ("twenty one", "hundert eins", "ein hundert", "eine Million", "einundzwanzig"); digits or an ordinal beside it do not make it one ("2020 ein Haus", "eine erste Version"). English "once" always counts. An edit that is wrong in two of these ways counts once.
 _Avoid_: critical error, semantic error
 
 **Accuracy guard**:

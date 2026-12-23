@@ -9,6 +9,13 @@ import unittest
 from unittest import mock
 
 from accuracy_score import meaning, score as dictionary_score
+from stop_wait_sweep import variant
+
+
+def at_every_feed(name, text, others={}):
+    first, *rest = variant.FEEDS
+    return {'file': name, 'feed': first, 'text': text,
+            'jitter': [{'feed': feed, 'text': others.get(feed, text)} for feed in rest]}
 
 
 class DictionaryScoringTests(unittest.TestCase):
@@ -289,18 +296,18 @@ class DictionaryScoringTests(unittest.TestCase):
     def test_accuracy_guard_gives_a_verdict_and_reason_per_language(self):
         refs = {'e': ('en', 'We did not go'), 'd': ('de', 'Wir gehen heute')}
         def report(english, german):
-            return {'takes': [{'file': 'e', 'text': english}, {'file': 'd', 'text': german}]}
+            return {'takes': [at_every_feed('e', english), at_every_feed('d', german)]}
         rows = dictionary_score.accuracy_guard_verdict(report('We did go', 'Wir gehen heute'),
                                                report('We did not go', 'Wir gehen heute'), refs, max_word_rise=5)
         self.assertEqual([(r['language'], r['admissible']) for r in rows], [('de', 'yes'), ('en', 'no')])
-        self.assertEqual(rows[0]['reason'], 'feed 640: meaning-changing errors 0 vs 0, word errors 0 vs 0')
-        self.assertEqual(rows[1]['reason'],
-                         'feed 640: meaning-changing errors 1 vs 0 (worse), word errors 1 vs 0 (more than 5% worse)')
+        for row, reason in ((rows[0], 'meaning-changing errors 0 vs 0, word errors 0 vs 0'),
+                            (rows[1], 'meaning-changing errors 1 vs 0 (worse), word errors 1 vs 0 (more than 5% worse)')):
+            self.assertEqual(row['reason'], '; '.join(f'feed {feed}: {reason}' for feed in (512, 640, 800)))
 
     def test_accuracy_guard_allows_word_errors_up_to_the_relative_rise(self):
         words = ' '.join(['cat'] * 30)
         def report(errors):
-            return {'takes': [{'file': 'a', 'text': ' '.join(['dog'] * errors + ['cat'] * (30 - errors))}]}
+            return {'takes': [at_every_feed('a', ' '.join(['dog'] * errors + ['cat'] * (30 - errors)))]}
         for errors, expected in ((19, 'yes'), (20, 'yes'), (21, 'yes'), (22, 'no')):
             with self.subTest(errors=errors):
                 rows = dictionary_score.accuracy_guard_verdict(report(errors), report(20), {'a': ('en', words)},
@@ -311,7 +318,7 @@ class DictionaryScoringTests(unittest.TestCase):
         refs = {'a': ('en', 'We did not go')}
         clips = {'c': ('en', 'We met Alice')}
         def report(at_800='We did not go', clip='We met Alice'):
-            return {'takes': [{'file': 'a', 'text': 'We did not go', 'jitter': [{'feed': 800, 'text': at_800}]}],
+            return {'takes': [at_every_feed('a', 'We did not go', {800: at_800})],
                     'guard': [{'id': 'c', 'lang': 'en', 'text': clip}]}
         for label, run_report, expected in (('same', report(), 'yes'),
                                             ('one feed', report(at_800='We did go'), 'no'),
@@ -328,15 +335,16 @@ class DictionaryScoringTests(unittest.TestCase):
             dictionary_score.accuracy_guard_verdict(report(), other_feeds, refs, max_word_rise=5, clip_references=clips)
         with self.assertRaisesRegex(ValueError, 'clip'):
             dictionary_score.accuracy_guard_verdict(report(), report(), refs, max_word_rise=5)
+        with self.assertRaisesRegex(ValueError, 'incomplete feed coverage'):
+            dictionary_score.accuracy_guard_verdict(other_feeds, other_feeds, refs, max_word_rise=5, clip_references=clips)
 
     def test_verdict_cli_writes_one_row_per_language(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            take = {'file': 'a', 'text': 'we did go'}
             (root / 'run.json').write_text(json.dumps(
-                {'takes': [take], 'guard': [{'id': 'c', 'lang': 'de', 'text': 'zwei Hunde'}]}))
+                {'takes': [at_every_feed('a', 'we did go')], 'guard': [{'id': 'c', 'lang': 'de', 'text': 'zwei Hunde'}]}))
             (root / 'control.json').write_text(json.dumps(
-                {'takes': [dict(take, text='we did not go')],
+                {'takes': [at_every_feed('a', 'we did not go')],
                  'guard': [{'id': 'c', 'lang': 'de', 'text': 'zwei Hunde'}]}))
             (root / 'refs.json').write_text(json.dumps({'a': ['en', 'We did not go']}))
             (root / 'clips.tsv').write_text('id\tlang\tseconds\treference\nc\tde\t1.0\tzwei Hunde\n')
@@ -509,7 +517,7 @@ class DictionaryScoringTests(unittest.TestCase):
             ('en', 'one million and a half', '1500000', 0),
             ('en', 'half past three', 'half past 3', 0),
             ('en', 'the second half', 'the 2nd half', 0),
-            ('en', 'at half-time', 'at halftime', 0),
+            ('en', 'at half-time', 'at halftime', 1),
             ('de', 'Warte eine halbe Stunde', 'Warte eine Stunde', 1),
             ('de', 'Warte eine halbe Stunde', 'Warte 0,5 Stunden', 0),
             ('de', 'eine halbe Million', '500000', 0),

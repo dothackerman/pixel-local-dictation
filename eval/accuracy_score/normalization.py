@@ -97,11 +97,11 @@ def _years(words, lang):
         w = words[i]
         nxt = words[i + 1] if i + 1 < len(words) else ""
         nxt2 = words[i + 2] if i + 2 < len(words) else ""
-        if w == "2" and nxt in ("thousand", "tausend") and nxt2.isdigit() and len(nxt2) <= 2:
+        if w == "2" and nxt in ("thousand", "tausend") and nxt2.isdecimal() and len(nxt2) <= 2:
             out.append(str(2000 + int(nxt2))); i += 3
-        elif w == "2" and nxt in ("thousand", "tausend") and nxt2 == "and" and i + 3 < len(words) and words[i + 3].isdigit():
+        elif w == "2" and nxt in ("thousand", "tausend") and nxt2 == "and" and i + 3 < len(words) and words[i + 3].isdecimal():
             out.append(str(2000 + int(words[i + 3]))); i += 4
-        elif w == "20" and nxt.isdigit() and len(nxt) == 2 and 20 <= int(nxt) <= 99:
+        elif w == "20" and nxt.isdecimal() and len(nxt) == 2 and 20 <= int(nxt) <= 99:
             out.append("20" + nxt); i += 2
         else:
             out.append(w); i += 1
@@ -133,8 +133,8 @@ def normalise(text, lang):
     words = _years(words, lang)
     i = 0
     while i < len(words) - 2:
-        if words[i + 1] == "uhr" and words[i].isdigit() and (i == 0 or not words[i - 1].isdigit()) \
-                and words[i + 2].isdigit() and len(words[i + 2]) <= 2 \
+        if words[i + 1] == "uhr" and words[i].isdecimal() and (i == 0 or not words[i - 1].isdecimal()) \
+                and words[i + 2].isdecimal() and len(words[i + 2]) <= 2 \
                 and (i + 3 >= len(words) or words[i + 3] not in ("minuten", "gramm", "kilometer", "liter", "franken")):
             words[i + 1], words[i + 2] = words[i + 2], "uhr"
             i += 3
@@ -169,8 +169,8 @@ def transcript_words(text, language):
     words = _keeping_decimals(text, lambda kept: normalise(kept, language))
     result, i = [], 0
     while i < len(words):
-        if (i + 2 < len(words) and words[i].isdigit() and words[i + 1] in CURRENCIES
-                and words[i + 2].isdigit() and 0 <= int(words[i + 2]) < 100):
+        if (i + 2 < len(words) and words[i].isdecimal() and words[i + 1] in CURRENCIES
+                and words[i + 2].isdecimal() and 0 <= int(words[i + 2]) < 100):
             result.extend((format(Decimal(words[i] + '.' + words[i + 2].zfill(2)).normalize(), 'f'), words[i + 1]))
             i += 3
         else:

@@ -1,9 +1,10 @@
 import re
+import unicodedata
 from decimal import Decimal
 from typing import NamedTuple
 
 from accuracy_score import normalization
-from accuracy_score.normalization import CURRENCIES, CURRENCY, spelled_words
+from accuracy_score.normalization import spelled_words
 
 NEGATIONS = {
     'en': {**{word: word for word in ('not', 'no', 'never', 'none', 'nothing', 'nobody', 'nowhere',
@@ -11,6 +12,7 @@ NEGATIONS = {
     'de': {**{word: word for word in ('nicht', 'nichts', 'nie', 'niemand', 'nirgends', 'nein', 'ohne',
                                       'weder', 'keinerlei', 'keineswegs',
                                       'keinesfalls')},
+           'garnicht': 'nicht', 'garnichts': 'nichts',
            **dict.fromkeys(('kein', 'keine', 'keinen', 'keinem', 'keiner', 'keines', 'keins'), 'kein'),
            'niemals': 'nie', 'niemanden': 'niemand', 'niemandem': 'niemand', 'nirgendwo': 'nirgends',
            'nirgendwohin': 'nirgends'},
@@ -23,43 +25,55 @@ TITLES = frozenset(('mr.', 'mrs.', 'ms.', 'dr.', 'prof.', 'st.'))
 NUMBER_WORDS = {
     'en': {'zero': (0, False), 'one': (1, True)},
     'de': {'null': (0, False),
-           **dict.fromkeys(('ein', 'eine', 'einen', 'einem', 'einer', 'eines', 'eins'), (1, True))},
+           **dict.fromkeys(('ein', 'eine', 'einen', 'einem', 'einer', 'eines'), (1, True)), 'eins': (1, False)},
 }
 DIGITS = re.compile(r'\d+(\.\d+)?')
 EN_VALUES = {**normalization.NUM['en'], **normalization.EN_UNITS, **normalization.EN_ORDINAL_UNITS,
              **normalization.EN_TENS, **dict(fortieth=40, fiftieth=50, sixtieth=60, seventieth=70, eightieth=80,
                                              ninetieth=90)}
-ORDINAL_ENDINGS = ('st', 'nd', 'rd', 'th')
+ORDINAL_ENDINGS = {'en': ('st', 'nd', 'rd', 'th'), 'de': ('te', 'ten', 'ter', 'tes', 'tem')}
 GERMAN_HALF = re.compile(r'(?:anderthalb|(.*)einhalb)(?:e|en|er|es|em)?')
+CURRENCY = {**normalization.CURRENCY, '$': 'dollars'}
+CURRENCIES = (*normalization.CURRENCIES, 'dollars')
 SIGNS = ''.join(CURRENCY)
+TOKEN = re.compile(r"(?:[^\W_]|(?<=\d)[.,'’](?=\d))+")
+READABLE = re.compile(r"(?:\d{1,3}(?:['’]\d{3})+|\d+)(?:[.,]\d+)?([^\W\d_]*)")
+ATTACHED = {language: frozenset(('', *units, *'st nd rd th km kmh cm mm kg g mg µg mcg l ml cl dl h min am pm uhr mal kwh kw '
+                                              'gb mb tb hz mhz ghz'.split()))
+            for language, units in (('en', ()), ('de', ('m', 'mio', 'mrd')))}
+LEADING_ZERO = re.compile(r'0\d+')
+VULGAR_FRACTION = re.compile('[¼-¾⅐-⅞↉]')
+CLOCK_HOUR_ZERO = re.compile(r'(?<![\w:.,])0(\d)(?=:\d\d(?!\d)|\s?(?:uhr|[ap]m)\b)', re.I)
+CLOCK_SPACED = re.compile(r'(?<![\w:.,])(?<!\d\s)0(\d)(?=\s[0-5]\d\b(?!\s?\d))')
+CLOCK_FULL_HOUR = re.compile(r'(?<![\w:.,])(\d{1,2}):00(?![\d:])')
+CLOCK_MINUTE_ZERO = re.compile(r'((?<=\d:)|(?<=\buhr\s))0(\d)(?!\d)', re.I)
 CLOCK_UHR = re.compile(r'\b(\d{1,2})[:.](\d\d)\s*uhr\b', re.I)
 CLOCK_AM_PM = re.compile(r'\b(\d{1,2})[:.](\d\d)\s*([ap])\.?\s?m\b\.?', re.I)
 AM_PM = re.compile(r'\b([ap])\.?\s?m\b\.?', re.I)
-MINUS_SIGN = re.compile(rf'(?<![\w.,])[-−](?=[{SIGNS}]?\d)')
-SPACED_DASH = re.compile(rf'(?<![\w.,])[-−](?=\s+[{SIGNS}]?\d)')
+SIGN_AFTER_CURRENCY = re.compile(rf'(?<!\d)([{SIGNS}])\s?([-−–])(?=\.?\d)')
+MINUS_SIGN = re.compile(rf'(?<![\w.,%{SIGNS}])[-−–](?=[^\w\s−–-]?\.?\d)')
+RANGE_DASH = re.compile(rf'(?<=\d[%{SIGNS}])[-−–](?=[^\w\s]?\d)')
+SPACED_DASH = re.compile(rf'(?<![\w.,])[-−](?=\s+[{SIGNS}]?\.?\d)')
 CURRENCY_SIGN = re.compile(rf'([{SIGNS}])(\s*)(?=(\d?))')
 BARE_FRACTION = re.compile(r'(?<![\w.,])\.(?=\d)')
-FRACTION = re.compile(r'(?<![\w./,])(?:(\d+)\s+)?(\d{1,2})/(\d{1,2})(?![\w/])')
+FRACTION = re.compile(r'(?<![\w./,])(?:(\d+)\s+)?(\d{1,2})/(\d{1,3})(?![\w/])')
 NUMERO_SIGN = re.compile(r'\bno\.(?=\s*\d)', re.I)
 MARK = re.compile(r'[.,;:!?…]+(?=[^\w\s]*(?:\s|$))|["“”„«»()\[\]…–—\n]|(?<=\d)[-−:](?=\d)|(?<=\s)[-−](?=\s)')
 DASH, CLAUSE_END, SENTENCE_END, SIGN, NUMERO = 'zzdash', 'zzclause', 'zzsentence', 'zzsign', 'zznumero'
 NEGATIONS['en'][NUMERO] = 'no'
-HALVES = {'en': ('half',), 'de': ('halbe', 'halben', 'halber', 'halbes', 'halbem')}
+HALVES = {'en': ('half',), 'de': ('halb', 'halbe', 'halben', 'halber', 'halbes', 'halbem')}
 ADDED_PARTS = {
-    'en': {('and', 'a', part): value for part, value in (('half', Decimal('0.5')), ('quarter', Decimal('0.25')))},
+    'en': {('and', article, part): Decimal(1) / under for article in ('a', 'one')
+           for part, under in (('half', 2), ('quarter', 4), ('third', 3))},
     'de': {('und', article, part): value for article in ('ein', 'eine', 'einen', 'einem', 'einer')
-           for part, value in (*((half, Decimal('0.5')) for half in HALVES['de']), ('viertel', Decimal('0.25')))},
+           for part, value in (*((half, Decimal('0.5')) for half in HALVES['de']), ('viertel', Decimal('0.25')),
+                               ('drittel', Decimal(1) / 3))},
 }
-DENOMINATORS = {'en': {'quarter': 4, 'quarters': 4, 'thirds': 3}, 'de': {'viertel': 4, 'drittel': 3}}
-DENOMINATORS_OF_ONE = {'en': {'half': 2, 'third': 3}, 'de': dict.fromkeys(HALVES['de'], 2)}
-LONE_PARTS = {'en': {'quarter': Decimal('0.25'), **dict.fromkeys(HALVES['en'], Decimal('0.5'))},
-              'de': {'viertel': Decimal('0.25'), 'dreiviertel': Decimal('0.75'),
-                     **dict.fromkeys(HALVES['de'], Decimal('0.5'))}}
 TIMES = {'once': 1, 'twice': 2, 'thrice': 3}
 SUBUNITS = ('cent', 'cents', 'pence', 'rappen')
 CONNECTORS = {'en': 'and', 'de': 'und'}
 DECIMAL_POINTS = {'en': 'point', 'de': 'komma'}
-THOUSANDS = {language: re.compile(rf'(?<![\d.,])[1-9]\d{{0,2}}(?:{separator}\d{{3}})+(?!\d)')
+THOUSANDS = {language: re.compile(rf'(?<![\d.,])[1-9]\d{{0,2}}(?:{separator}\d{{3}})+(?!\d|{separator}\d)')
              for language, separator in (('en', ','), ('de', r'\.'))}
 GERMAN_CARDINALS = {**normalization.NUM['de'], **normalization.GERMAN_NUMBERS, 'zwanzig': 20}
 GERMAN_ORDINAL_STEMS = {
@@ -73,9 +87,24 @@ GERMAN_VALUES = {
     **{stem + ending: number for stem, number in GERMAN_ORDINAL_STEMS.items()
        for ending in ('e', 'en', 'er', 'es', 'em')},
 }
-MULTIPLIERS = {'en': {'hundred': 100, 'hundredth': 100, 'thousand': 10**3, 'million': 10**6, 'billion': 10**9},
+ENGLISH_ORDINALS = {word: number for word, number in EN_VALUES.items()
+                    if number > 2 and word.endswith(ORDINAL_ENDINGS['en'])}
+GERMAN_PARTS = {**{stem + 'el': number for stem, number in GERMAN_ORDINAL_STEMS.items() if number > 2},
+                'tausendstel': 1000}
+DENOMINATORS = {'en': {'quarter': 4, 'quarters': 4, 'halves': 2,
+                       **{word + 's': number for word, number in ENGLISH_ORDINALS.items()}},
+                'de': GERMAN_PARTS}
+DENOMINATORS_OF_ONE = {'en': {'half': 2, **ENGLISH_ORDINALS}, 'de': dict.fromkeys(HALVES['de'], 2)}
+LONE_PARTS = {'en': {'quarter': Decimal('0.25'), 'half': Decimal('0.5')},
+              'de': {**{word + part: Decimal(above) / under for part, under in GERMAN_PARTS.items() if under <= 12
+                        for word, above in normalization.NUM['de'].items() if above < under},
+                     **{part: Decimal(1) / under for part, under in GERMAN_PARTS.items()},
+                     **dict.fromkeys(HALVES['de'], Decimal('0.5'))}}
+MULTIPLIERS = {'en': {'hundred': 100, 'hundredth': 100, 'thousand': 10**3, 'million': 10**6, 'billion': 10**9,
+                      'bn': 10**9, 'trillion': 10**12},
                'de': {'hundert': 100, 'tausend': 10**3, 'million': 10**6, 'millionen': 10**6,
-                      'milliarde': 10**9, 'milliarden': 10**9, 'billion': 10**12, 'billionen': 10**12}}
+                      'mio': 10**6, 'milliarde': 10**9, 'milliarden': 10**9, 'mrd': 10**9,
+                      'billion': 10**12, 'billionen': 10**12}}
 WORD, NUMBER, NEGATION = 'word', 'number', 'negation'
 EDIT, MEANING_CHANGE = 1 << 40, 1 << 20
 UNIT, AFTER_NUMBER, START = range(3)
@@ -95,7 +124,7 @@ class _Text(NamedTuple):
 
 
 class _Phrase(NamedTuple):
-    value: Decimal
+    value: object
     end: int
     optional: bool
 
@@ -149,6 +178,8 @@ def _german_half(word):
 
 
 def _number_word(word, language):
+    if LEADING_ZERO.fullmatch(word):
+        return None
     if DIGITS.fullmatch(word):
         return Decimal(word), False
     if word in NUMBER_WORDS[language]:
@@ -166,7 +197,7 @@ def _tens_unit(words, index, language):
 def _connects(words, index, language):
     number = _number_word(words[index + 1], language) if index + 1 < len(words) else None
     before = MULTIPLIERS[language].get(words[index - 1])
-    if not before or not number or number[0] >= 100 or words[index + 1].isdigit():
+    if not before or not number or number[0] >= 100 or words[index + 1].isdecimal():
         return False
     return index + 2 == len(words) or MULTIPLIERS[language].get(words[index + 2]) != before
 
@@ -174,43 +205,56 @@ def _connects(words, index, language):
 def _year(words, start, index, language):
     first, second = (_number_word(words[k], language) for k in (start, index))
     return (language == 'en' and index == start + 1 and first is not None and first[0] in range(13, 21)
-            and second[0] in range(10, 100) and not words[start].endswith(ORDINAL_ENDINGS)
-            and not words[start].isdigit())
+            and second[0] in range(10, 100) and not words[start].endswith(ORDINAL_ENDINGS['en'])
+            and not words[start].isdecimal())
 
 
-def _beside_number(words, index, language):
+def _combines(text, index):
+    words, language = text.words, text.language
     for step in (-1, 1):
         other = index + step
-        if 0 <= other < len(words) and words[other] == CONNECTORS[language]:
-            other += step
-        if 0 <= other < len(words) and (words[other] in MULTIPLIERS[language] or _number_word(words[other], language)):
+        connected = 0 <= other < len(words) and words[other] == CONNECTORS[language]
+        other += step * connected
+        if not 0 <= other < len(words) or not words[other].isalpha():
+            continue
+        word, number = words[other], _number_word(words[other], language)
+        multiplies = word in MULTIPLIERS[language] or _open_below(word, language)
+        if not multiplies and (not number or word.endswith(ORDINAL_ENDINGS[language])):
+            continue
+        marked = any(end in text.ends for end in range(min(index, other) + 1, max(index, other) + 1))
+        if multiplies and step < 0 or not marked and (multiplies or not connected or number[0] >= 20):
             return True
     return False
 
 
 def _times(word, language):
     if language == 'en':
-        return TIMES.get(word)
-    number = _number_word(word.removesuffix('mal'), language) if word.endswith('mal') else None
-    return number and number[0]
+        return (TIMES[word], False) if word in TIMES else None
+    return _number_word(word.removesuffix('mal'), language) if word.endswith('mal') else None
+
+
+def _unreadable(word):
+    return any(c.isnumeric() for c in word) and not DIGITS.fullmatch(word) or LEADING_ZERO.fullmatch(word)
 
 
 def _phrases(text, start):
     words, language = text.words, text.language
     if start >= len(words):
         return []
+    if _unreadable(words[start]):
+        return [_Phrase(words[start], start + 1, False)]
     times = _times(words[start], language)
     if times:
-        return [_Phrase(Decimal(times), start + 1, False)]
+        return [_Phrase(Decimal(times[0]), start + 1, times[1])]
     total, current, largest, below, mark = Decimal(0), None, None, None, start
     whole, decimals, connected, end = None, None, False, start
     one = words[start] in NUMBER_WORDS[language] and NUMBER_WORDS[language][words[start]][1]
-    optional = one and not _beside_number(words, start, language)
+    optional = one and not _combines(text, start)
     readings = {}
     while end < len(words):
         word, number = words[end], _number_word(words[end], language)
         following = words[end + 1] if end + 1 < len(words) else ''
-        factor, digits = MULTIPLIERS[language].get(word), word[0].isdigit()
+        factor, digits = MULTIPLIERS[language].get(word), word[0].isdecimal()
         connects = end > start and word == CONNECTORS[language] and _connects(words, end, language)
         if end > start and not connected and (end in text.ends or connects):
             readings[end] = _Phrase(total + (current or 0), end, optional and end == start + 1)
@@ -245,21 +289,22 @@ def _phrases(text, start):
                 break
             part = ADDED_PARTS[language][tuple(words[end:end + 3])]
             current, end, below = largest * part if current is None else current + part, end + 2, None
-        elif end == start + 1 and current and word in DENOMINATORS[language]:
+        elif end == start + 1 and end not in text.ends and current and word in DENOMINATORS[language]:
             current = current / DENOMINATORS[language][word]
-        elif end == start + 1 and one and word in DENOMINATORS_OF_ONE[language]:
+        elif (end == start + 1 and end not in text.ends and (one or words[start] == '1')
+              and word in DENOMINATORS_OF_ONE[language]):
             current = current / DENOMINATORS_OF_ONE[language][word]
         elif connects:
             connected = True
         elif (word == DECIMAL_POINTS[language] and decimals is None and (current is not None or end == start)
-              and end + 1 not in text.ends and (following == 'oh' or following.isdigit()
+              and end + 1 not in text.ends and (following == 'oh' or following.isdecimal()
                                                 or _number_word(following, language))):
             whole, decimals, below, connected = current or Decimal(0), '', None, True
-            if following.isdigit():
+            if following.isdecimal():
                 current, end = whole + Decimal('0.' + following), end + 2
                 decimals = None
                 continue
-        elif word == 'oh' and end == start + 1 and current in range(13, 21) and not words[start].isdigit() and (
+        elif word == 'oh' and end == start + 1 and current in range(13, 21) and not words[start].isdecimal() and (
                 following in normalization.EN_UNITS):
             current, end = current * 100 + normalization.EN_UNITS[following], end + 1
         elif number is None:
@@ -299,12 +344,17 @@ def _open_below(word, language):
 
 def _price(text, phrase):
     words, at = text.words, phrase.end + 1
-    if at >= len(words) or words[phrase.end] not in CURRENCIES or phrase.value != int(phrase.value):
+    if (at >= len(words) or words[phrase.end] not in CURRENCIES or isinstance(phrase.value, str)
+            or phrase.value != int(phrase.value)):
         return None
     connected = words[at] == CONNECTORS[text.language]
-    for cents in _phrases(text, at + connected):
+    first = at + connected
+    padded = first < len(words) and re.fullmatch(r'0\d', words[first])
+    for cents in [_Phrase(Decimal(words[first]), first + 1, False)] if padded else _phrases(text, first):
+        if isinstance(cents.value, str):
+            continue
         subunit = cents.end < len(words) and words[cents.end] in SUBUNITS
-        two_digits = cents.value >= 10 or len(words[at]) == 2 and words[at].isdigit()
+        two_digits = cents.value >= 10 or len(words[at]) == 2 and words[at].isdecimal()
         if cents.value in range(100) and (subunit or two_digits and not connected and at not in text.ends):
             return _Phrase(phrase.value + cents.value / 100, cents.end + subunit, False)
     return None
@@ -325,13 +375,18 @@ def _amounts(text, start):
     return amounts
 
 
+def _signed(value, sign):
+    if sign == 1:
+        return value
+    return ('-', value) if isinstance(value, str) else -value
+
+
 def _number_steps(text, start, signs=(1,), first=None):
     steps, at = [], start + (start < len(text.words) and text.words[start].startswith(SIGN))
     for sign in signs:
         for phrase, end, after in _amounts(text, start):
-            alone = first is None and end == start + 1 and after[1] != UNIT and text.words[start].isalpha()
-            token = _Token(NUMBER, phrase.value * sign, phrase.optional and sign == 1,
-                           any(text.named[at:end]), text.words[start] if alone else None)
+            token = _Token(NUMBER, _signed(phrase.value, sign), phrase.optional and sign == 1,
+                           any(text.named[at:end]), None)
             steps.append(_token_step(token, after, len(steps)))
     return steps
 
@@ -363,12 +418,12 @@ def _marked(text, language):
     def currency(match):
         written = text[:match.start()]
         last = ''.join(written.split()[-1:]).lower()
-        counted = last[-1:].isdigit() or last in MULTIPLIERS[language] or _number_word(last, language)
-        belongs_before = match[3] and not (counted and (match[2] or written[-1:].isdigit()))
+        counted = last[-1:].isdecimal() or last in MULTIPLIERS[language] or _number_word(last, language)
+        belongs_before = match[3] and not (counted and (match[2] or written[-1:].isdecimal()))
         return f' {SIGN if belongs_before else ""}{CURRENCY[match[1]]} '
 
     def minutes(match, unit=''):
-        return f'{match[1]}{unit}' + (f' {match[2]}' if int(match[2]) else '')
+        return f'{int(match[1])}{unit}' + (f' {int(match[2])}' if int(match[2]) else '')
 
     def fraction(match):
         above, under = int(match[2]), int(match[3])
@@ -376,16 +431,34 @@ def _marked(text, language):
             return match[0]
         return format(int(match[1] or 0) + Decimal(above) / under, 'f')
 
+    text = re.sub(r'(?<=\d)(?=[¼-¾⅐-⅞↉])', ' ', text)
+    text = VULGAR_FRACTION.sub(lambda match: unicodedata.normalize('NFKC', match[0]) + ' ', text).replace('⁄', '/')
     text = NUMERO_SIGN.sub(f' {NUMERO} ', text) if language == 'en' else text
     text = CLOCK_UHR.sub(lambda match: minutes(match, ' uhr'), text)
     text = CLOCK_AM_PM.sub(lambda match: f'{minutes(match)} {match[3]}m', text)
     text = AM_PM.sub(r'\1m', text)
+    text = CLOCK_SPACED.sub(r'\1', CLOCK_HOUR_ZERO.sub(r'\1', text))
+    text = CLOCK_MINUTE_ZERO.sub(r'\2', CLOCK_FULL_HOUR.sub(r'\1', text))
+    text = RANGE_DASH.sub(f' {CLAUSE_END} ', text)
+    text = SIGN_AFTER_CURRENCY.sub(r'\2\1', text)
     text = SPACED_DASH.sub(f' {DASH} ', MINUS_SIGN.sub(' minus ', text))
     text = THOUSANDS[language].sub(lambda match: re.sub(r'\D', '', match[0]), text)
     text = BARE_FRACTION.sub('0.', text)
     text = FRACTION.sub(fraction, text)
     text = CURRENCY_SIGN.sub(currency, text)
     return MARK.sub(mark, text)
+
+
+def _token_words(written, language, priced):
+    words, at = [], 0
+    for match in TOKEN.finditer(written):
+        if any(c.isnumeric() for c in match[0]):
+            readable = READABLE.fullmatch(match[0])
+            if not readable or readable[1].lower() not in (('',) if priced else ATTACHED[language]):
+                words += [*spelled_words(written[at:match.start()], language), match[0].lower()]
+                at = match.end()
+    words += spelled_words(written[at:], language)
+    return ['dollars' if word == 'dollar' else word for word in words]
 
 
 def _read(text, language, listed, names_count):
@@ -397,7 +470,7 @@ def _read(text, language, listed, names_count):
             continue
         bare = written.lstrip('\'‘')
         name = names_count and language == 'en' and not starts and bare[:1].isupper() and not PRONOUN_I.match(bare)
-        for word in spelled_words(written, language):
+        for word in _token_words(written, language, bool(words) and words[-1].startswith(SIGN)):
             words.append(word)
             named.append(name or word.removeprefix(SIGN) in listed)
         starts = False
@@ -417,18 +490,24 @@ def _stream(text, language, listed, names_count):
     return [[step._replace(after=order.get(step.after, len(order))) for step in nodes[node]] for node in order] + [[]]
 
 
+def _joins(token):
+    return token.kind == WORD and not token.named and token.surface.isalpha()
+
+
 def _same_letters(reference, hypothesis, before, after):
     a, b = before.token.surface, after.token.surface
     i, j = before.after, after.after
+    if a != b and not (_joins(before.token) and _joins(after.token)):
+        return None
     while a != b:
         if b.startswith(a):
-            step = next((step for step in reference[i] if step.token.surface), None)
-            if not step or not step.token.surface.isalpha():
+            step = next((step for step in reference[i] if _joins(step.token)), None)
+            if not step:
                 return None
             a, i = a + step.token.surface, step.after
         elif a.startswith(b):
-            step = next((step for step in hypothesis[j] if step.token.surface), None)
-            if not step or not step.token.surface.isalpha():
+            step = next((step for step in hypothesis[j] if _joins(step.token)), None)
+            if not step:
                 return None
             b, j = b + step.token.surface, step.after
         else:
