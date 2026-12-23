@@ -2,6 +2,7 @@
 DESCRIPTION = 'Formatting-only token boundaries have zero cost. Other edits cost one word; number, listed-term and other counts partition that same alignment. Meaning-changing errors (negation, number value, name) come from a second alignment, of whole number phrases, negations and words.'
 NUMBERS_HELP = 'Which number forms count as equal, and which changes are overcounted or missed: score.py numbers'
 import csv
+import math
 from collections import Counter
 
 import sys
@@ -267,6 +268,7 @@ def score_guard_report(report, references, dictionary=(), control=None):
 
 
 def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):
+    margin(max_word_rise)
     dictionary = tuple(dictionary)
     clip_references = clip_references or {}
     if not clip_references and (report.get('guard') or control.get('guard')):
@@ -320,6 +322,13 @@ def prepare_dictionary(terms, *, names=()):
     return result
 
 
+def margin(written):
+    value = float(written)
+    if not (math.isfinite(value) and value >= 0):
+        raise ValueError('margin must be a finite number of zero or more')
+    return value
+
+
 def clip_table(path):
     with open(path, newline='', encoding='utf-8') as source:
         return {row['id']: (row['lang'], row['reference']) for row in csv.DictReader(source, delimiter='\t')}
@@ -357,8 +366,8 @@ def main():
     verdict.add_argument('--corpus', action='store_true', help='references argument is the scripted corpus directory')
     verdict.add_argument('--clips', help='refs.tsv of the public clips in the reports')
     verdict.add_argument('--dictionary')
-    verdict.add_argument('--max-word-rise', type=float, required=True,
-                         help='allowed relative rise in word errors, percent')
+    verdict.add_argument('--max-word-rise', type=margin, required=True,
+                         help='allowed relative rise in word errors, percent, zero or more')
     dictionary = commands.add_parser('dictionary', help='Prepare plain bilingual dictionary entries')
     dictionary.add_argument('terms')
     dictionary.add_argument('output')

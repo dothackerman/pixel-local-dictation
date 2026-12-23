@@ -56,8 +56,9 @@ RULES = (
     'a mark, "and" after hundred and up, "minus" after a number, a spaced dash.',
     'half / halb, quarter / Viertel, dreiviertel before another number are a number of their own.',
     '"one", "ein" (eine, einen, einem, einer, eines) standing alone, and "einmal", cost nothing when lost, added or '
-    'swapped with 1; "einmal" may also become "mal". They stand alone beside digits or an ordinal, not beside a '
-    'spelled number nor joined to a larger one by "and". "once" and "eins" are never optional.',
+    'swapped with 1; "einmal" may also become "mal". A "one" or "ein" that a number form takes in is never '
+    'optional: beside a spelled number, joined to a larger one by "and", after "minus" or half, around "oh", before '
+    '"Uhr", "o\'clock", a currency or a unit, after an English currency. Digits or an ordinal beside it do not take it in. "once" and "eins" are never optional.',
     'A currency is compared as a word of its own. So is a Listed term or name that a number takes in without its '
     'value ("Rappen", "and", "point", "minus"). A Listed term that is itself a number word is compared by value. '
     'So a capitalised "Minus" mid-sentence that becomes "-5" counts as a lost name.',
@@ -83,6 +84,7 @@ COUNTED = (
                                      ('no one', 'nobody'), ('Black Berry', 'Blackberry'))),
     ('Joined or split units', 'de', (('drei Rad', 'Dreirad'),)),
     ('"ein" lost beside an unrelated number', 'de', (('einen zwei Meter langen', 'zwei Meter langen'),)),
+    ('With "minus" as a Listed term', 'en', (('- 5', 'minus 5'),), 'minus'),
 )
 
 MISSED = (
@@ -90,9 +92,10 @@ MISSED = (
     ('A unit, currency or direction; still a word error', 'de', (('5 vor 12', '5 nach 12'),)),
     ('Words for a number', 'en', (('hundreds', 'thousands'), ('double', 'triple'), ('5th floor', '5 floor'),
                                   ('twice', 'two'), ('once', 'one'))),
-    ('A lost lone "one", "ein" or "einmal"', 'en', (('one', ''), ('one oh one', 'one oh'))),
+    ('Words for a number', 'de', (('zweimal', 'zwei'), ('zweimal', '2'))),
+    ('A lost lone "one", "ein" or "einmal"', 'en', (('one', ''),)),
     ('A lost lone "one", "ein" or "einmal"', 'de', (('ein', ''), ('einmal', ''))),
-    ('A lost "keinmal"', 'de', (('keinmal', ''),)),
+    ('"keinmal"', 'de', (('keinmal', ''), ('einmal', 'keinmal'))),
     ('Signs and zeros', 'en', (('five minus two', 'five two'), ('- 5', '5'), ('3.10', '3.1'), ('07 12', '7 12'))),
     ('The spelled side allows both', 'en', (('one hundred, twenty', '120'), ('one hundred and five', '100 and 5'))),
 )
@@ -111,7 +114,9 @@ BOTH = (
       ('halbstündig', 'stündig'), ('zweimillionste', 'dreimillionste'))),
     ('Other fractions', 'en', (('one hundredth', '1/100'), ('one thousandth', '1/1000'), ('twenty five hundredths', '0.25')),
      (('one hundredth', 'one hundred'), ('twenty five hundredths', 'twenty five'))),
-    ('"neunzehntel" is read as 1/19', 'de', (('neunzehntel', '9/10'),), (('neunzehntel', '1/19'),)),
+    ('A "-zehntel" word reads as one over the teen', 'de',
+     (('dreizehntel', '3/10'), ('fünfzehntel', '5/10'), ('achtzehntel', '8/10'), ('neunzehntel', '9/10')),
+     (('dreizehntel', '1/13'), ('fünfzehntel', '1/15'), ('achtzehntel', '1/18'), ('neunzehntel', '1/19'))),
 )
 
 
@@ -127,7 +132,7 @@ def text():
     lines += ['', 'Rules:', *(f'- {rule}' for rule in RULES), '', 'Known limits.',
               'A change the reader does not see as a number is still a word error and counts against the word-error '
               'margin.', '', 'Counted although nothing changed:']
-    lines += [f'- {title}: {language}: {_pairs(pairs)}' for title, language, pairs in COUNTED]
+    lines += [f'- {title}: {language}: {_pairs(pairs)}' for title, language, pairs, *_ in COUNTED]
     lines += ['', 'Missed although something changed:']
     lines += [f'- {title}: {language}: {_pairs(pairs)}' for title, language, pairs in MISSED]
     lines += ['', 'Both ways:']

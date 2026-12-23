@@ -151,6 +151,40 @@ LISTED_CURRENCIES = {
            ('four dollars eighty', 'four pounds eighty', 'dollars'), ('-$5', '-£5', 'Dollar')],
     'de': [('4 Franken 80 Rappen', '4 Euro 80 Rappen', 'Franken'), ('€4,80', '£4,80', 'Euro')],
 }
+ONES = [
+    ('Cardinals and ordinals; an ordinal equals its cardinal', 'en', 'twenty one', '21', ('20',)),
+    ('Cardinals and ordinals; an ordinal equals its cardinal', 'en', 'one hundred and one', '101', ('100',)),
+    ('Cardinals and ordinals; an ordinal equals its cardinal', 'de', 'hundert eins', '101', ('100',)),
+    ('Cardinals and ordinals; an ordinal equals its cardinal', 'de', 'ein hundert eins', '101', ('100',)),
+    ('Large numbers, also digits with a multiplier word', 'en', 'one million one', '1000001', ('1 million',)),
+    ('Large numbers, also digits with a multiplier word', 'de', 'eine Million eins', '1000001', ('1 Million',)),
+    ('Decimals', 'en', 'one point one', '1.1', ('1', '0.1')), ('Decimals', 'de', 'eins Komma eins', '1,1', ('1', '0,1')),
+    ('Decimals', 'en', 'one point oh one', '1.01', ('1', '1.0')), ('Decimals', 'de', 'ein Komma null eins', '1,01', ('1',)),
+    ('Fractions with a one-word numerator', 'en', 'one and a half', '1 1/2', ('1/2', '1')),
+    ('Fractions with a one-word numerator', 'en', 'one and one third', '1 1/3', ('1/3', '1')),
+    ('Fractions with a one-word numerator', 'de', 'ein und ein halb', '1 1/2', ('1/2', '1')),
+    ('Years', 'en', 'nineteen oh one', '1901', ('1900', '1902')), ('Years', 'en', 'twenty twenty one', '2021', ('2020',)),
+    ('Years', 'de', 'zweitausend eins', '2001', ('2000',)),
+    ('Times', 'en', 'twenty one times', '21 times', ('20 times',)), ('Times', 'de', 'hundert ein mal', '101 mal', ('100 mal',)),
+    *(('Clock', 'en', f'{hour} oh one', f'{digits}:01', (f'{digits}:00', f'{digits}:02', f"{hour} o'clock", f'{digits} am'))
+      for digits, hour in enumerate('one two three four five six seven eight nine ten eleven twelve'.split(), 1)),
+    ('Clock', 'en', "one o'clock", '1:00', ("o'clock", '2:00')), ('Clock', 'en', 'one am', '1am', ('am', '2am')),
+    ('Clock', 'en', 'one thirty one', '1:31', ('1:30',)),
+    *(('Clock', 'de', f'{hour} Uhr eins', f'{digits}:01', (f'{digits}:00', f'{digits}:02', f'{hour} Uhr'))
+      for digits, hour in enumerate('ein zwei drei vier fünf sechs sieben acht neun zehn elf zwölf'.split(), 1)),
+    ('Prices in £, €, $ and Franken', 'en', 'one pound one', '1 pound 1', ('£1', '1 pound 2')),
+    ('Prices in £, €, $ and Franken', 'en', 'one pound and one penny', '£1.01', ('£1', '£1.02')),
+    ('Prices in £, €, $ and Franken', 'en', 'five dollars and one cent', '$5.01', ('$5',)),
+    ('Prices in £, €, $ and Franken', 'en', 'one dollar', '$1', ('dollar', '$2')),
+    ('Prices in £, €, $ and Franken', 'de', 'ein Euro eins', '1 Euro 1', ('€1', '1 Euro 2')),
+    ('Prices in £, €, $ and Franken', 'de', 'ein Franken und ein Rappen', '1.01 Franken', ('1 Franken',)),
+    ('Prices in £, €, $ and Franken', 'de', 'einen Euro', '€1', ('Euro', '€2')),
+    ('Minus', 'en', 'minus one', '-1', ('1', '-2')), ('Minus', 'en', 'five minus one', '5 minus 1', ('5 minus', '5 minus 2')),
+    ('Minus', 'de', 'minus eins', '-1', ('1', '-2')),
+    ('Digits with a common unit', 'en', 'one mg', '1mg', ('mg', '2mg')), ('Digits with a common unit', 'en', 'one km', '1km', ('km',)),
+    ('Digits with a common unit', 'en', 'one percent', '1%', ('percent', '2%')),
+    ('Digits with a common unit', 'de', 'ein Prozent', '1%', ('Prozent',)),
+]
 ODD_DIGITS = {'en': "² ³ 10² m² ½ ٣ one five 7 100 1000 am green birds".split(),
               'de': "² ³ 10² m² ½ ٣ eins zwanzig 7 100 1000 Uhr Uhr Uhr tausend grün leute".split()}
 DICTIONARY = ['Aster', 'euros']
@@ -313,6 +347,28 @@ class MeaningInvariantTests(unittest.TestCase):
         ]:
             self.assert_both_ways(language, f'we saw {reference} home', f'we saw {hypothesis} home', 1)
 
+    def test_a_one_that_a_number_form_takes_in_always_counts(self):
+        self.assertEqual({title for title, *_ in ONES}, {title for title, _ in number_forms.READ})
+        for title, language, spelled, digits, changed in ONES:
+            words = spelled.split()
+            spoken = set()
+            for index, word in enumerate(words):
+                if word in ('one', 'ein', 'einen', 'eine', 'eins'):
+                    same_value = words[index + 1:index + 2] in (['hundred'], ['hundert'], ['million'], ['Million'])
+                    if not same_value:
+                        spoken.add(' '.join(words[:index] + words[index + 1:]))
+                    if 'Fractions' not in title:
+                        spoken.add(' '.join([*words[:index], {'en': 'three', 'de': 'drei'}[language], *words[index + 1:]]))
+            for frame in ('{}', 'home {} green', 'home, {}. home'):
+                self.assert_both_ways(language, frame.format(spelled), frame.format(digits), 0)
+                for other in sorted({*spoken, *changed}):
+                    self.assert_both_ways(language, frame.format(spelled), frame.format(other), 1)
+
+    def test_an_apostrophe_or_a_split_does_not_hide_a_negation(self):
+        for written in ('do n’t', "do n't", 'donʼt', 'do nʼt', 'don’t', 'dont'):
+            self.assert_both_ways('en', f'we {written} go', 'we do not go', 0)
+            self.assert_both_ways('en', f'we {written} go', 'we do go', 1)
+
     def test_einmal_is_free_and_once_is_not(self):
         for reference, hypothesis, expected in [
             ('nimm es einmal täglich', 'nimm es täglich', 0), ('noch einmal', 'nochmal', 0), ('noch einmal', 'noch mal', 0),
@@ -421,7 +477,11 @@ class MeaningInvariantTests(unittest.TestCase):
                     self.assertGreater(count(language, before, '77'), 0, before)
                     for after in forms:
                         self.assertEqual(count(language, before, after), 0, (before, after))
-        counted = [*number_forms.COUNTED, *(entry[:3] for entry in number_forms.BOTH)]
+        listed = [entry for entry in number_forms.COUNTED if len(entry) > 3]
+        for _, language, pairs, term in listed:
+            for before, after in pairs:
+                self.assertEqual(score.score_text(before, after, language, (term,))['meaning_changing_errors'], 1)
+        counted = [*(entry for entry in number_forms.COUNTED if entry not in listed), *(entry[:3] for entry in number_forms.BOTH)]
         missed = [*number_forms.MISSED, *((*entry[:2], entry[3]) for entry in number_forms.BOTH)]
         for entries, wanted in ((counted, True), (missed, False)):
             for title, language, pairs in entries:

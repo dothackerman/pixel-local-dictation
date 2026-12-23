@@ -17,7 +17,7 @@ NEGATIONS = {
            'niemals': 'nie', 'niemanden': 'niemand', 'niemandem': 'niemand', 'nirgendwo': 'nirgends',
            'nirgendwohin': 'nirgends'},
 }
-NT_STEMS = frozenset('ain aren can couldn didn doesn don hadn hasn haven isn mightn mustn needn '
+NT_STEMS = frozenset('n ain aren can couldn didn doesn don hadn hasn haven isn mightn mustn needn '
                      'shan shouldn wasn weren won wouldn'.split())
 NEGATIONS['en'].update({stem + 't': 'not' for stem in NT_STEMS})
 PRONOUN_I = re.compile(r'I(?:[’\']\w+)?\W*$')
@@ -70,7 +70,7 @@ ADDED_PARTS = {
                                ('drittel', Decimal(1) / 3))},
 }
 TIMES = {'once': 1, 'twice': 2, 'thrice': 3}
-SUBUNITS = ('cent', 'cents', 'pence', 'rappen')
+SUBUNITS = ('cent', 'cents', 'penny', 'pence', 'rappen')
 CONNECTORS = {'en': 'and', 'de': 'und'}
 DECIMAL_POINTS = {'en': 'point', 'de': 'komma'}
 ABSORBED = frozenset(('minus', 'a', 'oh', *SUBUNITS, *CONNECTORS.values(), *DECIMAL_POINTS.values()))
@@ -212,6 +212,25 @@ def _year(words, start, index, language):
             and not words[start].isdecimal())
 
 
+TAKES_THE_ONE_BEFORE = frozenset((*CURRENCIES, *SUBUNITS, '%', *(
+    word for language, units in ATTACHED.items() for unit in units if unit and unit not in ('mal', *ORDINAL_ENDINGS['en'])
+    for word in spelled_words(unit, language))))
+
+
+def _taken(text, index):
+    words, language = text.words, text.language
+    before = words[index - 1] if index and index not in text.ends else ''
+    after = words[index + 1:index + 3] if index + 1 not in text.ends else []
+    return (_combines(text, index) or before in LONE_PARTS[language] or before == 'minus'
+            or after[:1] and after[0].removeprefix(SIGN) in TAKES_THE_ONE_BEFORE or after == ['o', 'clock']
+            or language == 'en' and (before in CURRENCIES or before == 'oh' and _spells_number(words, index - 2, language)
+                                     or after[:1] == ['oh'] and _spells_number(words, index + 2, language)))
+
+
+def _spells_number(words, index, language):
+    return 0 <= index < len(words) and words[index].isalpha() and _number_word(words[index], language)
+
+
 def _combines(text, index):
     words, language = text.words, text.language
     for step in (-1, 1):
@@ -252,7 +271,7 @@ def _phrases(text, start):
     total, current, largest, below, mark = Decimal(0), None, None, None, start
     whole, decimals, connected, end = None, None, False, start
     one = words[start] in NUMBER_WORDS[language] and NUMBER_WORDS[language][words[start]][1]
-    optional = one and not _combines(text, start)
+    optional = one and not _taken(text, start)
     readings = {}
     while end < len(words):
         word, number = words[end], _number_word(words[end], language)
@@ -442,6 +461,7 @@ def _marked(text, language):
             return match[0]
         return format(int(match[1] or 0) + Decimal(above) / under, 'f')
 
+    text = text.replace('ʼ', "'")
     text = re.sub(r'(?<=\d)(?=[¼-¾⅐-⅞↉])', ' ', text)
     text = VULGAR_FRACTION.sub(lambda match: unicodedata.normalize('NFKC', match[0]) + ' ', text).replace('⁄', '/')
     text = NUMERO_SIGN.sub(f' {NUMERO} ', text) if language == 'en' else text

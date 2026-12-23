@@ -314,6 +314,19 @@ class DictionaryScoringTests(unittest.TestCase):
                                                        max_word_rise=5)
                 self.assertEqual(rows[0]['admissible'], expected)
 
+    def test_accuracy_guard_refuses_a_margin_that_is_no_finite_number_of_zero_or_more(self):
+        refs = {'a': ('en', 'We did not go')}
+        report = {'takes': [at_every_feed('a', 'We did not go')]}
+        self.assertEqual(dictionary_score.accuracy_guard_verdict(report, report, refs, max_word_rise=0)[0]['admissible'], 'yes')
+        for margin in ('nan', 'inf', '-inf', '-1'):
+            with self.subTest(margin=margin):
+                with self.assertRaisesRegex(ValueError, 'margin'):
+                    dictionary_score.accuracy_guard_verdict(report, report, refs, max_word_rise=float(margin))
+                result = subprocess.run([sys.executable, str(Path(dictionary_score.__file__)), 'verdict', 'a', 'b', 'c', 'd',
+                                         f'--max-word-rise={margin}'], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--max-word-rise', result.stderr)
+
     def test_accuracy_guard_covers_every_feed_and_the_public_clips_on_the_same_audio(self):
         refs = {'a': ('en', 'We did not go')}
         clips = {'c': ('en', 'We met Alice')}
