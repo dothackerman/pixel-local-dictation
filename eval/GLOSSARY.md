@@ -25,7 +25,7 @@ A place in a **Collected take** where the **Reference models** do not all write 
 _Avoid_: conflict, diff
 
 **Review queue**:
-The **Collected takes** a vote could not settle: each has no **Reference transcript** until the owner or a later vote gives it one.
+The **Collected takes** a vote did not settle, because the **Reference models** did not all write the same or a person has to check what they wrote: each states its reasons and has no **Reference transcript** until the owner or a later vote gives it one.
 _Avoid_: inbox, backlog
 
 **Feed size**:

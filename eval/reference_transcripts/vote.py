@@ -8,8 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import normalization, score
 from owner_corpus import store
-from reference_transcripts import batch, review, sherpa
-from reference_transcripts.review import AgreedText, Alternative, DisputedSlot
+from reference_transcripts import batch, review, sherpa, triggers
+from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason
 
 VOTERS = 3
 BASE_MODEL = sherpa.Cohere.name
@@ -18,10 +18,12 @@ EDGE_PUNCTUATION = '.,;:!?…"\'“”„‘’‚«»‹›()[]{}-–—'
 DASHES = ('-', '–', '—')
 NUMBER_PART = re.compile(r'\d+|[^\W\d_]+(-[^\W\d_]+)*')
 DESCRIPTION = ('The vote aligns the stored Reference model outputs of every Collected take of corpus/owner/. A take '
-               'on which three models agree everywhere gets its Reference transcript; every other transcribed take '
-               'goes to the Review queue. Settled takes are left alone. Calls no model.')
-EXIT_STATUS = ('Exit status: 0 no take failed; 1 a take failed or the Owner corpus could not be read; '
-               '2 wrong usage.')
+               'on which three models agree everywhere gets its Reference transcript, unless it holds a number, date, '
+               'unit, name or Listed term, or a model reports another language than its Take record. Every other '
+               'transcribed take goes to the Review queue with its reasons. Settled takes are left alone. Calls no '
+               'model.')
+EXIT_STATUS = ('Exit status: 0 no take failed; 1 a take failed, or the Owner corpus or the Dictionary could not be '
+               'read; 2 wrong usage.')
 
 
 @dataclass(frozen=True)
@@ -74,23 +76,43 @@ class Heard:
         return None if start is None or end is None else (start, end)
 
 
-def vote_corpus(corpus, second_clock=SECOND_CLOCK):
+def vote_corpus(corpus, second_clock=SECOND_CLOCK, dictionary=()):
     clocks = BASE_MODEL, second_clock
-    _, counts, failed = batch.each_take(corpus, lambda take: _vote_take(corpus, take, clocks))
+    _, counts, failed = batch.each_take(corpus, lambda take: _vote_take(corpus, take, clocks, dictionary))
     return Summary(counts['accepted'], counts['queued'], counts['settled'], counts['unheard'], failed)
 
 
-def _vote_take(corpus, take, clocks):
+def _vote_take(corpus, take, clocks, dictionary):
     if take.state.reference_transcript is not None:
         return 'settled'
     if not take.state.model_outputs:
         return 'unheard'
     parts = _vote(take, clocks)
-    if len(take.state.model_outputs) < VOTERS or any(isinstance(part, DisputedSlot) for part in parts):
-        corpus.queue_for_review(take.id, review.stored(parts))
+    if reasons := _reasons(take, parts, dictionary):
+        corpus.queue_for_review(take.id, review.stored(parts), reasons)
         return 'queued'
     corpus.accept_reference_transcript(take.id, ' '.join(part.text for part in parts))
     return 'accepted'
+
+
+def _reasons(take, parts, dictionary):
+    outputs = take.state.model_outputs.values()
+    found = set()
+    if len(outputs) < VOTERS:
+        found.add(Reason.MISSING_OUTPUT)
+    if not any(output['normalised'] for output in outputs):
+        found.add(Reason.NO_SPEECH)
+    elif slots := [part for part in parts if isinstance(part, DisputedSlot)]:
+        found.add(Reason.DISPUTED)
+        if any(slot.delete_preselected for slot in slots):
+            found.add(Reason.TEXT_OVER_SILENCE)
+    stated = take.state.take_record['language']
+    if any(output.get('reported_language', stated).lower() != stated for output in outputs):
+        found.add(Reason.LANGUAGE_MISMATCH)
+    for output in outputs:
+        text = ' '.join(word['text'] for word in output['raw'])
+        found |= triggers.content_reasons(text, output['language'], dictionary)
+    return [reason for reason in Reason if reason in found]
 
 
 def _vote(take, clocks):
@@ -217,14 +239,23 @@ def _slot(heard, alternatives, clocks, segment):
     start, end = next((span for clock in clocks
                        if clock in heard and (span := heard[clock].span(alternatives[clock]))),
                       (segment['start'], segment['end']))
+    lone_text = len(heard) > 1 and sum(bool(one.tokens) for one in heard.values()) == 1
     return DisputedSlot(start, end, [Alternative(heard[models[0]].text(alternatives[models[0]]), models)
-                                     for models in ordered])
+                                     for models in ordered], lone_text)
 
 
 def main(argv=None, corpus=store.CORPUS):
-    argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS).parse_args(argv)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS)
+    parser.add_argument('--dictionary', type=Path,
+                        help='the Dictionary, one entry per line; takes with a Listed term go to the Review queue')
+    args = parser.parse_args(argv)
     try:
-        summary = vote_corpus(store.OwnerCorpus(corpus))
+        dictionary = args.dictionary.read_text(encoding='utf-8').splitlines() if args.dictionary else ()
+    except (OSError, ValueError):
+        print('The vote failed: unreadable Dictionary file.', file=sys.stderr)
+        return 1
+    try:
+        summary = vote_corpus(store.OwnerCorpus(corpus), dictionary=dictionary)
     except (OSError, ValueError, KeyError, TypeError):
         print('The vote failed: unreadable Owner corpus.', file=sys.stderr)
         return 1

@@ -3,10 +3,14 @@ import subprocess
 import sys
 
 from reference_transcripts import run, sherpa, vote
-from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, restore
+from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, restore_reasons
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured
 
 FIRST, SECOND, THIRD = sherpa.Cohere.name, 'second-model', 'third-model'
+
+
+def reasons(take):
+    return restore_reasons(take.state.review_reasons or [])
 
 
 def untimed(text):
@@ -35,11 +39,11 @@ class VoteTests(VoteWorkspace):
 
     def test_three_models_that_agree_give_a_reference_transcript_with_raw_punctuation_and_casing(self):
         self.add_takes('one')
-        self.heard(FIRST, untimed('Um, please open the blue door.'), untimed('Twenty five times.'))
-        self.heard(SECOND, untimed('please open the blue door'), untimed('25 times'))
-        self.heard(THIRD, untimed('Please, open the Blue Door'), untimed('Twenty-five times!'))
+        self.heard(FIRST, untimed('Um, please open the blue door.'), untimed('Then try again.'))
+        self.heard(SECOND, untimed('please open the blue door'), untimed('then try again'))
+        self.heard(THIRD, untimed('Please, open the blue door!'), untimed('Then try again!'))
         summary = vote.vote_corpus(self.corpus)
-        self.assertEqual(self.settled(), 'Um, please open the blue door. Twenty five times.')
+        self.assertEqual(self.settled(), 'Um, please open the blue door. Then try again.')
         self.assertEqual(self.corpus.review_queue(), [])
         self.assertEqual((summary.accepted, summary.queued), (1, 0))
 
@@ -116,11 +120,17 @@ class VoteTests(VoteWorkspace):
         self.assertIsNone(self.settled())
         self.assertEqual((summary.accepted, summary.queued), (0, 1))
         self.assertEqual(self.review(), [AgreedText('All clear.')])
+        self.assertEqual(self.reasons(), [Reason.MISSING_OUTPUT])
+
+    def reasons(self):
+        [take] = self.corpus.review_queue()
+        return reasons(take)
 
     def assert_silence_is_disputed(self, end):
         summary = vote.vote_corpus(self.corpus)
         self.assertEqual((summary.accepted, summary.queued, self.settled()), (0, 1, None))
         self.assertEqual(self.review(), [DisputedSlot(0.0, end, [Alternative('', [FIRST, SECOND, THIRD])])])
+        self.assertEqual(self.reasons(), [Reason.NO_SPEECH])
 
     def test_silence_from_every_model_is_disputed_over_the_segments(self):
         self.add_takes('one')
@@ -169,13 +179,132 @@ class VoteTests(VoteWorkspace):
         summary = vote.vote_corpus(self.corpus)
         self.assertIsNone(self.settled())
         self.assertEqual((summary.accepted, summary.queued), (0, 1))
+        self.assertEqual(self.reasons(), [Reason.DISPUTED, Reason.NAME])
         self.assertEqual(self.review(), [
             AgreedText('Open the'),
             DisputedSlot(0.03125, 0.046875, [Alternative('blue', [SECOND, THIRD]), Alternative('red', [FIRST])]),
             AgreedText('door.')])
         [take] = self.corpus.review_queue()
         self.assertEqual(take.state.review[1], {'start': 0.03125, 'end': 0.046875, 'alternatives': [
-            {'text': 'blue', 'models': [SECOND, THIRD]}, {'text': 'red', 'models': [FIRST]}]})
+            {'text': 'blue', 'models': [SECOND, THIRD]}, {'text': 'red', 'models': [FIRST]}],
+            'delete_preselected': False})
+
+
+class SilenceTests(VoteWorkspace):
+    def heard_per_model(self, *models):
+        self.add_takes('one')
+        for name, segments in zip((FIRST, SECOND, THIRD), models):
+            self.heard(name, *[timed(text, start) for text, start in zip(segments, (0.0, 0.25))])
+        vote.vote_corpus(self.corpus)
+        [take] = self.corpus.review_queue()
+        return restore(take.state.review), reasons(take)
+
+    def preselected(self, parts):
+        return [[choice.text for choice in part.alternatives] for part in parts
+                if isinstance(part, DisputedSlot) and part.delete_preselected]
+
+    def test_text_one_model_hears_over_silence_is_queued_with_delete_preselected(self):
+        for lone in range(3):
+            with self.subTest(lone=lone):
+                self.setUp()
+                parts, why = self.heard_per_model(
+                    *[['all clear', 'thank you' if model == lone else ''] for model in range(3)])
+                self.assertEqual(self.preselected(parts), [['', 'thank you']])
+                self.assertEqual(why, [Reason.TEXT_OVER_SILENCE, Reason.DISPUTED])
+
+    def test_text_two_models_hear_is_not_preselected_for_deletion(self):
+        parts, why = self.heard_per_model(['thank you', ''], ['thank you', ''], ['', ''])
+        self.assertEqual((self.preselected(parts), why), ([], [Reason.DISPUTED]))
+
+    def test_an_only_output_has_no_others_that_heard_silence(self):
+        parts, why = self.heard_per_model(['all clear', ''])
+        self.assertEqual((self.preselected(parts), why), ([], [Reason.MISSING_OUTPUT]))
+
+    def test_a_filler_is_silence(self):
+        parts, _ = self.heard_per_model(['thank you', ''], ['um', ''], ['', ''])
+        self.assertEqual(self.preselected(parts), [['', 'thank you']])
+
+
+class TriggerWorkspace(VoteWorkspace):
+    def reasons_after_the_vote(self, *texts, language='en', **options):
+        names = [f'{number:03}' for number in range(len(texts))]
+        self.add_takes(*names, record={'language': language})
+        for model in (FIRST, SECOND, THIRD):
+            self.heard(model, *[segment for text in texts for segment in (untimed(text), [])])
+        vote.vote_corpus(self.corpus, **options)
+        return dict(zip(texts, map(reasons, self.corpus.takes())))
+
+
+class TriggerTests(TriggerWorkspace):
+    def test_a_unanimous_take_with_a_number_is_queued_and_says_why(self):
+        texts = ('we need five of them', 'we need 5 of them', 'only one left', 'about a hundred people',
+                 'the fortieth time', 'half of it')
+        self.assertEqual(self.reasons_after_the_vote(*texts), dict.fromkeys(texts, [Reason.NUMBER]))
+
+    def test_a_unanimous_take_with_a_name_is_queued(self):
+        names = ('we met Keller there', 'ask the Kubernetes team', 'see you. then call Anna', 'a chat with "Bob" later',
+                 'Mr. Smith left', 'talk to GitHub')
+        plain = ('Then we left.', 'we left. Then we ate', 'and I think I\'m right', 'Was it late? Yes it was!')
+        voted = self.reasons_after_the_vote(*names, *plain)
+        self.assertEqual(voted, {**dict.fromkeys(names, [Reason.NAME]), **dict.fromkeys(plain, [])})
+
+    def test_a_name_one_model_capitalises_queues_the_take(self):
+        self.add_takes('one')
+        for model, text in ((FIRST, 'we met keller'), (SECOND, 'we met Keller'), (THIRD, 'we met keller')):
+            self.heard(model, untimed(text), [])
+        vote.vote_corpus(self.corpus)
+        [take] = self.corpus.review_queue()
+        self.assertEqual(reasons(take), [Reason.NAME])
+
+    def test_german_capitals_are_no_names(self):
+        self.assertEqual(self.reasons_after_the_vote('wir öffnen die Tür', language='de'),
+                         {'wir öffnen die Tür': []})
+
+    def reported(self, *languages):
+        self.add_takes('one')
+        for model in (FIRST, SECOND, THIRD):
+            self.heard(model, untimed('all clear'), [])
+        for model, language in zip((FIRST, SECOND, THIRD), languages):
+            output = self.corpus.take('one').state.model_outputs[model]
+            self.corpus.save_model_output('one', model, output, reported_language=language)
+        vote.vote_corpus(self.corpus)
+        return [reasons(take) for take in self.corpus.takes()]
+
+    def test_a_model_reporting_another_language_than_the_take_record_queues_the_take(self):
+        self.assertEqual(self.reported(None, 'de', 'en'), [[Reason.LANGUAGE_MISMATCH]])
+
+    def test_the_reported_language_of_the_take_record_is_no_mismatch(self):
+        self.assertEqual(self.reported('en', 'EN', None), [[]])
+
+    def test_a_date_without_a_number_queues_the_take(self):
+        voted = self.reasons_after_the_vote('wir sehen uns im März', 'bis Freitag', 'bis morgen', language='de')
+        self.assertEqual(voted, {'wir sehen uns im März': [Reason.DATE], 'bis Freitag': [Reason.DATE],
+                                 'bis morgen': []})
+
+    def test_an_english_date_without_a_number_queues_the_take(self):
+        voted = self.reasons_after_the_vote('Monday works', 'september was fine', 'you may go', 'we march on')
+        self.assertEqual(voted, {'Monday works': [Reason.DATE], 'september was fine': [Reason.DATE],
+                                 'you may go': [], 'we march on': []})
+
+    def test_a_unit_without_a_number_queues_the_take(self):
+        units = ('price per kilometre', 'a few minutes', 'paid in euros', 'what percent', 'some megabytes')
+        plain = ('a long way', 'give me the key')
+        voted = self.reasons_after_the_vote(*units, *plain)
+        self.assertEqual(voted, {**dict.fromkeys(units, [Reason.UNIT]), **dict.fromkeys(plain, [])})
+
+    def test_a_unanimous_take_matching_the_dictionary_is_queued(self):
+        matches = ('wir fragen keller morgen', 'die strasse ist frei', 'mit sherpa onnx gehts', 'starte jetzt sherpaonnx')
+        plain = ('wir fragen morgen', 'im kellergeschoss')
+        voted = self.reasons_after_the_vote(*matches, *plain, language='de',
+                                            dictionary=['Frau Keller', 'Straße', 'sherpa-onnx'])
+        self.assertEqual(voted, {**dict.fromkeys(matches, [Reason.DICTIONARY]), **dict.fromkeys(plain, [])})
+
+    def test_german_number_words_are_numbers_and_articles_are_not(self):
+        numbers = ('wir sind zu dritt und null', 'der erste versuch', 'die zwanzigste runde', 'eins nach dem anderen',
+                   'tausende leute', 'eine million gründe', 'eine halbe stunde', 'fünfundzwanzig leute')
+        plain = ('ein haus und eine tür', 'erst dann', 'wir warten darauf')
+        voted = self.reasons_after_the_vote(*numbers, *plain, language='de')
+        self.assertEqual({text for text, found in voted.items() if Reason.NUMBER in found}, set(numbers))
 
 
 DIFFERENT = (
@@ -202,7 +331,7 @@ class AgreementTests(VoteWorkspace):
         for position, model in enumerate((FIRST, SECOND, THIRD)):
             self.heard(model, *[segment for _, texts in cases for segment in (untimed(texts[position]), [])])
         vote.vote_corpus(self.corpus)
-        return [(case, take.state.reference_transcript) for case, take in zip(cases, self.corpus.takes())]
+        return [(case, Reason.DISPUTED in reasons(take)) for case, take in zip(cases, self.corpus.takes())]
 
     def with_one_dissenter(self, pairs):
         return [(language, [dissent if model == position else majority for model in range(3)])
@@ -211,13 +340,13 @@ class AgreementTests(VoteWorkspace):
 
     def test_a_dissenter_in_any_position_keeps_a_take_from_being_accepted(self):
         voted = self.settled_after_the_vote(self.with_one_dissenter(DIFFERENT))
-        self.assertEqual([case for case, reference in voted if reference is not None], [])
+        self.assertEqual([case for case, disputed in voted if not disputed], [])
 
     def test_only_the_listed_differences_are_ignored(self):
         voted = self.settled_after_the_vote(self.with_one_dissenter(ALIKE))
-        self.assertEqual([case for case, reference in voted if reference is None], [])
+        self.assertEqual([case for case, disputed in voted if disputed], [])
 
-    def test_random_takes_are_accepted_exactly_when_nothing_but_the_writing_differs(self):
+    def test_random_takes_are_disputed_exactly_when_more_than_the_writing_differs(self):
         chance = random.Random(187)
         words = ('the', 'door', 'Straße', 'twelve', 'twenty-five', 'please', 'open', 'blue')
         written = {'Straße': 'strasse', 'twelve': '12', 'twenty-five': '25'}
@@ -244,8 +373,8 @@ class AgreementTests(VoteWorkspace):
                      for version in versions]
             cases.append(('en', texts, differs))
         voted = self.settled_after_the_vote([(language, texts) for language, texts, _ in cases])
-        self.assertEqual([texts for (_, texts, differs), (_, reference) in zip(cases, voted)
-                          if (reference is None) != differs], [])
+        self.assertEqual([texts for (_, texts, differs), (_, disputed) in zip(cases, voted)
+                          if disputed != differs], [])
 
 
 class CommandTests(VoteWorkspace):
@@ -263,6 +392,23 @@ class CommandTests(VoteWorkspace):
         self.assertEqual(status, 0)
         self.assertIn('2 accepted, 0 queued for review, 0 already settled, 0 not transcribed, 0 failed', output)
         self.assertNotIn('private', output)
+
+    def test_the_dictionary_is_a_file_named_on_the_command_line(self):
+        self.two_takes()
+        terms = self.root / 'terms.txt'
+        terms.write_text('Words\n', encoding='utf-8')
+        status, output = captured(vote.main, ['--dictionary', str(terms)], corpus=self.folder)
+        self.assertEqual(status, 0)
+        self.assertIn('0 accepted, 2 queued for review', output)
+        self.assertNotIn('private', output)
+
+    def test_an_unreadable_dictionary_stops_the_vote_before_any_take_is_touched(self):
+        self.two_takes()
+        status, output = captured(vote.main, ['--dictionary', str(self.root / 'absent.txt')], corpus=self.folder)
+        self.assertEqual(status, 1)
+        self.assertIn('unreadable Dictionary', output)
+        self.assertEqual([take.state.reference_transcript for take in self.corpus.takes()], [None, None])
+        self.assertEqual(self.corpus.review_queue(), [])
 
     def test_a_failed_take_is_named_and_does_not_stop_the_vote(self):
         self.two_takes()
