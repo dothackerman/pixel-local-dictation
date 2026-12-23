@@ -21,7 +21,7 @@ object LabReceipts {
 
     @Synchronized fun append(file: File, row: LabRow, maxBytes: Long = MAX_BYTES): Boolean = try {
         val bytes = (row.json().toString() + "\n").toByteArray(Charsets.UTF_8)
-        require(bytes.size <= maxBytes) { "${file.name} row exceeds the ${maxBytes}-byte cap" }
+        require(bytes.size <= maxBytes) { "a receipt row exceeds the byte cap" }
         file.parentFile?.mkdirs()
         if (file.length() + bytes.size > maxBytes) {
             Files.move(file.toPath(), previous(file).toPath(), REPLACE_EXISTING, ATOMIC_MOVE)

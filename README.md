@@ -49,7 +49,9 @@ Audio stays in memory and is discarded after the take; the release build never w
 
 Each benchmark recording has a JSON receipt (timing protocol `dictation-session-v1`). Its `recognizer` names what the take’s own runtime opened, as live receipts do: `<model> family=<family> decoding=<method> beam=<paths|none> dictionary=<score|none> sherpa-onnx-<version> fingerprint=<8 hex>`, or null if none. The fingerprint is the start of a SHA-256 over every `Variant` setting in a fixed order, so configurations differing in anything else (threads, blank penalty, cutting, post-processing) stay apart; the dictionary’s score counts, its content does not. Older receipts all say `parakeet-v3-matmul8 sherpa-onnx-1.13.8` whatever ran: that exact string means recognizer unknown, never `parakeet-v3-matmul8`.
 
-Logs, traces and error reports contain no take text, dictionary terms, audio or editor identity. App code logs only through one diagnostics module, which takes a fixed event name with booleans, numbers and opaque ids, and writes an exception as its class and stack frames, never its message.
+The logs, traces and error reports the app writes contain no take text, dictionary terms, audio or editor identity. App code logs only through one diagnostics module, which takes a fixed event name with booleans, numbers and opaque ids, and writes an exception as its class and stack frames, never its message.
+
+A crash is different: Android writes its own entry, exception message included, and the app cannot stop it, so it installs no crash handler. Instead, every exception message written in app code is fixed text, which the host checks enforce for the forms listed by `python3 tools/message_guard.py --help`. A library's own exception may still quote the input it failed on.
 
 Personal recordings, transcripts, dictionaries, signing credentials and evaluation evidence stay outside Git. Private lab files belong in gitignored `corpus/`; do not include them in issues or pull requests.
 

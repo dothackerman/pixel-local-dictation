@@ -116,7 +116,7 @@ class DictationImeService : InputMethodService() {
             return TakeScheduler.Cancellable { mainHandler.removeCallbacks(action) }
         }
         override val executor = Executor { mainHandler.post(it) }
-        override fun checkThread(what: String) { check(Looper.myLooper() == Looper.getMainLooper()) { "$what off the main thread" } }
+        override fun checkThread() { check(Looper.myLooper() == Looper.getMainLooper()) { "take call off the main thread" } }
     }
 
     private val opener = TakeOpener { start ->
