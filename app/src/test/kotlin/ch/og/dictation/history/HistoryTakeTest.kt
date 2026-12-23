@@ -1,5 +1,6 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.take.FakeCapture
 import ch.og.dictation.take.ManualExecutor
 import ch.og.dictation.take.syntheticRuntime
@@ -29,8 +30,8 @@ class HistoryTakeTest {
                 timeline = TimelineObserver { events.add(it) })
             output.startHistory(true)
             output.preview("private synthetic words", 48_000L)
-            val queued = events.single { it.phase == "checkpointQueued" }
-            val durable = events.single { it.phase == "checkpointDurable" }
+            val queued = events.single { it.phase == TracePhase.CHECKPOINT_QUEUED }
+            val durable = events.single { it.phase == TracePhase.CHECKPOINT_DURABLE }
             assertEquals(48_000L, queued.sampleEnd)
             assertEquals(queued.sampleEnd, durable.sampleEnd)
             assertTrue(durable.ns >= queued.ns)
@@ -59,10 +60,10 @@ class HistoryTakeTest {
             output.preview("private later words", 32_000)
             assertTrue(failed)
             assertEquals("private first prefix", HistoryStore(dir).list().single().text)
-            assertEquals(listOf("checkpointQueued", "checkpointDurable", "checkpointQueued", "checkpointFailed"),
+            assertEquals(listOf(TracePhase.CHECKPOINT_QUEUED, TracePhase.CHECKPOINT_DURABLE, TracePhase.CHECKPOINT_QUEUED, TracePhase.CHECKPOINT_FAILED),
                 events.map { it.phase })
             assertEquals(listOf(16_000L, 16_000L, 32_000L, 32_000L),
-                events.filter { it.phase.startsWith("checkpoint") }.map { it.sampleEnd })
+                events.filter { it.phase.wire.startsWith("checkpoint") }.map { it.sampleEnd })
         } finally { dir.deleteRecursively() }
     }
 

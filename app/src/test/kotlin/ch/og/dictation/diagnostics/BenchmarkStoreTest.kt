@@ -29,8 +29,8 @@ class BenchmarkStoreTest {
     }
 
     @Test fun aRecordingsReceiptNamesTheTakesTimingOutcomeAndAcknowledgements() {
-        val result = TakeResult(TakeOutcome.COMPLETED, "hello", linkedMapOf("captureStart" to 1_000_000_000L,
-            "stopRequested" to 3_500_000_000L, "finalReady" to 3_740_000_000L), commitAccepted = true)
+        val result = TakeResult(TakeOutcome.COMPLETED, "hello", linkedMapOf(TracePhase.CAPTURE_START to 1_000_000_000L,
+            TracePhase.STOP_REQUESTED to 3_500_000_000L, TracePhase.FINAL_READY to 3_740_000_000L), commitAccepted = true)
         val receipt = org.json.JSONObject(BenchmarkStore.receipt("0.2.5", ByteArray(64_000), result, "the take's recognizer"))
         assertEquals(setOf("app", "recognizer", "text", "audioSeconds", "recordingMs", "stopToFinalMs", "timingProtocol",
             "eventsNs", "outcome", "commitAccepted", "returnAccepted"), receipt.keys().asSequence().toSet())

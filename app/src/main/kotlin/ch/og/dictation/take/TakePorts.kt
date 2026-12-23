@@ -1,6 +1,7 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.audio.RecordingFeedback
+import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
@@ -82,7 +83,5 @@ interface RotationCounter {
 }
 
 interface TakeLog {
-    fun info(message: String)
-    fun warn(message: String)
-    fun error(message: String)
+    fun record(event: LogEvent, failure: Throwable? = null)
 }

@@ -92,7 +92,7 @@ class TakeRecognizerTest {
         assertEquals("parakeet-v3-matmul8 family=parakeet decoding=greedy_search beam=none dictionary=none sherpa-onnx-1.13.8 fingerprint=56811e53",
             started.receipt.recognizerLabel)
         assertEquals("its live receipt says the same", started.receipt.recognizerLabel,
-            (started.receipt as LiveReceipt).read()!!.getString("recognizer"))
+            (started.receipt as LiveReceipt).read()!!.json().getString("recognizer"))
         assertEquals("refreshed family=parakeet decoding=greedy_search beam=none dictionary=none sherpa-onnx-1.13.8 fingerprint=487a7e18",
             recognizerOfATake(engine))
     }

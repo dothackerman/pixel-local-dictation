@@ -9,14 +9,13 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
 class DictationRuntime(
-    private val variant: Variant,
+    val variant: Variant,
     private val decode: Executor,
     private val load: () -> Recognizer,
     private val segments: () -> Segmenter,
     private val written: (String) -> String = { it },
     private val release: (Recognizer) -> Unit = {},
 ) {
-    val recognizerLabel = variant.recognizerLabel
     private var recognizer: Recognizer? = null
     @Volatile private var closed = false
     private var retiring = false

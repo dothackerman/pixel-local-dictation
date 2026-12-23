@@ -1,5 +1,6 @@
 package ch.og.dictation.take
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.history.HistoryDelivery
 import ch.og.dictation.recognition.SAMPLE_RATE
 import java.util.concurrent.Executor
@@ -45,7 +46,7 @@ enum class TakeOutcome { COMPLETED, CANCELLED, INPUT_CHANGED, FAILED, COMMIT_REJ
 data class TakeResult(
     val outcome: TakeOutcome,
     val text: String?,
-    val eventsNs: Map<String, Long>,
+    val eventsNs: Map<TracePhase, Long>,
     val commitAccepted: Boolean? = null,
     val returnAccepted: Boolean? = null,
     val failure: Throwable? = null,
@@ -86,12 +87,12 @@ class TakeSession internal constructor(
     private var cancelling = false
     private var interruptionFailure: Throwable? = null
     private var staged = false
-    private val events = linkedMapOf<String, Long>()
+    private val events = linkedMapOf<TracePhase, Long>()
     private var capturedSamples = 0L
     private var lastSampleAnchor = -SAMPLE_RATE.toLong()
     val active: Boolean get() = state != State.NEW && (state != State.ENDED || !captureReleased)
 
-    private fun mark(phase: String) {
+    private fun mark(phase: TracePhase) {
         val now = clock()
         synchronized(events) { events[phase] = now }
         timeline?.emit(TimelineEvent(phase, ns = now))
@@ -105,22 +106,22 @@ class TakeSession internal constructor(
         try {
             take = transcribe(deliver, timeline) { text, sampleEnd ->
                 if (active) {
-                    synchronized(events) { if ("previewReady" !in events) mark("previewReady") }
+                    synchronized(events) { if (TracePhase.PREVIEW_READY !in events) mark(TracePhase.PREVIEW_READY) }
                     output.preview(text, sampleEnd)
                 }
             }
-            mark("captureStart")
+            mark(TracePhase.CAPTURE_START)
             capture.start { samples ->
                 synchronized(audioLock) { if (!interrupted && (state == State.RECORDING || state == State.DRAINING)) {
                     val startSample = capturedSamples
                     capturedSamples += samples.size
                     if (capturedSamples - lastSampleAnchor >= SAMPLE_RATE) {
                         lastSampleAnchor = capturedSamples
-                        timeline?.emit(TimelineEvent("captureSampleAnchor", samples = samples.size,
+                        timeline?.emit(TimelineEvent(TracePhase.CAPTURE_SAMPLE_ANCHOR, samples = samples.size,
                             sampleStart = startSample, sampleEnd = capturedSamples))
                     }
                     if (timeline != null && samples.isNotEmpty()) synchronized(events) {
-                        if ("firstAudio" !in events) mark("firstAudio")
+                        if (TracePhase.FIRST_AUDIO !in events) mark(TracePhase.FIRST_AUDIO)
                     }
                     take?.feed(samples)
                 } }
@@ -138,10 +139,10 @@ class TakeSession internal constructor(
         output.finishingHistory()
         synchronized(audioLock) {
             val now = clock()
-            synchronized(events) { events["stopRequested"] = now }
-            timeline?.emit(TimelineEvent("stopRequested", ns = now, sampleEnd = capturedSamples))
+            synchronized(events) { events[TracePhase.STOP_REQUESTED] = now }
+            timeline?.emit(TimelineEvent(TracePhase.STOP_REQUESTED, ns = now, sampleEnd = capturedSamples))
         }
-        take?.timelineSnapshot("producerStop")
+        take?.timelineSnapshot(TracePhase.PRODUCER_STOP)
         try {
             capture.stop { result ->
                 deliver.execute {
@@ -162,8 +163,8 @@ class TakeSession internal constructor(
                         releaseNotice?.also { releaseNotice = null; it() }
                         result.fold({ audio ->
                             pcm = audio
-                            timeline?.emit(TimelineEvent("captureStopAnchor", sampleEnd = synchronized(audioLock) { capturedSamples }))
-                            mark("captureStopped")
+                            timeline?.emit(TimelineEvent(TracePhase.CAPTURE_STOP_ANCHOR, sampleEnd = synchronized(audioLock) { capturedSamples }))
+                            mark(TracePhase.CAPTURE_STOPPED)
                             state = State.FINISHING
                             try { take!!.finish(::decoded) }
                             catch (failure: Throwable) { finish(TakeOutcome.FAILED, failure = failure) }
@@ -257,7 +258,7 @@ class TakeSession internal constructor(
 
     private fun decoded(result: Result<String>) {
         if (state != State.FINISHING) return
-        mark("finalReady")
+        mark(TracePhase.FINAL_READY)
         val text = result.getOrElse { finish(TakeOutcome.FAILED, failure = it); return }
         state = State.COMPLETING
         if (interrupted) { saveInterrupted(text); return }
@@ -304,11 +305,11 @@ class TakeSession internal constructor(
                     finish(TakeOutcome.INPUT_CHANGED, text, null)
                     return
                 }
-                mark("commitRejected")
+                mark(TracePhase.COMMIT_REJECTED)
                 finish(TakeOutcome.COMMIT_REJECTED, text, accepted)
                 return
             }
-            if (accepted == true) mark("commitAccepted")
+            if (accepted == true) mark(TracePhase.COMMIT_ACCEPTED)
             dispatching = true
             val returned = try { output.returnToKeyboard() } finally { dispatching = false }
             if (invalidatedDuringDispatch) {
@@ -316,7 +317,7 @@ class TakeSession internal constructor(
                 return
             }
             if (state != State.COMPLETING) return
-            mark("returnRequested")
+            mark(TracePhase.RETURN_REQUESTED)
             finish(TakeOutcome.COMPLETED, text, accepted, returned)
         } catch (failure: Throwable) {
             if (text.isNotEmpty() && accepted == null && deliberatelyCancelledDuringDispatch && !output.commitAttempted()) {
@@ -359,7 +360,7 @@ class TakeSession internal constructor(
     private fun cleanup() {
         if (state == State.ENDED && captureReleased && !cleaned) {
             cleaned = true
-            mark("takeEnded")
+            mark(TracePhase.TAKE_ENDED)
             try {
                 output.finished(requireNotNull(terminal).copy(eventsNs = synchronized(events) { events.toMap() }), pcm)
             } finally {

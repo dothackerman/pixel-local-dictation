@@ -1,6 +1,8 @@
 package ch.og.dictation.take
 
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.diagnostics.RotationEvent
+import ch.og.dictation.diagnostics.TraceDetail
 
 data class TakeTraceFacts(
     val active: Boolean,
@@ -16,7 +18,7 @@ interface TakeDiagnostics {
 
     fun event(
         event: RotationEvent, facts: TakeTraceFacts, flag: Boolean? = null, configDiff: Int? = null,
-        handledConfig: Int? = null, retention: EditorRetention? = null, detail: Map<String, Any>? = null,
+        handledConfig: Int? = null, retention: EditorRetention? = null, detail: TraceDetail? = null,
     )
 
     fun takeEvent(event: RotationEvent, take: Long)
@@ -29,13 +31,13 @@ interface TakeDiagnostics {
         TakeOutcome.COMMIT_REJECTED -> RotationEvent.TERMINAL_COMMIT_REJECTED
     }, take)
 
-    fun takeOpening(): String?
+    fun takeOpening(): OpaqueId?
 
-    fun observeGeometry(startupTake: String?)
+    fun observeGeometry(startupTake: OpaqueId?)
 
-    fun takeStarting(number: Long, startupTake: String?, retentionEligible: Boolean): TakeTrace
+    fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace
 
-    fun startFailed(startupTake: String?)
+    fun startFailed(startupTake: OpaqueId?)
 }
 
 interface TakeTrace {

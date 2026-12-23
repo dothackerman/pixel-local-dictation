@@ -5,6 +5,8 @@ import ch.og.dictation.openTake
 import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.audio.RecordingFeedback
+import ch.og.dictation.diagnostics.LogEvent
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.diagnostics.StartupTrace
@@ -125,20 +127,18 @@ class TakeControllerTest {
     private var recordings = false
     private var recordingSaves = 0
     private var startupTrace = false
-    private var startupTakes = 0
-    private val geometryTakes = mutableListOf<String?>()
+    private val startupTakes = mutableListOf<OpaqueId>()
+    private val geometryTakes = mutableListOf<OpaqueId?>()
     private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
-        override fun beginStartupTake(): String? = if (startupTrace) "startup-${++startupTakes}" else null
-        override fun observeGeometry(take: String?) { geometryTakes += take }
+        override fun beginStartupTake(): OpaqueId? = if (startupTrace) OpaqueId.random().also { startupTakes += it } else null
+        override fun observeGeometry(take: OpaqueId?) { geometryTakes += take }
         override fun recordingEnabled() = recordings
         override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { recordingSaves++ }
     }
 
     private val log = object : TakeLog {
-        override fun info(message: String) {}
-        override fun warn(message: String) {}
-        override fun error(message: String) {}
+        override fun record(event: LogEvent, failure: Throwable?) {}
     }
 
     private val folder: File = Files.createTempDirectory("take-controller").toFile()
@@ -248,8 +248,8 @@ class TakeControllerTest {
         startupTrace = true
         assertEquals(null, controller.startupTake)
         openPanel()
-        assertEquals("startup-1", controller.startupTake)
-        assertEquals("the panel's geometry is observed for the take it opened", listOf<String?>("startup-1"), geometryTakes)
+        assertEquals(startupTakes.single(), controller.startupTake)
+        assertEquals("the panel's geometry is observed for the take it opened", listOf<OpaqueId?>(startupTakes.single()), geometryTakes)
         scheduler.drain()
         input.say()
         await { heard == "word" }
@@ -258,7 +258,8 @@ class TakeControllerTest {
         assertEquals("an ended take leaves no id behind", null, controller.startupTake)
         controller.microphonePressed()
         assertTrue(controller.takeActive)
-        assertEquals("startup-2", controller.startupTake)
+        assertEquals(2, startupTakes.size)
+        assertEquals(startupTakes.last(), controller.startupTake)
     }
 
     @Test fun withoutTheMicrophonePermissionNoTakeStartsAndThePromptOpensOnce() {

@@ -3,10 +3,17 @@ package ch.og.dictation
 import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.diagnostics.BenchmarkStore
+import ch.og.dictation.diagnostics.Diagnostics
+import ch.og.dictation.diagnostics.LogEvent
+import ch.og.dictation.diagnostics.LogFact
+import ch.og.dictation.diagnostics.LogKey
+import ch.og.dictation.diagnostics.OpaqueId
+import ch.og.dictation.diagnostics.PanelGeometry
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.diagnostics.StartupTrace
 import ch.og.dictation.diagnostics.TraceDiagnostics
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.historyNotices
@@ -41,7 +48,6 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -49,13 +55,11 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageButton
 import java.util.concurrent.Executor
-import org.json.JSONObject
 
 class DictationImeService : InputMethodService() {
     companion object {
         internal const val CONFIRM_DELAY_MS = TakeController.CONFIRM_DELAY_MS
     }
-    private val tag = "DictationIme"
     private var shownFrame: PanelFrame? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var rotationView = 0L
@@ -71,10 +75,10 @@ class DictationImeService : InputMethodService() {
     private var startup: StartupTrace? = null
     private var panel: View? = null
     private var panelConfiguration: Configuration? = null
-    private var geometryTake: String? = null
+    private var geometryTake: OpaqueId? = null
     private var geometryUntilNs = 0L
     private var geometryRows = 0
-    private val lastGeometry = mutableMapOf<String, String>()
+    private val lastGeometry = mutableMapOf<TracePhase, PanelGeometry>()
     private var contentTopInsets: Int? = null
     private var visibleTopInsets: Int? = null
     private var touchableInsets: Int? = null
@@ -87,7 +91,7 @@ class DictationImeService : InputMethodService() {
         override fun returnToKeyboard(): Boolean {
             val switched = switchToPreviousInputMethod()
             if (!switched) {
-                Log.w(tag, "no previous IME to return to"); requestHideSelf(0)
+                Diagnostics.log(LogEvent.NO_PREVIOUS_IME); requestHideSelf(0)
             }
             return switched
         }
@@ -130,16 +134,14 @@ class DictationImeService : InputMethodService() {
     private val diagnostics = TraceDiagnostics(object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? get() = this@DictationImeService.startup
         override fun beginStartupTake() = this@DictationImeService.startup?.beginTake(wiring.engine.modelReadyNs != null)
-        override fun observeGeometry(take: String?) { this@DictationImeService.observeGeometry(take) }
+        override fun observeGeometry(take: OpaqueId?) { this@DictationImeService.observeGeometry(take) }
         override fun recordingEnabled() =
             BenchmarkStore.recordingEnabled(BenchmarkStore.isEnabled(this@DictationImeService), wiring.engine.liveReceipt() != null)
         override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { saveBenchmarkTake(pcm, result, recognizer) }
     })
 
     private val log = object : TakeLog {
-        override fun info(message: String) { Log.i(tag, message) }
-        override fun warn(message: String) { Log.w(tag, message) }
-        override fun error(message: String) { Log.e(tag, message) }
+        override fun record(event: LogEvent, failure: Throwable?) { Diagnostics.log(event, failure = failure) }
     }
 
     private val controller = TakeController(host, scheduler, opener, editorPort { currentInputConnection }, diagnostics, rotations, MicrophoneOwner, log)
@@ -164,8 +166,8 @@ class DictationImeService : InputMethodService() {
                 attachProbeTrace(RotationEvent.SERVICE_CREATE)
             }
             startup = StartupTrace(wiring.storage.labFolder).also {
-                it.event("serviceCreate", ns = createdNs, uptimeMs = createdUptimeMs)
-                it.event("serviceCreateSuperReturned", ns = superReturnedNs, uptimeMs = superReturnedUptimeMs)
+                it.event(TracePhase.SERVICE_CREATE, ns = createdNs, uptimeMs = createdUptimeMs)
+                it.event(TracePhase.SERVICE_CREATE_SUPER_RETURNED, ns = superReturnedNs, uptimeMs = superReturnedUptimeMs)
             }
             observeGeometry()
         }
@@ -177,23 +179,23 @@ class DictationImeService : InputMethodService() {
         MicrophoneOwner.observe(controller.microphoneOwnerListener)
         val engine = wiring.engine
         val ready = engine.warmUp()
-        startup?.event("warmUpReturned")
+        startup?.event(TracePhase.WARM_UP_RETURNED)
         startup?.let { trace ->
             ready.whenComplete { _, failure ->
-                trace.event(if (failure == null) "modelReady" else "modelFailed",
+                trace.event(if (failure == null) TracePhase.MODEL_READY else TracePhase.MODEL_FAILED,
                     ns = engine.modelReadyNs ?: System.nanoTime())
             }
         }
-        startup?.event("serviceCreateEnd")
+        startup?.event(TracePhase.SERVICE_CREATE_END)
     }
 
     override fun onCreateInputView(): View {
         rotationView++
         controller.panelCreated()
         rotationEvent(RotationEvent.VIEW_CREATE)
-        startup?.event("inputViewCreateBegin")
+        startup?.event(TracePhase.INPUT_VIEW_CREATE_BEGIN)
         val v = LayoutInflater.from(ContextThemeWrapper(this, R.style.Theme_Dictation)).inflate(R.layout.ime, null)
-        startup?.event("inputViewInflated")
+        startup?.event(TracePhase.INPUT_VIEW_INFLATED)
         panel = v
         panelConfiguration = Configuration(resources.configuration)
         observeGeometry(controller.startupTake)
@@ -208,15 +210,15 @@ class DictationImeService : InputMethodService() {
         }
         if (startup != null) {
             v.viewTreeObserver.addOnPreDrawListener {
-                recordGeometry("preDraw")
+                recordGeometry(TracePhase.PRE_DRAW)
                 true
             }
-            var drawnTake: String? = null
+            var drawnTake: OpaqueId? = null
             v.viewTreeObserver.addOnDrawListener {
                 val id = controller.startupTake
                 if (id != null && id != drawnTake) {
                     drawnTake = id
-                    startup?.event("panelDraw", id)
+                    startup?.event(TracePhase.PANEL_DRAW, id)
                 }
             }
         }
@@ -227,7 +229,7 @@ class DictationImeService : InputMethodService() {
         v.findViewById<View>(R.id.choice_stop).setOnClickListener { controller.chooseStop() }
         v.findViewById<View>(R.id.choice_discard).setOnClickListener { controller.onDiscardAction() }
         controller.render()
-        startup?.event("inputViewCreateEnd")
+        startup?.event(TracePhase.INPUT_VIEW_CREATE_END)
         return v
     }
 
@@ -236,7 +238,8 @@ class DictationImeService : InputMethodService() {
         rotationEvent(RotationEvent.INPUT_START, restarting)
         super.onStartInput(attribute, restarting)
         observeGeometry()
-        Log.i(tag, "input start: restarting=$restarting take=${controller.takeActive}")
+        Diagnostics.log(LogEvent.INPUT_START,
+            LogFact(LogKey.RESTARTING, restarting), LogFact(LogKey.TAKE_ACTIVE, controller.takeActive))
         val editorRetention = retentionOf(attribute)
         controller.inputStart(editorRetention, attribute?.packageName, fieldIdentityOf(attribute))
         rotationEvent(RotationEvent.INPUT_START_DONE, restarting, retention = editorRetention)
@@ -267,11 +270,11 @@ class DictationImeService : InputMethodService() {
             contentTopInsets = outInsets.contentTopInsets
             visibleTopInsets = outInsets.visibleTopInsets
             touchableInsets = outInsets.touchableInsets
-            recordGeometry("computeInsets")
+            recordGeometry(TracePhase.COMPUTE_INSETS)
         }
     }
 
-    private fun observeGeometry(takeId: String? = null) {
+    private fun observeGeometry(takeId: OpaqueId? = null) {
         if (startup == null) return
         geometryTake = takeId
         geometryUntilNs = System.nanoTime() + 2_000_000_000L
@@ -282,7 +285,7 @@ class DictationImeService : InputMethodService() {
         touchableInsets = null
     }
 
-    private fun recordGeometry(phase: String) {
+    private fun recordGeometry(phase: TracePhase) {
         val trace = startup ?: return
         val id = geometryTake
         val ns = System.nanoTime()
@@ -295,21 +298,21 @@ class DictationImeService : InputMethodService() {
         view?.getLocationInWindow(inWindow)
         view?.getLocationOnScreen(onScreen)
         decor.getLocationOnScreen(decorOnScreen)
-        val geometry = JSONObject()
-            .put("decorHeightPx", decor.height)
-            .put("decorTopScreenPx", decorOnScreen[1])
-            .put("panelMeasuredHeightPx", view?.measuredHeight ?: JSONObject.NULL)
-            .put("panelHeightPx", view?.height ?: JSONObject.NULL)
-            .put("panelWidthPx", view?.width ?: JSONObject.NULL)
-            .put("panelTopWindowPx", if (view != null) inWindow[1] else JSONObject.NULL)
-            .put("panelTopScreenPx", if (view != null) onScreen[1] else JSONObject.NULL)
-            .put("bannerVisible", view != null && shownFrame?.banner == true)
-            .put("contentTopInsetsPx", contentTopInsets ?: JSONObject.NULL)
-            .put("visibleTopInsetsPx", visibleTopInsets ?: JSONObject.NULL)
-            .put("touchableInsets", touchableInsets ?: JSONObject.NULL)
-        val key = geometry.toString()
-        if (lastGeometry[phase] == key) return
-        lastGeometry[phase] = key
+        val geometry = PanelGeometry(
+            decorHeightPx = decor.height,
+            decorTopScreenPx = decorOnScreen[1],
+            panelMeasuredHeightPx = view?.measuredHeight,
+            panelHeightPx = view?.height,
+            panelWidthPx = view?.width,
+            panelTopWindowPx = view?.let { inWindow[1] },
+            panelTopScreenPx = view?.let { onScreen[1] },
+            bannerVisible = view != null && shownFrame?.banner == true,
+            contentTopInsetsPx = contentTopInsets,
+            visibleTopInsetsPx = visibleTopInsets,
+            touchableInsets = touchableInsets,
+        )
+        if (lastGeometry[phase] == geometry) return
+        lastGeometry[phase] = geometry
         geometryRows++
         trace.geometry(phase, id, ns, geometry)
     }
@@ -319,7 +322,8 @@ class DictationImeService : InputMethodService() {
         geometryTake = null
         geometryUntilNs = 0L
         controller.inputViewHidden()
-        Log.i(tag, "input view finished: finishingInput=$finishingInput take=${controller.takeActive}")
+        Diagnostics.log(LogEvent.INPUT_VIEW_FINISHED,
+            LogFact(LogKey.FINISHING_INPUT, finishingInput), LogFact(LogKey.TAKE_ACTIVE, controller.takeActive))
         controller.editorEvent(EditorEvent.INPUT_VIEW_FINISH)
         super.onFinishInputView(finishingInput)
         rotationEvent(RotationEvent.INPUT_VIEW_FINISH_DONE, finishingInput)
@@ -421,9 +425,9 @@ class DictationImeService : InputMethodService() {
         try {
             val json = BenchmarkStore.receipt(packageManager.getPackageInfo(packageName, 0).versionName, pcm, result, recognizer)
             val name = BenchmarkStore.of(this).saveIfEligible(true, result, pcm, SAMPLE_RATE, json)
-            if (name != null) Log.i(tag, "benchmark take saved: $name")
+            if (name != null) Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVED)
         } catch (e: Exception) {
-            Log.e(tag, "benchmark save failed", e)
+            Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVE_FAILED, failure = e)
         }
     }
 

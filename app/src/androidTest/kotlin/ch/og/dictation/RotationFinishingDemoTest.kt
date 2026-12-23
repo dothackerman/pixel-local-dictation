@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.diagnostics.LabReceipts
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.diagnostics.RotationEvent
@@ -15,7 +16,6 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -150,8 +150,9 @@ class RotationFinishingDemoTest {
         val audio = SyntheticFixtureAudio.read(fixture)
         starts.set(0)
         val wiring = context.overrideWiring { it.with(recorderFactory = { Recorder { FixtureInput(audio, starts) } }) }
-        val run = UUID.randomUUID().toString()
-        RotationTrace.beginProbe(case, run)
+        val runId = OpaqueId.random()
+        val run = runId.toString()
+        RotationTrace.beginProbe(case, runId)
         val state = Run(case, run, RotationTrace(traceFile))
         current = state
         var passed = false

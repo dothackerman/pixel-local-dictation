@@ -36,7 +36,7 @@ class BenchmarkStore(
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
 
         fun receipt(app: String?, pcm: ByteArray, result: TakeResult, recognizer: String?): String {
-            fun ms(from: String, to: String): Long {
+            fun ms(from: TracePhase, to: TracePhase): Long {
                 val start = result.eventsNs[from]
                 val end = result.eventsNs[to]
                 return if (start != null && end != null) (end - start) / 1_000_000 else 0
@@ -46,10 +46,10 @@ class BenchmarkStore(
                 .put("recognizer", recognizer ?: JSONObject.NULL)
                 .put("text", result.text ?: JSONObject.NULL)
                 .put("audioSeconds", pcm.size / 2.0 / SAMPLE_RATE)
-                .put("recordingMs", ms("captureStart", "stopRequested"))
-                .put("stopToFinalMs", ms("stopRequested", "finalReady"))
+                .put("recordingMs", ms(TracePhase.CAPTURE_START, TracePhase.STOP_REQUESTED))
+                .put("stopToFinalMs", ms(TracePhase.STOP_REQUESTED, TracePhase.FINAL_READY))
                 .put("timingProtocol", "dictation-session-v1")
-                .put("eventsNs", JSONObject(result.eventsNs))
+                .put("eventsNs", JSONObject(result.eventsNs.mapKeys { it.key.wire }))
                 .put("outcome", result.outcome.name)
                 .put("commitAccepted", result.commitAccepted ?: JSONObject.NULL)
                 .put("returnAccepted", result.returnAccepted ?: JSONObject.NULL)

@@ -1,5 +1,6 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.recognition.Variant
 import ch.og.dictation.take.CaptureReleaseUnconfirmed
 import ch.og.dictation.take.EditorRetention
 import ch.og.dictation.take.TakeCapture
@@ -26,8 +27,8 @@ class TraceDiagnosticsTest {
     private val recognizers = mutableListOf<String?>()
     private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
-        override fun beginStartupTake(): String? = null
-        override fun observeGeometry(take: String?) {}
+        override fun beginStartupTake(): OpaqueId? = null
+        override fun observeGeometry(take: OpaqueId?) {}
         override fun recordingEnabled() = recordings
         override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { saved += result; recognizers += recognizer }
     }
@@ -107,7 +108,7 @@ class TraceDiagnosticsTest {
         take.captureStarted()
         take.event(RotationEvent.CAPTURE_INTERRUPTED)
         val observer = take.observer!!
-        listOf("captureStart", "firstAudio", "stopRequested", "chunkReady", "captureStopped", "finalReady", "commitAccepted", "takeEnded")
+        listOf(TracePhase.CAPTURE_START, TracePhase.FIRST_AUDIO, TracePhase.STOP_REQUESTED, TracePhase.CHUNK_READY, TracePhase.CAPTURE_STOPPED, TracePhase.FINAL_READY, TracePhase.COMMIT_ACCEPTED, TracePhase.TAKE_ENDED)
             .forEach { observer.record(TimelineEvent(it, ns = 1)) }
         assertEquals(listOf("CAPTURE_STARTED", "CAPTURE_INTERRUPTED", "STOP_REQUESTED", "CAPTURE_STOPPED", "FINAL_READY", "TAKE_ENDED"), events())
     }
@@ -155,8 +156,10 @@ class TraceDiagnosticsTest {
         ineligible.finished(completed, ByteArray(4), TakeReceipt.None)
         on.finished(completed.copy(interrupted = true), ByteArray(4), TakeReceipt.None)
         assertEquals("nothing is built or saved for a take that saves nothing, nor for an interrupted one", emptyList<TakeResult>(), saved)
-        on.finished(completed, ByteArray(4), LiveReceipt("the take's recognizer") { null })
+        on.finished(completed, ByteArray(4), LiveReceipt(Variant.HISTORICAL_INT8) { null })
         assertEquals(listOf(completed), saved)
-        assertEquals("the recording is saved under its own take's recognizer", listOf("the take's recognizer"), recognizers)
+        assertEquals("the recording is saved under its own take's recognizer",
+            listOf("parakeet-v3-matmul8 family=parakeet decoding=greedy_search beam=none dictionary=none sherpa-onnx-1.13.8 fingerprint=56811e53"),
+            recognizers)
     }
 }
