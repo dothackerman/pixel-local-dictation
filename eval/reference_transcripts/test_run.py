@@ -156,32 +156,34 @@ class RunTests(CorpusWorkspace):
         self.assertEqual(list(take.state.model_outputs), ['replayed-model', 'later-model'])
 
 
+def run_main(corpus, model, *arguments, **options):
+    output, errors = io.StringIO(), io.StringIO()
+    loaded = []
+
+    def load(models):
+        loaded.append(models)
+        return lambda pcm: HALVES, model
+
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+        status = run.main(list(arguments), corpus=corpus, load=load, **options)
+    return status, output.getvalue() + errors.getvalue(), loaded
+
+
 class CommandTests(CorpusWorkspace):
-    def run_command(self, model, *arguments):
-        output, errors = io.StringIO(), io.StringIO()
-        loaded = []
-
-        def load(models):
-            loaded.append(models)
-            return lambda pcm: HALVES, model
-
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-            status = run.main(list(arguments), corpus=self.folder, load=load)
-        return status, output.getvalue() + errors.getvalue(), loaded
-
     def test_the_summary_names_skipped_takes_and_prints_no_transcript(self):
         self.add_takes('one')
         self.add_takes('two', record=None)
-        status, output, loaded = self.run_command(ReplayModel([('private', None, None)], []))
+        status, output, loaded = run_main(self.folder, ReplayModel([('private', None, None)], []))
         self.assertEqual(status, 0)
-        self.assertIn('The reference run with replayed-model: 1 transcribed, 0 already done, 1 skipped, 0 failed', output)
+        self.assertIn('The reference run with replayed-model: 1 transcribed, 0 already done, 1 skipped, 0 failed',
+                      output)
         self.assertIn('Skipped, no Take record with language de or en: two', output)
         self.assertNotIn('private', output)
         self.assertEqual(loaded, [run.MODELS])
 
     def test_a_failed_take_exits_one_and_prints_only_the_kind_of_error(self):
         self.add_takes('one')
-        status, output, loaded = self.run_command(ReplayModel(RuntimeError('private')), '--models', 'elsewhere')
+        status, output, loaded = run_main(self.folder, ReplayModel(RuntimeError('private')), '--models', 'elsewhere')
         self.assertEqual(status, 1)
         self.assertIn('Failed, rerun to retry: one (RuntimeError)', output)
         self.assertNotIn('private', output)

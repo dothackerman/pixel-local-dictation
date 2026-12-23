@@ -1,4 +1,4 @@
-import contextlib
+import dataclasses
 import email
 import functools
 import io
@@ -8,14 +8,15 @@ import socket
 import subprocess
 import sys
 import traceback
+import types
 import wave
 from pathlib import Path
 from unittest import mock
 
 from owner_corpus.test_store import Workspace, recorded_writes
 from reference_transcripts import mistral, run
-from reference_transcripts.segment import Word
-from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, unused_segmenter
+from reference_transcripts.segment import Segment, Word
+from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, run_main, unused_segmenter
 
 CONFIG = {'training_opt_out': True, 'zero_data_retention_requested': True,
           'endpoint': 'https://api.eu.mistral.ai', 'price_per_minute': 0.5, 'currency': 'USD'}
@@ -30,7 +31,7 @@ class Transport:
     def __call__(self, url, headers, body):
         self.requests.append((url, headers, body))
         answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
+        if isinstance(answer, BaseException):
             raise answer
         return answer
 
@@ -47,6 +48,7 @@ def fields(headers, body):
 
 
 PCM = b'\x01\x00\r\n\x02\x00' * 4000
+HALF_A_MINUTE = bytes(2 * 16000 * 30)
 
 
 def refuse_the_network(test):
@@ -68,6 +70,9 @@ class HostedWorkspace(Workspace):
     def open(self, send=None, key=KEY):
         environ = {} if key is None else {'MISTRAL_API_KEY': key}
         return mistral.open_model(self.folder, environ=environ, send=send or Transport())
+
+    def hosted_runs(self):
+        return [json.loads(path.read_text()) for path in sorted((self.folder / 'owner/hosted_runs').glob('*.json'))]
 
 
 class GateTests(HostedWorkspace):
@@ -104,6 +109,37 @@ class GateTests(HostedWorkspace):
                 self.configure(**{name: value})
                 with self.assertRaisesRegex(mistral.Refused, name):
                     self.open()
+
+
+class OnlyWayInTests(HostedWorkspace):
+    def setUp(self):
+        super().setUp()
+        self.configure()
+        self.path = self.folder / 'mistral.json'
+
+    def test_the_model_takes_nothing_but_the_config_the_gate_checked(self):
+        class Unchecked(mistral.CheckedConfig):
+            def __post_init__(self):
+                pass
+
+        for config in (CONFIG, types.SimpleNamespace(price_per_minute=0.5, currency='USD'), Unchecked(self.path), None):
+            with self.subTest(type(config).__name__):
+                with self.assertRaises(mistral.Refused):
+                    mistral.Voxtral(self.corpus, config, KEY, Transport())
+
+    def test_a_checked_config_exists_only_for_a_file_that_passes(self):
+        for changes in ({'training_opt_out': False}, {'zero_data_retention_requested': False},
+                        {'endpoint': 'https://api.mistral.ai'}):
+            with self.subTest(changes):
+                self.configure(**changes)
+                with self.assertRaises(mistral.Refused):
+                    mistral.CheckedConfig(self.path)
+
+    def test_a_checked_config_cannot_be_given_or_changed_values(self):
+        with self.assertRaises(TypeError):
+            mistral.CheckedConfig(self.path, price_per_minute=0, currency='USD')
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            mistral.CheckedConfig(self.path).price_per_minute = 0
 
 
 class RequestTests(HostedWorkspace):
@@ -183,15 +219,26 @@ class KeyTests(HostedWorkspace):
 
 
 class SenderTests(HostedWorkspace):
-    def test_the_default_sender_posts_once_over_https_and_follows_no_redirect(self):
+    def setUp(self):
+        super().setUp()
+        self.configure()
+
+    def transcribe(self, **failures):
         opened = []
 
         class Connection:
             def __init__(self, host, **options):
                 opened.append([host])
 
+            def connect(self):
+                opened[-1].append('connect')
+                if 'connect' in failures:
+                    raise failures['connect']
+
             def request(self, method, path, body, headers):
-                opened[-1] += [method, path, body, headers]
+                opened[-1] += [method, path]
+                if 'request' in failures:
+                    raise failures['request']
 
             def getresponse(self):
                 return mock.Mock(status=307, read=lambda: b'moved')
@@ -200,13 +247,22 @@ class SenderTests(HostedWorkspace):
                 opened[-1].append('closed')
 
         with mock.patch('http.client.HTTPSConnection', Connection):
-            answer = mistral.post('https://api.eu.mistral.ai/v1/audio/transcriptions', {'A': 'b'}, b'sound')
-        self.assertEqual(answer, (307, b'moved'))
-        self.assertEqual(opened, [['api.eu.mistral.ai', 'POST', '/v1/audio/transcriptions', b'sound', {'A': 'b'},
-                                   'closed']])
+            model = mistral.open_model(self.folder, environ={'MISTRAL_API_KEY': KEY})
+            with self.assertRaises(mistral.CallFailed) as failure:
+                model.transcribe(HALF_A_MINUTE, 'en')
+        [record] = self.hosted_runs()
+        return str(failure.exception), record['audio_minutes'], opened
 
+    def test_the_default_sender_posts_once_over_https_and_follows_no_redirect(self):
+        self.assertEqual(self.transcribe(), ('HTTP 307', 0.5, [
+            ['api.eu.mistral.ai', 'connect', 'POST', '/v1/audio/transcriptions', 'closed']]))
 
-HALF_A_MINUTE = bytes(2 * 16000 * 30)
+    def test_a_refused_connection_sends_no_request_and_counts_no_audio(self):
+        self.assertEqual(self.transcribe(connect=ConnectionRefusedError()), (
+            'not sent: ConnectionRefusedError', 0, [['api.eu.mistral.ai', 'connect', 'closed']]))
+
+    def test_a_connection_lost_while_sending_counts_the_audio(self):
+        self.assertEqual(self.transcribe(request=BrokenPipeError())[:2], ('BrokenPipeError', 0.5))
 
 
 class CostTests(HostedWorkspace):
@@ -214,36 +270,47 @@ class CostTests(HostedWorkspace):
         super().setUp()
         self.configure()
 
-    def test_a_batch_records_the_minutes_sent_and_their_cost_at_the_configured_price(self):
+    def test_a_hosted_run_records_the_minutes_sent_and_their_cost_at_the_configured_price(self):
         model = self.open(Transport(reply(), reply(), reply()))
         for _ in range(3):
             model.transcribe(HALF_A_MINUTE, 'en')
-        [record] = self.corpus.batch_records()
+        [record] = self.hosted_runs()
         self.assertEqual((record['audio_minutes'], record['cost'], record['currency'], record['price_per_minute']),
                          (1.5, 0.75, 'USD', 0.5))
         self.assertEqual((record['model'], record['endpoint'], record['calls'], record['failures']),
                          ('voxtral-small-transcribe-3-0', 'https://api.eu.mistral.ai', 3, []))
-        self.assertEqual((model.minutes, model.cost, model.currency), (1.5, 0.75, 'USD'))
+        usage = model.usage
+        self.assertEqual((usage.minutes, usage.cost, usage.currency, usage.calls), (1.5, 0.75, 'USD', 3))
 
-    def test_every_batch_has_its_own_record(self):
+    def test_every_hosted_run_has_its_own_cost(self):
         for price in (0.5, 0.25):
             self.configure(price_per_minute=price)
             self.open(Transport(reply())).transcribe(HALF_A_MINUTE, 'en')
-        self.assertEqual(sorted(record['cost'] for record in self.corpus.batch_records()), [0.125, 0.25])
+        self.assertEqual(sorted(record['cost'] for record in self.hosted_runs()), [0.125, 0.25])
 
-    def test_audio_counts_as_sent_before_the_call_and_stays_counted_when_it_fails(self):
-        seen = []
-
-        def send(url, headers, body):
-            seen.extend(record['audio_minutes'] for record in self.corpus.batch_records())
-            return reply(status=404)
-
-        model = self.open(send)
+    def fail_with(self, answer):
+        model = self.open(Transport(answer))
         with self.assertRaises(mistral.CallFailed):
             model.transcribe(HALF_A_MINUTE, 'en')
-        [record] = self.corpus.batch_records()
-        self.assertEqual((seen, record['audio_minutes'], record['cost'], record['failures']),
-                         ([0.5], 0.5, 0.25, ['HTTP 404']))
+        [record] = self.hosted_runs()
+        return record['audio_minutes'], record['cost'], record['calls'], record['failures']
+
+    def test_a_connection_never_established_sent_nothing_and_is_listed_as_a_failure(self):
+        self.assertEqual(self.fail_with(mistral.NotSent('ConnectionRefusedError')),
+                         (0, 0, 1, ['not sent: ConnectionRefusedError']))
+
+    def test_an_error_status_means_the_audio_was_sent_and_counts(self):
+        self.assertEqual(self.fail_with(reply(status=404)), (0.5, 0.25, 1, ['HTTP 404']))
+
+    def test_a_failure_after_the_connection_counts_the_audio(self):
+        self.assertEqual(self.fail_with(TimeoutError()), (0.5, 0.25, 1, ['TimeoutError']))
+
+    def test_an_interrupted_call_counts_the_audio(self):
+        model = self.open(Transport(KeyboardInterrupt()))
+        with self.assertRaises(KeyboardInterrupt):
+            model.transcribe(HALF_A_MINUTE, 'en')
+        [record] = self.hosted_runs()
+        self.assertEqual(record['audio_minutes'], 0.5)
 
     def test_the_record_stays_inside_the_corpus_and_holds_no_key_or_transcript(self):
         with recorded_writes() as writes:
@@ -251,7 +318,7 @@ class CostTests(HostedWorkspace):
         inside = self.folder.resolve()
         self.assertTrue(writes)
         self.assertEqual([w for w in writes if not Path(os.fsdecode(w)).resolve().is_relative_to(inside)], [])
-        [path] = (self.folder / 'owner/batches').iterdir()
+        [path] = (self.folder / 'owner/hosted_runs').iterdir()
         self.assertNotIn(KEY, path.read_text())
         self.assertNotIn('private', path.read_text())
 
@@ -266,22 +333,30 @@ class RunTests(CorpusWorkspace):
     def open(self, send):
         return mistral.open_model(self.folder, environ={'MISTRAL_API_KEY': KEY}, send=send)
 
-    def test_the_whole_take_goes_in_one_call_and_its_words_belong_to_no_segment(self):
-        send = Transport(reply('Zwanzig Uhr.'))
-        run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(send))
-        [(_, headers, body)] = send.requests
-        with wave.open(io.BytesIO(fields(headers, body)[2][2])) as sent:
-            self.assertEqual(sent.getnframes(), 8000)
+    def sent_frames(self, send):
+        frames = []
+        for _, headers, body in send.requests:
+            with wave.open(io.BytesIO(fields(headers, body)[2][2])) as sent:
+                frames.append(sent.getnframes())
+        return frames
+
+    def test_each_segment_goes_in_its_own_call_like_the_local_models(self):
+        send = Transport(reply('Zwanzig'), reply('Uhr.'))
+        run.run_corpus(self.corpus, lambda pcm: [Segment(0, 2000), Segment(4000, 8000)], self.open(send))
+        self.assertEqual(self.sent_frames(send), [2000, 4000])
         [take] = self.corpus.takes()
         output = take.state.model_outputs['voxtral-small-transcribe-3-0']
         self.assertEqual(output['language'], 'de')
-        self.assertEqual(output['raw'], [{'text': 'Zwanzig', 'start': None, 'end': None, 'segment': None},
-                                         {'text': 'Uhr.', 'start': None, 'end': None, 'segment': None}])
-        self.assertEqual([word['segment'] for word in output['normalised']], [None] * len(output['normalised']))
-        self.assertEqual(take.state.segments, [{'start': 0.0, 'end': 0.25}, {'start': 0.25, 'end': 0.5}])
+        self.assertEqual(output['raw'], [{'text': 'Zwanzig', 'start': None, 'end': None, 'segment': 0},
+                                         {'text': 'Uhr.', 'start': None, 'end': None, 'segment': 1}])
+
+    def test_a_take_without_segments_sends_nothing(self):
+        send = Transport()
+        summary = run.run_corpus(self.corpus, lambda pcm: [], self.open(send))
+        self.assertEqual((send.requests, summary.transcribed, summary.failed), ([], 1, ()))
 
     def test_a_rerun_sends_nothing_again(self):
-        run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(Transport(reply())))
+        run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(Transport(reply(), reply())))
         send = Transport()
         summary = run.run_corpus(self.corpus, unused_segmenter, self.open(send))
         self.assertEqual((summary.done, send.requests), (1, []))
@@ -296,19 +371,10 @@ class CommandTests(CorpusWorkspace):
     def configure(self, **changes):
         (self.folder / 'mistral.json').write_text(json.dumps({**CONFIG, **changes}))
 
-    def run_command(self, send, *arguments, local=None):
-        output, errors = io.StringIO(), io.StringIO()
-        local = local or ReplayModel([('local', None, None)], [])
-        loaded = []
-
-        def load(models):
-            loaded.append(models)
-            return lambda pcm: HALVES, local
-
+    def run_command(self, send, *arguments):
         hosted = functools.partial(mistral.open_model, environ={'MISTRAL_API_KEY': KEY}, send=send)
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-            status = run.main(list(arguments), corpus=self.folder, load=load, hosted=hosted)
-        return status, output.getvalue() + errors.getvalue(), loaded
+        local = ReplayModel([('local', None, None)], [])
+        return run_main(self.folder, local, *arguments, open_hosted=hosted)
 
     def outputs(self):
         return list(self.corpus.takes()[0].state.model_outputs)
@@ -322,7 +388,7 @@ class CommandTests(CorpusWorkspace):
 
     def test_the_run_also_sends_each_take_and_prints_the_minutes_and_cost(self):
         self.configure()
-        status, output, _ = self.run_command(Transport(reply('private words')), '--mistral')
+        status, output, _ = self.run_command(Transport(reply('private words'), reply()), '--mistral')
         self.assertEqual(status, 0)
         self.assertEqual(self.outputs(), ['replayed-model', 'voxtral-small-transcribe-3-0'])
         self.assertIn('The reference run with voxtral-small-transcribe-3-0: 1 transcribed', output)

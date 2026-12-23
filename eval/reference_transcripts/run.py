@@ -14,8 +14,8 @@ LANGUAGES = ('de', 'en')
 MODELS = Path(__file__).resolve().parents[2] / 'models'
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
                'transcribes them with the first Reference model, in the language of its Take record. Takes already '
-               'done are skipped. Needs sherpa-onnx: run it with the Python of models/venv. With --mistral each '
-               'take also goes, whole, to the hosted Reference model.')
+               'done are skipped. Needs sherpa-onnx: run it with the Python of models/venv. With --mistral the '
+               'same segments also go to the hosted Reference model.')
 EXIT_STATUS = ('Exit status: 0 no take failed, skipped takes included; 1 a take failed, or the model or the '
                'Owner corpus could not be read, or the Mistral gate refused; 2 wrong usage.')
 
@@ -58,10 +58,8 @@ def _run_take(corpus, take, segmenter, model, language):
         corpus.save_segments(take.id, [segment.stored() for segment in segments])
     else:
         segments = [Segment.restore(stored) for stored in take.state.segments]
-    whole = getattr(model, 'whole_take', False)
-    heard = [(None, Segment(0, len(pcm) // 2))] if whole else enumerate(segments)
     raw, normalised = [], []
-    for number, segment in heard:
+    for number, segment in enumerate(segments):
         words = [segment.place(word) for word in model.transcribe(segment.audio(pcm), language)]
         raw += [{**asdict(word), 'segment': number} for word in words]
         normalised += [{**asdict(word), 'segment': number} for word in _normalised(words, language)]
@@ -91,17 +89,17 @@ def _load(models):
     return sherpa.load(models)
 
 
-def main(argv=None, corpus=store.CORPUS, load=_load, hosted=mistral.open_model):
+def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=mistral.open_model):
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS)
     parser.add_argument('--models', type=Path, default=MODELS,
                         help='folder with silero_vad.onnx and the model folder (default: models/ of this checkout)')
     parser.add_argument('--mistral', action='store_true', help=mistral.HELP)
     args = parser.parse_args(argv)
     try:
-        remote = [hosted(corpus)] if args.mistral else []
+        hosted = open_hosted(corpus) if args.mistral else None
         segmenter, local = load(args.models)
         status = 0
-        for model in (local, *remote):
+        for model in filter(None, (local, hosted)):
             status |= _report(model.name, run_corpus(store.OwnerCorpus(corpus), segmenter, model))
     except (FileNotFoundError, ImportError, mistral.Refused) as error:
         print(f'The reference run failed: {error}', file=sys.stderr)
@@ -109,8 +107,8 @@ def main(argv=None, corpus=store.CORPUS, load=_load, hosted=mistral.open_model):
     except (OSError, ValueError, KeyError, TypeError):
         print('The reference run failed: unreadable model or Owner corpus.', file=sys.stderr)
         return 1
-    for model in remote:
-        print(model.sent())
+    if hosted:
+        print(hosted.usage.line())
     return status
 
 

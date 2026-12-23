@@ -154,11 +154,8 @@ class OwnerCorpus:
         return [json.loads(line) for name, known in sorted(self._index()['take_records'].items())
                 for line in (self.root / 'records' / name).read_bytes()[:known['bytes']].splitlines()]
 
-    def save_batch_record(self, batch_id, record):
-        self._store(self.root / 'batches' / f'{batch_id}.json', _encode(record))
-
-    def batch_records(self):
-        return [json.loads(path.read_bytes()) for path in sorted((self.root / 'batches').glob('*.json'))]
+    def save_hosted_run_cost(self, run_id, cost):
+        self._store(self.root / 'hosted_runs' / f'{run_id}.json', _encode(cost))
 
     def save_segments(self, take_id, segments):
         path, state = self._state(take_id)
