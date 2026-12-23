@@ -26,7 +26,6 @@ enum class LogEvent(val level: LogLevel) {
     LAB_RECEIPTS_ROTATED(LogLevel.WARN),
     LAB_RECEIPT_UNAVAILABLE(LogLevel.ERROR),
     RECEIPT_ROW_FAILED(LogLevel.ERROR),
-    UNCAUGHT_EXCEPTION(LogLevel.ERROR),
 }
 
 enum class LabReceipt(val file: String) {
