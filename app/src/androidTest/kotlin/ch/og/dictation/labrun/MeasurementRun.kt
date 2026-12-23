@@ -1,5 +1,6 @@
 package ch.og.dictation.labrun
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.ModelFiles
 import ch.og.dictation.recognition.Pipeline
@@ -160,7 +161,7 @@ class MeasurementRun(private val context: Context, private val lab: File) {
         report.put("timeline", timelineReport)
         fun record(event: TimelineEvent, input: Int? = null, repetition: Int? = null) = synchronized(events) {
             if (events.length() == 65536) { droppedEvents++; return@synchronized }
-            val row = JSONObject().put("phase", event.phase).put("ns", event.ns)
+            val row = JSONObject().put("phase", event.phase.wire).put("ns", event.ns)
             event.chunkId?.let { row.put("chunkId", it) }
             event.samples?.let { row.put("samples", it) }
             event.active?.let { row.put("active", it) }
@@ -189,17 +190,17 @@ class MeasurementRun(private val context: Context, private val lab: File) {
                 "modelDirectory must remain inside the staged lab"
             }
             val model = ModelFiles.dir(modelDirectory)
-            timeline.record(TimelineEvent("modelConstructionStart"))
+            timeline.record(TimelineEvent(TracePhase.MODEL_CONSTRUCTION_START))
             try {
                 runtime = Pipeline.runtime(variant, model, ModelFiles.dir(lab), queue,
                     if (variant.isDictionary) File(lab, variant.hotwords.file).absolutePath else "", timeline)
                 runtime.warmUp().get(10, TimeUnit.MINUTES)
-            } finally { timeline.record(TimelineEvent("modelConstructionEnd")) }
+            } finally { timeline.record(TimelineEvent(TracePhase.MODEL_CONSTRUCTION_END)) }
             report.put("coldLoadMs", SystemClock.elapsedRealtime() - started)
             memory("after-load")
-            timeline.record(TimelineEvent("silenceWarmupStart", samples = SAMPLE_RATE))
+            timeline.record(TimelineEvent(TracePhase.SILENCE_WARMUP_START, samples = SAMPLE_RATE))
             try { runtime!!.warmUp(SAMPLE_RATE).get(10, TimeUnit.MINUTES) }
-            finally { timeline.record(TimelineEvent("silenceWarmupEnd", samples = SAMPLE_RATE)) }
+            finally { timeline.record(TimelineEvent(TracePhase.SILENCE_WARMUP_END, samples = SAMPLE_RATE)) }
             memory("after-warmup")
             repeat(repetitions) { repetition ->
                 for (i in 0 until inputs.length()) {
@@ -222,9 +223,9 @@ class MeasurementRun(private val context: Context, private val lab: File) {
             throw failure
         } finally {
             try {
-                timeline.record(TimelineEvent("recognizerReleaseStart"))
+                timeline.record(TimelineEvent(TracePhase.RECOGNIZER_RELEASE_START))
                 try { runtime?.close()?.get(10, TimeUnit.MINUTES) }
-                finally { timeline.record(TimelineEvent("recognizerReleaseEnd")); queue.shutdown() }
+                finally { timeline.record(TimelineEvent(TracePhase.RECOGNIZER_RELEASE_END)); queue.shutdown() }
                 check(queue.awaitTermination(10, TimeUnit.MINUTES)) { "decode executor did not terminate" }
                 memory("recognizer-released")
             } catch (cleanup: Throwable) {
@@ -259,22 +260,23 @@ class MeasurementRun(private val context: Context, private val lab: File) {
         val observer = TimelineObserver { event ->
             synchronized(chunks) {
                 when (event.phase) {
-                    "chunkReady" -> { samples[event.chunkId!!] = event.samples!!; covered += event.samples }
-                    "firstClosedChunkGate" -> gateNs = event.ns
-                    "recognitionStart" -> {
+                    TracePhase.CHUNK_READY -> { samples[event.chunkId!!] = event.samples!!; covered += event.samples }
+                    TracePhase.FIRST_CLOSED_CHUNK_GATE -> gateNs = event.ns
+                    TracePhase.RECOGNITION_START -> {
                         starts[event.chunkId!!] = event.ns
                         if (gateNs != 0L) { lidMs = (event.ns - gateNs) / 1e6; gateNs = 0L }
                     }
-                    "recognitionEnd" -> {
+                    TracePhase.RECOGNITION_END -> {
                         val seconds = samples.getValue(event.chunkId!!) / SAMPLE_RATE.toDouble()
                         val ms = (event.ns - starts.getValue(event.chunkId)) / 1e6
                         chunks.put(JSONObject().put("audioSeconds", seconds).put("decodeMs", ms).put("rtf", ms / 1000 / seconds))
                         memory("after-chunk")
                     }
-                    "producerStop" -> {
+                    TracePhase.PRODUCER_STOP -> {
                         residual = audio.size - covered
                         stopState = JSONObject().put("active", event.active).put("queued", event.queued)
                     }
+                    else -> Unit
                 }
             }
             timeline.record(event)
@@ -287,8 +289,8 @@ class MeasurementRun(private val context: Context, private val lab: File) {
             .put("inputSamples", audio.size).put("coverageSamples", covered)
             .put("inputPath", item.getString("path")).put("inputSha256", item.getString("sha256"))
             .put("audioSeconds", audio.size / SAMPLE_RATE.toDouble())
-            .put("stopToFinalMs", (result.eventsNs.getValue("finalReady") - result.eventsNs.getValue("stopRequested")) / 1e6)
-            .put("session", JSONObject().put("outcome", result.outcome.name).put("eventsNs", JSONObject(result.eventsNs))
+            .put("stopToFinalMs", (result.eventsNs.getValue(TracePhase.FINAL_READY) - result.eventsNs.getValue(TracePhase.STOP_REQUESTED)) / 1e6)
+            .put("session", JSONObject().put("outcome", result.outcome.name).put("eventsNs", JSONObject(result.eventsNs.mapKeys { it.key.wire }))
                 .put("capture", "replay").put("editor", "simulated").put("keyboard", "simulated"))
             .put("lidMs", lidMs).put("stopState", stopState).put("residualSamples", residual)
             .put("missingFinalOutput", item.optString("reference").isNotEmpty() && text.isBlank())

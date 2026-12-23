@@ -25,8 +25,8 @@ class TraceDiagnosticsTest {
     private val saved = mutableListOf<TakeResult>()
     private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
-        override fun beginStartupTake(): String? = null
-        override fun observeGeometry(take: String?) {}
+        override fun beginStartupTake(): OpaqueId? = null
+        override fun observeGeometry(take: OpaqueId?) {}
         override fun recordingEnabled() = recordings
         override fun saveRecording(pcm: ByteArray, result: TakeResult) { saved += result }
     }
@@ -106,7 +106,7 @@ class TraceDiagnosticsTest {
         take.captureStarted()
         take.event(RotationEvent.CAPTURE_INTERRUPTED)
         val observer = take.observer!!
-        listOf("captureStart", "firstAudio", "stopRequested", "chunkReady", "captureStopped", "finalReady", "commitAccepted", "takeEnded")
+        listOf(TracePhase.CAPTURE_START, TracePhase.FIRST_AUDIO, TracePhase.STOP_REQUESTED, TracePhase.CHUNK_READY, TracePhase.CAPTURE_STOPPED, TracePhase.FINAL_READY, TracePhase.COMMIT_ACCEPTED, TracePhase.TAKE_ENDED)
             .forEach { observer.record(TimelineEvent(it, ns = 1)) }
         assertEquals(listOf("CAPTURE_STARTED", "CAPTURE_INTERRUPTED", "STOP_REQUESTED", "CAPTURE_STOPPED", "FINAL_READY", "TAKE_ENDED"), events())
     }

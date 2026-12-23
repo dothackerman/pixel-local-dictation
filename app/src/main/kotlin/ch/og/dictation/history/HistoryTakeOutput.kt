@@ -1,5 +1,6 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeOutput
 import ch.og.dictation.take.TakeResult
@@ -94,7 +95,7 @@ class HistoryTakeOutput(
             return
         }
         queuedWork?.takeIf { it.sourceEndSample != null }?.let {
-            timeline?.emit(TimelineEvent("checkpointQueued", sampleEnd = it.sourceEndSample, revision = it.revision))
+            timeline?.emit(TimelineEvent(TracePhase.CHECKPOINT_QUEUED, sampleEnd = it.sourceEndSample, revision = it.revision))
         }
         if (submit) io.execute {
             while (true) {
@@ -126,9 +127,9 @@ class HistoryTakeOutput(
                         val committed = history.get(id)
                         if (durable && committed != null) durablePrefix = true
                         if (durable && committed?.text == work.text && committed.revision >= work.revision) {
-                            timeline?.emit(TimelineEvent("checkpointDurable", sampleEnd = work.sourceEndSample, revision = work.revision))
+                            timeline?.emit(TimelineEvent(TracePhase.CHECKPOINT_DURABLE, sampleEnd = work.sourceEndSample, revision = work.revision))
                         } else if (work.sourceEndSample != null) timeline?.emit(TimelineEvent(
-                            "checkpointFailed", sampleEnd = work.sourceEndSample, revision = work.revision))
+                            TracePhase.CHECKPOINT_FAILED, sampleEnd = work.sourceEndSample, revision = work.revision))
                         if (work.ready != null) {
                             saved = durable && committed?.let {
                                 it.text == work.text && it.completion == HistoryCompletion.COMPLETE && it.revision >= work.revision
@@ -139,7 +140,7 @@ class HistoryTakeOutput(
                     if (interruptedSaved) durablePrefix = true
                 } catch (_: Exception) {
                     if (work.sourceEndSample != null) timeline?.emit(TimelineEvent(
-                        "checkpointFailed", sampleEnd = work.sourceEndSample, revision = work.revision))
+                        TracePhase.CHECKPOINT_FAILED, sampleEnd = work.sourceEndSample, revision = work.revision))
                     onSaveFailure()
                 }
                 work.ready?.let { callback -> delivery.execute { callback(finalSaved) } }
