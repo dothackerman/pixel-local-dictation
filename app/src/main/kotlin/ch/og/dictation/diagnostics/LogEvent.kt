@@ -23,9 +23,13 @@ enum class LogEvent(val level: LogLevel) {
     CHUNK_DECODED(LogLevel.INFO),
     COLLECTED_TAKE_SAVED(LogLevel.INFO),
     COLLECTED_TAKE_SAVE_FAILED(LogLevel.ERROR),
+    EARLIER_RECORDING_NOT_MOVED(LogLevel.ERROR),
     LAB_RECEIPTS_ROTATED(LogLevel.WARN),
     LAB_RECEIPT_UNAVAILABLE(LogLevel.ERROR),
     RECEIPT_ROW_FAILED(LogLevel.ERROR),
+    TAKE_RECORD_WRITE_FAILED(LogLevel.ERROR),
+    TAKE_RECORD_REMOVAL_FAILED(LogLevel.ERROR),
+    EXPORT_FAILED(LogLevel.ERROR),
 }
 
 enum class LabReceipt(val file: String) {

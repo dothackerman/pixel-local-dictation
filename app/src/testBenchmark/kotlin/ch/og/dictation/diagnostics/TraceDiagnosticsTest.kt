@@ -1,12 +1,9 @@
 package ch.og.dictation.diagnostics
 
-import ch.og.dictation.recognition.Variant
 import ch.og.dictation.take.CaptureReleaseUnconfirmed
 import ch.og.dictation.take.EditorRetention
 import ch.og.dictation.take.TakeCapture
 import ch.og.dictation.take.TakeOutcome
-import ch.og.dictation.take.TakeReceipt
-import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.TakeTraceFacts
 import ch.og.dictation.take.TimelineEvent
 import java.io.File
@@ -22,15 +19,12 @@ import org.junit.Test
 class TraceDiagnosticsTest {
     private val file: File = Files.createTempDirectory("take-diagnostics").resolve("trace.jsonl").toFile()
     private val trace = RotationTrace(file)
-    private var recordings = false
-    private val saved = mutableListOf<TakeResult>()
-    private val recognizers = mutableListOf<String?>()
+    private var collects = false
     private val lab = object : TraceDiagnostics.Lab {
         override val startup: StartupTrace? = null
         override fun beginStartupTake(): OpaqueId? = null
         override fun observeGeometry(take: OpaqueId?) {}
-        override fun recordingEnabled() = recordings
-        override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { saved += result; recognizers += recognizer }
+        override fun collectsTakes() = collects
     }
     private val diagnostics = TraceDiagnostics(lab).also { it.attach(trace) }
 
@@ -142,24 +136,14 @@ class TraceDiagnosticsTest {
         assertTrue(diagnostics.tracing)
     }
 
-    @Test fun aRecordingIsSavedOnlyAsDecidedAtTheTakesStart() {
-        val completed = TakeResult(TakeOutcome.COMPLETED, "words", emptyMap(), retentionEligible = true)
+    @Test fun aTakeIsCollectedOnlyAsDecidedAtItsStart() {
         val off = diagnostics.takeStarting(1, null, true)
-        recordings = true
+        collects = true
         val ineligible = diagnostics.takeStarting(2, null, false)
         val on = diagnostics.takeStarting(3, null, true)
-        recordings = false
-        assertFalse(off.savesRecording)
-        assertFalse(ineligible.savesRecording)
-        assertTrue("the switch is read at the take's start", on.savesRecording)
-        off.finished(completed, ByteArray(4), TakeReceipt.None)
-        ineligible.finished(completed, ByteArray(4), TakeReceipt.None)
-        on.finished(completed.copy(interrupted = true), ByteArray(4), TakeReceipt.None)
-        assertEquals("nothing is built or saved for a take that saves nothing, nor for an interrupted one", emptyList<TakeResult>(), saved)
-        on.finished(completed, ByteArray(4), LiveReceipt(Variant.HISTORICAL_INT8) { null })
-        assertEquals(listOf(completed), saved)
-        assertEquals("the recording is saved under its own take's recognizer",
-            listOf("parakeet-v3-matmul8 family=parakeet decoding=greedy_search beam=none dictionary=none sherpa-onnx-1.13.8 fingerprint=56811e53"),
-            recognizers)
+        collects = false
+        assertFalse(off.collectsTake)
+        assertFalse(ineligible.collectsTake)
+        assertTrue("whether the build collects is read at the take's start", on.collectsTake)
     }
 }

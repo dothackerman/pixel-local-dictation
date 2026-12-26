@@ -58,11 +58,11 @@ _Avoid_: bias score, hotword score
 ## Usage and corpus
 
 **Take record**:
-The facts about one **Take** without any of its words or audio: when it happened (to the hour), length, pauses, language, target app, **Stop wait** and outcome.
+The facts about one **Take** without any of its words or audio: when it started (to the hour), length, pauses, language, target app, **Stop wait**, audio not yet decoded at Stop, outcome, whether insertion succeeded and the configuration.
 _Avoid_: telemetry, usage log, receipt
 
 **Corpus collection**:
-The owner's opt-in period in which each **Take**'s audio is saved, together with a copy of its History transcript, for the **Owner corpus**, until its language's cap is reached.
+Saving each finished **Take**'s audio, together with a copy of its History transcript, for the **Owner corpus**. In the **Lab build** every finished **Take** is collected; in the release build only during the owner's opt-in. In both, only until the cap of the **Take**'s language group (German, English, unclear) is reached.
 _Avoid_: recording switch, benchmark switch, dev mode
 
 **Collected take**:
@@ -118,7 +118,7 @@ The only way take code reaches the editor: write text, read the text before the 
 _Avoid_: input connection wrapper, editor adapter, commit helper
 
 **Take diagnostics**:
-Everything take code traces or keeps for the lab: the rotation trace, the startup trace, the panel's geometry and the benchmark recording of a **Take**. Each event gets the **Take**'s facts as arguments (take active, live session, view and take numbers, rotation); diagnostics never read take state back. Whether a **Take**'s recording is saved is decided once, at its start.
+What take code tells and asks the build it runs in: the rotation trace, the startup trace and the panel's geometry, which only the **Lab build** keeps, and whether a **Take** is collected, which both builds answer. Each event gets the **Take**'s facts as arguments (take active, live session, view and take numbers, rotation); diagnostics never read take state back. Whether a **Take** can become a **Collected take** is decided once, at its start; only its end can rule it out.
 _Avoid_: trace helper, rotation logger
 
 **Delivery hold**:
@@ -142,5 +142,5 @@ The only way the **Take controller** reaches the process's one microphone: read 
 _Avoid_: microphone owner (the implementation), microphone manager, audio port
 
 **Take opener**:
-Opens one **Take** from the **Wiring** read at its start: its microphone capture, and its session from the engine with History attached. Returns the opened take (session, History side, live receipt).
+Opens one **Take** from the **Wiring** read at its start: its microphone capture, and its session from the engine with History attached. Returns the opened take (session, History side, live receipt, and where its **Take record** and its **Collected take** are kept).
 _Avoid_: take factory, session builder

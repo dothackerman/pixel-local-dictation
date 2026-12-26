@@ -1,24 +1,24 @@
 > open on a text field that refuses the write
-[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard
-status_idle | microphone on: start_recording | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard | ringLive
-status_opening | microphone off: status_opening | back: discard_recording | stopGlyph ringLive
-status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive
+[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard | banner
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner ringLive
+status_opening | microphone off: status_opening | back: discard_recording | stopGlyph banner ringLive
+status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph banner ringLive
 > speech
 > Stop
-status_recording | microphone on: stop_recording | back: back_hold_and_choose | preparing ringLive
-status_recording | microphone on: stop_recording | back: back_hold_and_choose | preparing
-status_finishing | microphone off: status_finishing | back: back_hold_and_choose | preparing
+status_recording | microphone on: stop_recording | back: back_hold_and_choose | preparing banner ringLive
+status_recording | microphone on: stop_recording | back: back_hold_and_choose | preparing banner
+status_finishing | microphone off: status_finishing | back: back_hold_and_choose | preparing banner
 > microphone released
 > text prepared
-status_finishing | microphone off: status_finishing | back: back_to_keyboard
-status_idle | microphone on: start_recording | back: back_to_keyboard
-status_unable_history | microphone on: start_recording | back: back_to_keyboard | unableToInsert held
+status_finishing | microphone off: status_finishing | back: back_to_keyboard | banner
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner
+status_unable_history | microphone on: start_recording | back: back_to_keyboard | unableToInsert held banner
 > rotate to landscape
-[new panel] status_unable_history | microphone on: start_recording | back: back_to_keyboard | unableToInsert held
-status_unable_history | microphone on: start_recording | back: back_to_keyboard | held
+[new panel] status_unable_history | microphone on: start_recording | back: back_to_keyboard | unableToInsert held banner
+status_unable_history | microphone on: start_recording | back: back_to_keyboard | held banner
 > Back arrow
-status_back_warning | microphone on: start_recording | back: back_discard_text | held
+status_back_warning | microphone on: start_recording | back: back_discard_text | held banner
 > Back arrow
-status_idle | microphone on: start_recording | back: back_to_keyboard
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner

@@ -6,6 +6,7 @@ import com.k2fsa.sherpa.onnx.VadModelConfig
 class VadSegmenter(private val v: Variant, private val vadModel: ModelFiles) : Segmenter {
     private var vad: Vad? = null
     private var chunker = newChunker()
+    private var speech = SpeechPauses()
 
     private fun newChunker() = PauseChunker(
         minSamples = (v.cutting.minChunkS * SAMPLE_RATE).toInt(), padSamples = (v.cutting.padS * SAMPLE_RATE).toInt(),
@@ -26,11 +27,25 @@ class VadSegmenter(private val v: Variant, private val vadModel: ModelFiles) : S
         val d = vad()
         d.acceptWaveform(samples)
         chunker.append(samples, d.isSpeechDetected())?.let(out::add)
+        drain(d) { end -> chunker.onSpeechEnd(end)?.let(out::add) }
+        return out
+    }
+
+    private fun drain(d: Vad, ended: (Long) -> Unit) {
         while (!d.empty()) {
             val s = d.front(); d.pop()
-            chunker.onSpeechEnd(s.start.toLong() + s.samples.size)?.let(out::add)
+            val end = s.start.toLong() + s.samples.size
+            speech.heard(s.start.toLong(), end)
+            ended(end)
         }
-        return out
+    }
+
+    override fun drainPauses(): List<Long> {
+        vad?.let {
+            it.flush()
+            drain(it) {}
+        }
+        return speech.lengths
     }
 
     override fun flush(): List<Chunk> = listOfNotNull(chunker.rest(vad?.isSpeechDetected() ?: false))
@@ -38,5 +53,6 @@ class VadSegmenter(private val v: Variant, private val vadModel: ModelFiles) : S
     override fun reset() {
         vad?.release(); vad = null
         chunker = newChunker()
+        speech = SpeechPauses()
     }
 }

@@ -14,8 +14,7 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
         val startup: StartupTrace?
         fun beginStartupTake(): OpaqueId?
         fun observeGeometry(take: OpaqueId?)
-        fun recordingEnabled(): Boolean
-        fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?)
+        fun collectsTakes(): Boolean
     }
 
     @Volatile private var rotation: RotationTrace? = null
@@ -40,18 +39,21 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
 
     override fun observeGeometry(startupTake: OpaqueId?) = lab.observeGeometry(startupTake)
 
-    override fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace {
-        val saves = !RotationTrace.probeActive() && lab.recordingEnabled() && retentionEligible
-        return Trace(rotation, lab, number, startupTake, saves)
-    }
+    override fun collectsNextTake(retentionEligible: Boolean) =
+        !RotationTrace.probeActive() && lab.collectsTakes() && retentionEligible
+
+    override fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace =
+        Trace(rotation, lab, number, startupTake, collectsNextTake(retentionEligible))
 
     override fun startFailed(startupTake: OpaqueId?) { lab.startup?.event(TracePhase.RECORDING_FAILED, startupTake) }
 
     private class Trace(
         private val rotation: RotationTrace?, private val lab: Lab,
-        private val take: Long, private val startupTake: OpaqueId?, override val savesRecording: Boolean,
+        private val take: Long, private val startupTake: OpaqueId?, private val collects: Boolean,
     ) : TakeTrace {
         private val startup = lab.startup
+
+        override val collectsTake: Boolean get() = collects && !RotationTrace.probeActive()
 
         override fun event(event: RotationEvent) { rotation?.event(event, take = take) }
 
@@ -60,9 +62,8 @@ class TraceDiagnostics(private val lab: Lab) : TakeDiagnostics {
             startup?.event(TracePhase.RECORDING_STARTED, startupTake)
         }
 
-        override fun finished(result: TakeResult, pcm: ByteArray, receipt: TakeReceipt) {
+        override fun finished(result: TakeResult, receipt: TakeReceipt) {
             (receipt as? LiveReceipt)?.read()?.let { lab.startup?.liveResult(startupTake, it, result) }
-            if (savesRecording && !result.interrupted && !RotationTrace.probeActive()) lab.saveRecording(pcm, result, receipt.recognizerLabel)
         }
 
         override val observer: TimelineObserver? = if (startup == null && rotation == null) null else TimelineObserver { timed ->

@@ -43,6 +43,12 @@ enum class DeliveryHold {
 
 enum class TakeOutcome { COMPLETED, CANCELLED, INPUT_CHANGED, FAILED, COMMIT_REJECTED }
 
+data class TakeAudio(
+    val samples: Long = 0,
+    val pauses: List<Long> = emptyList(),
+    val undecodedAtStop: Long? = null,
+)
+
 data class TakeResult(
     val outcome: TakeOutcome,
     val text: String?,
@@ -53,6 +59,7 @@ data class TakeResult(
     val retentionEligible: Boolean = true,
     val interrupted: Boolean = false,
     val historySaved: Boolean = false,
+    val audio: TakeAudio = TakeAudio(),
 )
 
 class TakeSession internal constructor(
@@ -89,6 +96,7 @@ class TakeSession internal constructor(
     private var staged = false
     private val events = linkedMapOf<TracePhase, Long>()
     private var capturedSamples = 0L
+    private var decodedAtStop: Long? = null
     private var lastSampleAnchor = -SAMPLE_RATE.toLong()
     val active: Boolean get() = state != State.NEW && (state != State.ENDED || !captureReleased)
 
@@ -139,6 +147,7 @@ class TakeSession internal constructor(
         output.finishingHistory()
         synchronized(audioLock) {
             val now = clock()
+            decodedAtStop = take?.decodedSamples
             synchronized(events) { events[TracePhase.STOP_REQUESTED] = now }
             timeline?.emit(TimelineEvent(TracePhase.STOP_REQUESTED, ns = now, sampleEnd = capturedSamples))
         }
@@ -340,6 +349,11 @@ class TakeSession internal constructor(
         cleanup()
     }
 
+    private fun heard(): TakeAudio = synchronized(audioLock) {
+        TakeAudio(capturedSamples, runCatching { take?.drainPauses() }.getOrNull().orEmpty(),
+            decodedAtStop?.let { capturedSamples - it })
+    }
+
     private fun cancelCapture() {
         if (captureReleased) return
         capture.cancelWithResult { result ->
@@ -362,7 +376,7 @@ class TakeSession internal constructor(
             cleaned = true
             mark(TracePhase.TAKE_ENDED)
             try {
-                output.finished(requireNotNull(terminal).copy(eventsNs = synchronized(events) { events.toMap() }), pcm)
+                output.finished(requireNotNull(terminal).copy(eventsNs = synchronized(events) { events.toMap() }, audio = heard()), pcm)
             } finally {
                 pcm.fill(0)
                 pcm = ByteArray(0)

@@ -3,15 +3,13 @@ package ch.og.dictation.storage
 import ch.og.dictation.DictationApplication
 import ch.og.dictation.R
 import ch.og.dictation.Wiring
-import ch.og.dictation.diagnostics.BenchmarkStore
+import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.dictionary.DictionaryInput
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.copyHistoryText
 import ch.og.dictation.history.historyNotices
 import ch.og.dictation.overrideWiring
-import ch.og.dictation.take.TakeOutcome
-import ch.og.dictation.take.TakeResult
 import ch.og.dictation.wiring
 import android.content.ClipData
 import android.content.ClipDescription
@@ -39,6 +37,12 @@ class ReleaseStorageTest {
         val root = app.wiring.storage.historyRoot
         assertEquals(File(app.noBackupFilesDir, "history"), root)
         assertTrue(root.path, root.path.endsWith("/no_backup/history"))
+    }
+
+    @Test fun takeRecordsLieWhereAndroidBacksNothingUp() {
+        val root = app.wiring.storage.takeRecordsRoot
+        assertEquals(File(app.noBackupFilesDir, "take-records"), root)
+        assertTrue(root.path, root.path.endsWith("/no_backup/take-records"))
     }
 
     @Test fun theDictionaryIsTheOwnersDictionary() {
@@ -129,29 +133,37 @@ class ReleaseStorageTest {
         } finally { ShadowApplication.setProcessName("ch.og.dictation") }
     }
 
-    @Test fun recordingsAndTheLabFolderAreTheOwners() {
+    @Test fun recordingsLieWhereAndroidBacksNothingUpAndTheLabFolderIsTheOwners() {
         val storage = app.wiring.storage
-        assertEquals(File(app.filesDir, "benchmark"), storage.recordingsRoot)
-        assertTrue(storage.recordingsRoot.path, storage.recordingsRoot.path.endsWith("/files/benchmark"))
+        assertEquals(File(app.noBackupFilesDir, "benchmark"), storage.recordingsRoot)
+        assertTrue(storage.recordingsRoot.path, storage.recordingsRoot.path.endsWith("/no_backup/benchmark"))
         assertEquals(File(app.filesDir, "lab"), storage.labFolder)
         assertTrue(storage.labFolder.path, storage.labFolder.path.endsWith("/files/lab"))
         assertEquals(storage.recordingsRoot, Wiring.forApp(app).storage.recordingsRoot)
         val base = Files.createTempDirectory("storage").toFile()
-        assertEquals(File(base, "files/benchmark"), Storage.under(base).recordingsRoot)
+        assertEquals(File(base, "no_backup/benchmark"), Storage.under(base).recordingsRoot)
         assertEquals(File(base, "files/lab"), Storage.under(base).labFolder)
         base.deleteRecursively()
     }
 
-    @Test fun releaseNeverSavesRecordingsWhateverTheOldSwitchSays() {
-        assertFalse(app.wiring.storage.savesRecordings)
+    @Test fun aStateWriteThatFailsKeepsWhatWasStored() {
+        val base = Files.createTempDirectory("storage").toFile()
+        val state = Storage.under(base).collectionState
+        assertTrue(state.setNumber("GERMAN", 2))
+        assertTrue(File(base, "no_backup/collected-takes.xml.part").mkdirs())
+        assertFalse(state.setNumber("GERMAN", 3))
+        assertEquals(2, state.number("GERMAN"))
+        base.deleteRecursively()
+    }
+
+    @Test fun releaseCollectsOnlyOnceTheOwnerSwitchesItOnWhateverTheOldSwitchSays() {
+        assertFalse(app.wiring.storage.collectsWithoutOptIn)
         app.getSharedPreferences("settings", 0).edit().putBoolean("benchmark", true).commit()
-        assertFalse(BenchmarkStore.isEnabled(app))
-        BenchmarkStore.setEnabled(app, true)
-        assertFalse(BenchmarkStore.isEnabled(app))
-        val completed = TakeResult(TakeOutcome.COMPLETED, "ordinary result", emptyMap(), retentionEligible = true)
-        val before = BenchmarkStore.of(app).takeCount()
-        assertNull(BenchmarkStore.of(app).saveIfEligible(true, completed, ByteArray(4), 16_000, "{}"))
-        assertEquals(before, BenchmarkStore.of(app).takeCount())
+        assertFalse(CollectedTakeStore.collects(app))
+        CollectedTakeStore.of(app.wiring.storage).optedIn = true
+        assertTrue(CollectedTakeStore.collects(app))
+        CollectedTakeStore.of(app.wiring.storage).optedIn = false
+        assertFalse(CollectedTakeStore.collects(app))
     }
 
     @Test fun theBuildMarkerNamesTheOwnerLayout() {

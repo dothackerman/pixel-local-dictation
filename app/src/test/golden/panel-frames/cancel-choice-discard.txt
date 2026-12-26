@@ -1,18 +1,18 @@
 > open on a text field
-[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard
-status_idle | microphone on: start_recording | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard | ringLive
-status_opening | microphone off: status_opening | back: discard_recording | stopGlyph ringLive
-status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive
+[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard | banner
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner ringLive
+status_opening | microphone off: status_opening | back: discard_recording | stopGlyph banner ringLive
+status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph banner ringLive
 > speech
 > Back arrow
-status_recording | microphone on: stop_recording | back: continue_recording | choice: RECORDING | stopGlyph
-status_paused | microphone off: status_paused | back: continue_recording | choice: RECORDING | stopGlyph
+status_recording | microphone on: stop_recording | back: continue_recording | choice: RECORDING | stopGlyph banner
+status_paused | microphone off: status_paused | back: continue_recording | choice: RECORDING | stopGlyph banner
 > Discard take
-status_paused | microphone off: status_paused | back: discard_recording | stopGlyph
-status_stopping_recording | microphone off: status_stopping_recording | back: discard_recording | stopGlyph
+status_paused | microphone off: status_paused | back: discard_recording | stopGlyph banner
+status_stopping_recording | microphone off: status_stopping_recording | back: discard_recording | stopGlyph banner
 > microphone released
-status_stopping_recording | microphone off: status_stopping_recording | back: back_to_keyboard
-status_idle | microphone on: start_recording | back: back_to_keyboard
+status_stopping_recording | microphone off: status_stopping_recording | back: back_to_keyboard | banner
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner
 > late output

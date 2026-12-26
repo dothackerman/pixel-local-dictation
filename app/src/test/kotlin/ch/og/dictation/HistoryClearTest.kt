@@ -69,7 +69,7 @@ class HistoryClearTest : HistoryPageCase() {
         val page = open().get()
         awaitText(page, app.getString(R.string.history_empty))
         clickClear(page)
-        val message = "Deletes 1 take in progress. Clipboard copies and benchmark recordings stay."
+        val message = "Deletes 1 take in progress. Clipboard copies and Collected takes stay."
         awaitConfirmation(message)
         confirm(positive = false)
         assertFalse(root.resolve("$id.deleted").exists())
@@ -97,7 +97,7 @@ class HistoryClearTest : HistoryPageCase() {
         try {
             awaitText(page, "Synthetic saved row")
             clickClear(page)
-            awaitConfirmation("Deletes 1 saved transcript and 1 take in progress. Clipboard copies and benchmark recordings stay.")
+            awaitConfirmation("Deletes 1 saved transcript and 1 take in progress. Clipboard copies and Collected takes stay.")
             HistoryIo.executor.execute { blockerStarted.countDown(); check(releaseBlocker.await(10, TimeUnit.SECONDS)) }
             assertTrue(blockerStarted.await(10, TimeUnit.SECONDS))
             confirm(positive = true)
@@ -128,7 +128,7 @@ class HistoryClearTest : HistoryPageCase() {
         val obstruction = root.resolve("$blockedId.tmp")
         awaitText(first.get(), "Synthetic row blocked for retry")
         clickClear(first.get())
-        awaitConfirmation("Deletes 1 saved transcript. Clipboard copies and benchmark recordings stay.")
+        awaitConfirmation("Deletes 1 saved transcript. Clipboard copies and Collected takes stay.")
         obstruction.apply { mkdir(); resolve("partial").writeText("synthetic") }
         confirm(positive = true)
         awaitText(first.get(), app.getString(R.string.history_clear_error))
@@ -195,7 +195,7 @@ class HistoryClearTest : HistoryPageCase() {
         page.onBackPressedDispatcher.onBackPressed()
         idle()
         clickClear(page)
-        awaitConfirmation("Deletes 1 saved transcript. Clipboard copies and benchmark recordings stay.")
+        awaitConfirmation("Deletes 1 saved transcript. Clipboard copies and Collected takes stay.")
         val cancel = dialog().getButton(DialogInterface.BUTTON_NEGATIVE)
         assertEquals(app.getString(R.string.cancel), cancel.text.toString())
         assertTrue(cancel.height >= (48 * density).toInt())

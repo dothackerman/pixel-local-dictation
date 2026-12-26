@@ -54,25 +54,45 @@
                 android:accessibilityHeading="true"
                 android:text="@string/benchmark_section" android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurface" />
             <View android:layout_width="match_parent" android:layout_height="2dp" android:background="?attr/colorOnSurface" />
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/benchmark_switch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="56dp"
-                android:paddingStart="24dp"
-                android:paddingEnd="16dp"
-                android:paddingVertical="12dp"
-                android:textColor="?attr/colorOnSurface"
-                android:text="@string/benchmark_switch" />
-            <View android:id="@+id/benchmark_switch_rule" android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/colorOutlineVariant" />
+            <LinearLayout
+                android:id="@+id/collect_control" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/collect_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="64dp"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="24dp"
+                    android:paddingVertical="12dp"
+                    android:textColor="?attr/colorOnSurface"
+                    android:text="@string/collect_switch" />
+                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/colorOutlineVariant" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:paddingHorizontal="24dp"
+                    android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurfaceVariant"
+                    android:text="@string/collect_explanation" />
+            </LinearLayout>
             <TextView
-                android:id="@+id/benchmark_explanation"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:id="@+id/collect_unreadable" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingTop="16dp" android:paddingHorizontal="24dp" android:visibility="gone"
+                android:text="@string/collect_unreadable"
+                android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurface" />
+            <TextView
+                android:id="@+id/collect_fill_german" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingTop="16dp" android:paddingHorizontal="24dp"
+                android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
+            <TextView
+                android:id="@+id/collect_fill_english" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:paddingHorizontal="24dp"
-                android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurfaceVariant"
-                android:text="@string/benchmark_explanation" />
+                android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
+            <TextView
+                android:id="@+id/collect_fill_unclear" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingHorizontal="24dp"
+                android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurfaceVariant" />
             <TextView
                 android:id="@+id/benchmark_stored"
                 android:layout_width="match_parent"
@@ -87,8 +107,34 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:minHeight="48dp"
+                android:textColor="@color/destructive_content"
+                app:iconTint="@color/destructive_content"
                 app:icon="@drawable/ic_delete"
                 android:text="@string/benchmark_delete" />
+            <TextView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="24dp" android:paddingHorizontal="24dp" android:paddingBottom="8dp"
+                android:accessibilityHeading="true"
+                android:text="@string/export_section" android:textAppearance="?attr/textAppearanceTitleSmall" android:textColor="?attr/colorOnSurface" />
+            <View android:layout_width="match_parent" android:layout_height="2dp" android:background="?attr/colorOnSurface" />
+            <TextView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:paddingHorizontal="24dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurfaceVariant"
+                android:text="@string/export_explanation" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/export_button"
+                style="@style/Widget.Dictation.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="12dp"
+                android:text="@string/export_button" />
+            <TextView
+                android:id="@+id/export_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingTop="12dp" android:paddingHorizontal="24dp" android:visibility="gone"
+                android:accessibilityLiveRegion="polite"
+                android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

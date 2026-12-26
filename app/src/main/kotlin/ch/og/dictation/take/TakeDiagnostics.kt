@@ -35,13 +35,14 @@ interface TakeDiagnostics {
 
     fun observeGeometry(startupTake: OpaqueId?)
 
+    fun collectsNextTake(retentionEligible: Boolean): Boolean
     fun takeStarting(number: Long, startupTake: OpaqueId?, retentionEligible: Boolean): TakeTrace
 
     fun startFailed(startupTake: OpaqueId?)
 }
 
 interface TakeTrace {
-    val savesRecording: Boolean
+    val collectsTake: Boolean
 
     fun event(event: RotationEvent)
 
@@ -49,7 +50,7 @@ interface TakeTrace {
 
     val observer: TimelineObserver?
 
-    fun finished(result: TakeResult, pcm: ByteArray, receipt: TakeReceipt)
+    fun finished(result: TakeResult, receipt: TakeReceipt)
 
     fun traced(capture: TakeCapture): TakeCapture = object : TakeCapture {
         override fun start(accept: (FloatArray) -> Unit) {
