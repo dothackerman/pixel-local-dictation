@@ -1,7 +1,7 @@
 package ch.og.dictation
 
 import ch.og.dictation.wiring
-import ch.og.dictation.diagnostics.BenchmarkStore
+import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.probe.RotationProbeActivity
@@ -41,11 +41,11 @@ class PrivacyProbeTest {
         HistoryIo.executor.submit {}.get()
         val afterHistory = inventory(history)
         val afterBenchmark = inventory(benchmark)
-        val benchmarkEligible = BenchmarkStore.recordingEnabled(BenchmarkStore.isEnabled(context), context.wiring.engine.liveReceipt() != null)
-        Log.i("PrivacyProbe", "benchmark retention enabled for ordinary take: $benchmarkEligible")
+        val collectionEligible = CollectedTakeStore.collects(context)
+        Log.i("PrivacyProbe", "collection enabled for ordinary take: $collectionEligible")
         if (caseName == "privacy-ordinary") {
             assertTrue("ordinary take did not create a History file", afterHistory.keys.any { it.endsWith(".history") && it !in beforeHistory })
-            if (benchmarkEligible) assertTrue("ordinary take did not create a benchmark recording", afterBenchmark.keys.any { it.endsWith(".wav") && it !in beforeBenchmark })
+            if (collectionEligible) assertTrue("ordinary take was not collected", afterBenchmark.keys.any { it.endsWith(".wav") && it !in beforeBenchmark })
         } else {
             assertEquals("History files changed", beforeHistory, afterHistory)
             assertEquals("benchmark files changed", beforeBenchmark, afterBenchmark)

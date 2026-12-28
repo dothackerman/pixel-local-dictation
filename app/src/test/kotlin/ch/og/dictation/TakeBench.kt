@@ -121,9 +121,9 @@ class TakeBench(
             if (privateField) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_NORMAL
     }
 
-    fun open(info: EditorInfo = editor()) { panel = service(info, warmUp = true).second }
+    fun open(info: EditorInfo? = editor()) { panel = service(info, warmUp = true).second }
 
-    fun service(info: EditorInfo = editor(), warmUp: Boolean = accepted.get() == 0): Pair<DictationImeService, View> {
+    fun service(info: EditorInfo? = editor(), warmUp: Boolean = accepted.get() == 0): Pair<DictationImeService, View> {
         val created = Robolectric.buildService(DictationImeService::class.java).create()
         services.add(created)
         val service = created.get()

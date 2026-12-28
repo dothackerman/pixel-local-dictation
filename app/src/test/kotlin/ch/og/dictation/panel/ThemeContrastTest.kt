@@ -67,6 +67,8 @@ class ThemeContrastTest {
         Triple("colorSecondary", "colorSurface", 3.0),
         Triple("colorOutline", "colorSurface", 3.0),
         Triple("colorOnSurface", "colorSurfaceContainer", 3.0),
+        Triple("colorOnSecondary", "colorSecondary", 3.0),
+        Triple("colorOutline", "colorSurfaceContainerHigh", 3.0),
     ))
 
     @Test @Config(qualifiers = "night") fun oneFixedSchemeAlsoInNightMode() {

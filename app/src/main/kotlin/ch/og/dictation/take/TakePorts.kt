@@ -1,11 +1,14 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.audio.RecordingFeedback
+import ch.og.dictation.collectedtake.CollectedTakes
 import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
 import ch.og.dictation.panel.PanelFrame
+import ch.og.dictation.takerecord.ConfigurationLabel
+import ch.og.dictation.takerecord.TakeRecords
 import java.util.concurrent.Executor
 
 interface TakeHost {
@@ -49,12 +52,16 @@ class OpenedTake(
     val session: TakeSession,
     val history: HistoryTakeOutput,
     val receipt: TakeReceipt,
+    val records: TakeRecords,
+    val collected: CollectedTakes,
 )
 
 interface TakeReceipt {
-    val recognizerLabel: String?
+    val configuration: ConfigurationLabel?
 
-    object None : TakeReceipt { override val recognizerLabel: String? = null }
+    val recognizerLabel: String? get() = configuration?.recorded
+
+    object None : TakeReceipt { override val configuration: ConfigurationLabel? = null }
 }
 
 fun attachHistory(

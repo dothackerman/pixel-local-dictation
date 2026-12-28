@@ -1,5 +1,7 @@
 package ch.og.dictation.take
 
+import ch.og.dictation.takerecord.TargetApp
+
 class FieldIdentity(
     private val packageName: String?,
     private val fieldId: Int,
@@ -15,6 +17,10 @@ class FieldIdentity(
     val typeNull: Boolean get() = (inputType and EditorBits.TYPE_MASK_CLASS) == EditorBits.TYPE_NULL
     val selValid: Boolean get() = initialSelStart >= 0
     private val hasId: Boolean get() = fieldId > 0
+
+    fun targetApp(): TargetApp? =
+        if (EditorRetentionPolicy.asksNotToBeLearned(EditorRetentionPolicy.classify(inputType, imeOptions), imeOptions)) TargetApp.PRIVATE
+        else TargetApp.named(packageName)
 
     fun isSameFieldAs(start: FieldIdentity?): Boolean {
         if (start == null || typeNull || start.typeNull || !selValid || !start.selValid) return false

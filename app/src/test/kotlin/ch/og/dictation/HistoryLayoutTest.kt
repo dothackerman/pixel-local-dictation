@@ -63,7 +63,7 @@ class HistoryLayoutTest : HistoryPageCase() {
             val height = (320 * density).toInt()
             scroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             scroll.layout(0, 0, width, height)
-            for (id in listOf(R.id.open_dictionary, R.id.open_history, R.id.benchmark_switch, R.id.benchmark_delete)) {
+            for (id in listOf(R.id.open_dictionary, R.id.open_history, R.id.benchmark_delete)) {
                 val control = page.findViewById<View>(id)
                 assertTrue(control.measuredHeight >= (48 * density).toInt())
                 assertTrue(control.measuredWidth <= width)
@@ -78,7 +78,6 @@ class HistoryLayoutTest : HistoryPageCase() {
             assertFalse(dictionary is Button || history is Button)
             assertEquals(dictionary.measuredHeight, history.measuredHeight)
             assertEquals(dictionary.measuredWidth, history.measuredWidth)
-            assertTrue(scroll.getChildAt(0).measuredHeight > height)
         } finally { controller.pause().stop().destroy() }
     }
 }

@@ -19,7 +19,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import android.widget.TextView
-import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 import java.util.Locale
 import java.util.TimeZone
@@ -41,7 +40,7 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
     }
 
     private val looks = PanelImages.LOOKS.filter { it.name in setOf("portrait-light", "portrait-font2") }
-    private val screens = listOf("settings-switch-off", "settings-switch-on", "history-list", "history-menu", "history-warning",
+    private val screens = listOf("settings", "history-list", "history-menu", "history-warning",
         "history-marks", "history-detail-marked", "history-marks-at-mark", "history-detail", "history-clear-dialog",
         "history-deleted-undo", "history-detail-recording", "history-detail-preparing", "history-detail-cut-short",
         "history-detail-not-inserted", "history-detail-uncertain", "history-empty")
@@ -102,14 +101,7 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
                 page.findViewById<View>(R.id.settings_history_count).isShown && page.findViewById<View>(R.id.settings_dictionary_count).isShown
             }
             assertEquals("4 saved", page.findViewById<TextView>(R.id.settings_history_count).text.toString())
-            val switch = page.findViewById<MaterialSwitch>(R.id.benchmark_switch)
-            switch.setOnCheckedChangeListener(null)
-            for (on in listOf(false, true)) {
-                switch.isChecked = on
-                switch.jumpDrawablesToCurrentState()
-                idle()
-                shot("settings-switch-${if (on) "on" else "off"}", page.window.decorView, null)
-            }
+            shot("settings", page.window.decorView, null)
         } finally { settings.pause().stop().destroy() }
 
         val list = open()

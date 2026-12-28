@@ -1,7 +1,6 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.diagnostics.TracePhase
-import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
 import ch.og.dictation.recognition.DictationRuntime
@@ -106,11 +105,9 @@ class TakeSessionTest {
 
         assertEquals(listOf("private words"), output.inserted)
         assertFalse(output.results.single().retentionEligible)
-        assertFalse(BenchmarkStore.shouldSave(enabled = true, output.results.single()))
-        assertFalse(BenchmarkStore.shouldSave(enabled = false, output.results.single()))
     }
 
-    @Test fun ordinaryOptInBenchmarkEligibilityIsPreserved() {
+    @Test fun anOrdinaryTakeStaysEligibleForRetention() {
         val runtime = syntheticRuntime { "ordinary words" }
         val capture = FakeCapture()
         val output = Output()
@@ -121,8 +118,7 @@ class TakeSessionTest {
         capture.drained(Result.success(byteArrayOf(1, 2)))
 
         assertEquals(listOf("ordinary words"), output.inserted)
-        assertTrue(BenchmarkStore.shouldSave(enabled = true, output.results.single()))
-        assertFalse(BenchmarkStore.shouldSave(enabled = false, output.results.single()))
+        assertTrue(output.results.single().retentionEligible)
     }
 
     @Test fun stopWaitsForCaptureDrainAndInsertsOnce() {
@@ -282,7 +278,7 @@ class TakeSessionTest {
         queue.drain()
         val result = output.results.single()
         assertEquals(TakeOutcome.FAILED, result.outcome)
-        assertFalse(BenchmarkStore.shouldSave(true, result))
+        assertTrue(result.interrupted)
         assertTrue(output.inserted.isEmpty())
         assertEquals(0, output.returns)
     }

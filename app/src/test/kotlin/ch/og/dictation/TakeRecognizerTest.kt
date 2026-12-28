@@ -55,13 +55,13 @@ class TakeRecognizerTest {
             override fun returnToKeyboard() = true
             override fun finished(result: TakeResult, pcm: ByteArray) {}
         }, object : TakeTrace {
-            override val savesRecording = false
+            override val collectsTake = false
             override fun event(event: RotationEvent) {}
             override fun captureStarted() {}
             override val observer: TimelineObserver? = null
-            override fun finished(result: TakeResult, pcm: ByteArray, receipt: TakeReceipt) {}
+            override fun finished(result: TakeResult, receipt: TakeReceipt) {}
         }, RecordingFeedback(), {}, {}, direct, false, {})
-        return openTake(start, Recorder { microphone }, engine, { HistoryStore(File(folder.root, "history")) }, direct)
+        return openTake(start, Recorder { microphone }, engine, { HistoryStore(File(folder.root, "history")) }, direct, { _, _ -> }, { _, _, _ -> })
     }
 
     private fun recognizerOfATake(engine: Engine): String? {

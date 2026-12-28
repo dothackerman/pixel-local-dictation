@@ -26,7 +26,7 @@ import org.robolectric.annotation.LooperMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReleaseTakeTest {
     private val app get() = RuntimeEnvironment.getApplication()
-    private val recordings get() = File(app.filesDir, "benchmark")
+    private val recordings get() = File(app.noBackupFilesDir, "benchmark")
     private val bench = TakeBench()
 
     @After fun tearDown() { bench.close(); recordings.deleteRecursively() }

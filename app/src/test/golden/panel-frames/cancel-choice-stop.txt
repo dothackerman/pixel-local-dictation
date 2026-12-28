@@ -1,19 +1,19 @@
 > open on a text field
-[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard
-status_idle | microphone on: start_recording | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard
-status_opening | microphone off: status_opening | back: back_to_keyboard | ringLive
-status_opening | microphone off: status_opening | back: discard_recording | stopGlyph ringLive
-status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph ringLive
+[new panel] status_opening | microphone off: status_opening | back: back_to_keyboard | banner
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner
+status_opening | microphone off: status_opening | back: back_to_keyboard | banner ringLive
+status_opening | microphone off: status_opening | back: discard_recording | stopGlyph banner ringLive
+status_recording | microphone on: stop_recording | back: discard_recording | stopGlyph banner ringLive
 > speech
 > Back arrow
-status_recording | microphone on: stop_recording | back: continue_recording | choice: RECORDING | stopGlyph
-status_paused | microphone off: status_paused | back: continue_recording | choice: RECORDING | stopGlyph
+status_recording | microphone on: stop_recording | back: continue_recording | choice: RECORDING | stopGlyph banner
+status_paused | microphone off: status_paused | back: continue_recording | choice: RECORDING | stopGlyph banner
 > Stop and insert
-status_paused | microphone off: status_paused | back: discard_recording | stopGlyph
-status_paused | microphone off: status_paused | back: back_hold_and_choose | preparing
-status_finishing | microphone off: status_finishing | back: back_hold_and_choose | preparing
+status_paused | microphone off: status_paused | back: discard_recording | stopGlyph banner
+status_paused | microphone off: status_paused | back: back_hold_and_choose | preparing banner
+status_finishing | microphone off: status_finishing | back: back_hold_and_choose | preparing banner
 > microphone released
 > text prepared
-status_finishing | microphone off: status_finishing | back: back_to_keyboard
-status_idle | microphone on: start_recording | back: back_to_keyboard
+status_finishing | microphone off: status_finishing | back: back_to_keyboard | banner
+status_idle | microphone on: start_recording | back: back_to_keyboard | banner

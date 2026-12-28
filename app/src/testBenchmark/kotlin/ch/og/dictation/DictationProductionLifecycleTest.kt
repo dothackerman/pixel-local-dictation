@@ -1,7 +1,6 @@
 package ch.og.dictation
 
 import ch.og.dictation.audio.MicrophoneOwner
-import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
 import ch.og.dictation.history.HistoryCompletion
@@ -419,9 +418,8 @@ class DictationProductionLifecycleTest {
         val input = FakeMicrophone(readFails = true)
         bench.plug(input)
         val app = RuntimeEnvironment.getApplication()
-        BenchmarkStore.setEnabled(app, true)
-        val benchmarkDir = app.wiring.storage.recordingsRoot
-        benchmarkDir.deleteRecursively()
+        val collectedDir = app.wiring.storage.recordingsRoot
+        collectedDir.deleteRecursively()
         try {
             val (service, view) = service(editor(privateField = true))
             feed(input, 1000, 1)
@@ -431,11 +429,10 @@ class DictationProductionLifecycleTest {
             decode.drain(); settleHistory()
             await { status(view).startsWith(service.getString(R.string.status_unable_insert)) }
             assertTrue(rows().isEmpty())
-            assertFalse(benchmarkDir.exists())
+            assertFalse(collectedDir.exists())
             assertEquals(0, commits)
         } finally {
-            BenchmarkStore.setEnabled(app, false)
-            benchmarkDir.deleteRecursively()
+            collectedDir.deleteRecursively()
         }
     }
 
@@ -476,13 +473,12 @@ class DictationProductionLifecycleTest {
         } finally { blocked.deleteRecursively() }
     }
 
-    @Test fun regressionLockDecodeFailureKeepsPrefixAndWarnsWithoutBenchmarkFallback() {
+    @Test fun regressionLockDecodeFailureKeepsPrefixAndWarnsAndCollectsNothing() {
         val input = FakeMicrophone()
         bench.plug(input)
         val app = RuntimeEnvironment.getApplication()
-        BenchmarkStore.setEnabled(app, true)
-        val benchmarkDir = app.wiring.storage.recordingsRoot
-        benchmarkDir.deleteRecursively()
+        val collectedDir = app.wiring.storage.recordingsRoot
+        collectedDir.deleteRecursively()
         try {
             val (service, view) = service(editor())
             feed(input, 1000, 1)
@@ -499,18 +495,17 @@ class DictationProductionLifecycleTest {
             assertEquals("old speech", rows().single().text)
             assertEquals(HistoryCompletion.INTERRUPTED, rows().single().completion)
             assertTrue(status(view).startsWith(service.getString(R.string.status_unable_insert)))
-            assertFalse(benchmarkDir.exists())
+            assertFalse(collectedDir.exists())
             assertEquals(0, commits)
-        } finally { BenchmarkStore.setEnabled(app, false); benchmarkDir.deleteRecursively() }
+        } finally { collectedDir.deleteRecursively() }
     }
 
-    @Test fun regressionUnexpectedEndSaveFailureKeepsPrefixAndWarnsWithoutBenchmarkFallback() {
+    @Test fun regressionUnexpectedEndSaveFailureKeepsPrefixAndWarnsAndCollectsNothing() {
         val input = FakeMicrophone()
         bench.plug(input)
         val app = RuntimeEnvironment.getApplication()
-        BenchmarkStore.setEnabled(app, true)
-        val benchmarkDir = app.wiring.storage.recordingsRoot
-        benchmarkDir.deleteRecursively()
+        val collectedDir = app.wiring.storage.recordingsRoot
+        collectedDir.deleteRecursively()
         var blocked: File? = null
         try {
             val (_, view) = service(editor())
@@ -533,9 +528,9 @@ class DictationProductionLifecycleTest {
             assertEquals(android.view.View.GONE, panelNotice.visibility)
             assertEquals("", panelNotice.text.toString())
             assertFalse(panelNotice.text.contains(app.getString(R.string.history_save_error)))
-            assertFalse(benchmarkDir.exists())
+            assertFalse(collectedDir.exists())
             assertEquals(0, commits)
-        } finally { blocked?.deleteRecursively(); BenchmarkStore.setEnabled(app, false); benchmarkDir.deleteRecursively() }
+        } finally { blocked?.deleteRecursively(); collectedDir.deleteRecursively() }
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
