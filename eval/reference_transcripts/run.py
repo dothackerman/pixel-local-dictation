@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import score
 from owner_corpus import store
-from reference_transcripts import batch, local_model, mistral, sherpa, voters
+from reference_transcripts import batch, local_model, openrouter, sherpa, voters
 from reference_transcripts.segment import Segment, Word
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -21,16 +21,18 @@ DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ onc
                'transcribes them with one local Reference model, in the language of its Take record. Takes that model '
                'has already done are skipped. A model that can detect the spoken language also reports it, heard on '
                'the longest segment of each take; a detection that fails or cannot say queues the take in the vote. '
-               'Start it with the Python of the environment of that model (see --model). With --mistral the same '
-               'segments also go to the hosted Reference model. If Mistral cannot be reached (no connection, a '
-               'read timeout or a 5xx answer), the run stops calling it and, on this laptop, gives the takes without '
-               f'hosted output to the fallback of the hosted Voter slot ({FALLBACK} unless corpus/{voters.CONFIG} '
-               'names another), or names the command that does. A fallback model transcribes only the takes it would '
-               'vote on. A take without Cohere or Qwen output goes to the Review queue.')
-EXIT_STATUS = ('Exit status: 0 no take failed, skipped takes and an unreachable Mistral the fallback filled in for '
-               'included; 1 a take failed, or the model or the Owner corpus could not be read, or the Mistral gate '
-               'refused, or the voters config is refused, or Mistral was unreachable and the fallback could not be '
-               'loaded; 2 wrong usage.')
+               'Start it with the Python of the environment of that model (see --model). With --openrouter the same '
+               'segments also go to the hosted Reference model: that audio goes to OpenRouter (US address), then '
+               'Mistral. If the hosted model cannot be reached (no connection, a read timeout or a 5xx answer) or '
+               'OpenRouter refuses a call (HTTP 400, 401, 402, 403 or 404), the run stops calling it and, on this '
+               f'laptop, gives the takes without hosted output to the fallback of the hosted Voter slot ({FALLBACK} '
+               f'unless corpus/{voters.CONFIG} names another), or names the command that does. A fallback model '
+               'transcribes only the takes it would vote on. A take without Cohere or Qwen output goes to the Review '
+               'queue.')
+EXIT_STATUS = ('Exit status: 0 no take failed, skipped takes and an unreachable hosted model the fallback filled in '
+               'for included; 1 a take failed, a refused call included, or the model or the Owner corpus could not be '
+               'read, or the OpenRouter gate refused, or the voters config is refused, or the hosted model was '
+               'unreachable and the fallback could not be loaded; 2 wrong usage.')
 
 
 @dataclass(frozen=True)
@@ -42,10 +44,12 @@ class Summary:
     unwanted: tuple[str, ...] = ()
     unreached: tuple[str, ...] = ()
     outage: str | None = None
+    refusal: str | None = None
 
 
 class LocalMeter:
     outage = None
+    refusal = None
 
     def __init__(self, model, clock):
         self.model = model
@@ -81,11 +85,15 @@ class LocalMeter:
 class HostedMeter:
     def __init__(self, model, clock):
         self.model = model
-        self.sent_before = model.usage.seconds
+        self.sent_before = model.usage.mark()
 
     @property
     def outage(self):
         return self.model.outage
+
+    @property
+    def refusal(self):
+        return self.model.refusal
 
     def transcribe(self, audio, language):
         return self.model.transcribe(audio, language)
@@ -113,7 +121,7 @@ def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
         if settled := _settled(chosen, model.name, take):
             return settled
         metered = meter(model, clock)
-        if not metered.outage:
+        if not (metered.outage or metered.refusal):
             try:
                 _run_take(corpus, take, segmenter, metered, take.language)
                 return 'transcribed'
@@ -128,7 +136,7 @@ def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
         return tuple(take_id for take_id, outcome in outcomes.items() if outcome == as_outcome)
 
     return Summary(counts['transcribed'], counts['done'], ended('skipped'), failed, ended('unwanted'),
-                   ended('unreached'), meter(model, clock).outage)
+                   ended('unreached'), meter(model, clock).outage, meter(model, clock).refusal)
 
 
 def _settled(chosen, name, take):
@@ -191,7 +199,7 @@ def _load(name, models):
     return sherpa.load(models), local.load(models) if local else None
 
 
-def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=mistral.open_model):
+def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=openrouter.open_model):
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXIT_STATUS)
     environments = ', '.join(f'{name}: {local.environment}' for name, local in voters.LOCAL_MODELS.items())
     parser.add_argument('--model', choices=voters.LOCAL_MODELS, default='cohere',
@@ -199,11 +207,14 @@ def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=mistral.open_mo
                              'default: %(default)s')
     parser.add_argument('--models', type=Path, default=MODELS,
                         help='folder with silero_vad.onnx and the model folders (default: models/ of this checkout)')
-    parser.add_argument('--mistral', action='store_true', help=mistral.HELP)
+    parser.add_argument('--openrouter', action='store_true', help=openrouter.HELP)
+    parser.add_argument('--mistral', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.mistral:
+        parser.error(openrouter.FORMER_FLAG)
     try:
         chosen = voters.configured(corpus)
-        hosted = open_hosted(corpus) if args.mistral else None
+        hosted = open_hosted(corpus) if args.openrouter else None
         status = 0
         try:
             segmenter, local = load(args.model, args.models)
@@ -219,11 +230,13 @@ def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=mistral.open_mo
         if hosted:
             summary = run_corpus(store.OwnerCorpus(corpus), segmenter, hosted)
             status |= _report(hosted.name, summary)
-            if summary.outage:
-                print(f'Mistral is unreachable ({summary.outage}): no further calls in this run. '
-                      f'Takes left without its output: {len(summary.unreached)}.')
+            if summary.outage or summary.refusal:
+                why = (f'The hosted Reference model is unreachable through OpenRouter ({summary.outage})'
+                       if summary.outage else f'OpenRouter refused the call ({summary.refusal})')
+                print(f'{why}: no further calls in this run. '
+                      f'Takes left without its output: {len(summary.failed) + len(summary.unreached)}.')
                 status |= _fill_hosted_voter_slot(store.OwnerCorpus(corpus), chosen, args.models, load)
-    except (FileNotFoundError, ImportError, mistral.Refused, voters.Refused) as error:
+    except (FileNotFoundError, ImportError, openrouter.Refused, voters.Refused) as error:
         print(f'The reference run failed: {error}', file=sys.stderr)
         return 1
     except (OSError, ValueError, KeyError, TypeError):

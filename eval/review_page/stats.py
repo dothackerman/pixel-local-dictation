@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from owner_corpus.store import DecisionKind
-from reference_transcripts import mistral
+from reference_transcripts import openrouter
 from review_page import page
 
 WEEKLY_TARGET_SECONDS = 600
@@ -28,6 +28,7 @@ class BatchStats:
     mistral_minutes: float
     mistral_cost: dict
     mistral_unrecorded: int
+    mistral_unreported_seconds: float
     speeds: dict
 
 
@@ -54,19 +55,21 @@ def _batch(batch, takes):
     sent = [cost for take in takes for cost in take.state.hosted_costs]
     cost = {}
     for call in sent:
-        cost[call['currency']] = cost.get(call['currency'], 0) + call['cost']
+        if call['cost'] is not None:
+            cost[call['currency']] = cost.get(call['currency'], 0) + call['cost']
     return BatchStats(
         batch.name, batch.added, len(takes), len(needed), len(needed) + len(accepted),
         page.spot_check_size(len(accepted)), len(checks), sum(check.words_changed for check in checks),
         sum(decision.seconds for take in takes for decision in take.state.owner_reviews),
         sum(call['audio_minutes'] for call in sent), cost,
-        sum(mistral.MODEL in take.state.model_outputs and not take.state.hosted_costs for take in takes),
+        sum(openrouter.MODEL in take.state.model_outputs and not take.state.hosted_costs for take in takes),
+        sum(call.get('unreported_seconds', 0) for call in sent),
         _speeds(takes))
 
 
 def _speeds(takes):
     speeds = {}
-    models = sorted({model for take in takes for model in take.state.model_outputs} - {mistral.MODEL})
+    models = sorted({model for take in takes for model in take.state.model_outputs} - {openrouter.MODEL})
     for model in models:
         outputs = [take.state.model_outputs[model] for take in takes if model in take.state.model_outputs]
         timed = [output for output in outputs if 'run_seconds' in output]

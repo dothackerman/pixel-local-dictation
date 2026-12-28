@@ -2,7 +2,7 @@ import itertools
 import json
 from dataclasses import dataclass
 
-from reference_transcripts import cohere, mistral, qwen, voxtral_mini, whisper
+from reference_transcripts import cohere, openrouter, qwen, voxtral_mini, whisper
 
 CONFIG = 'voters.json'
 
@@ -21,13 +21,13 @@ class VoterSlot:
 
 VOTER_SLOTS = (VoterSlot('cohere', cohere.MODEL, (), clock=True),
                VoterSlot('qwen', qwen.MODEL, (), clock=True),
-               VoterSlot('mistral', mistral.MODEL, (voxtral_mini.MODEL, whisper.MODEL), clock=False))
-HOSTED = next(slot for slot in VOTER_SLOTS if slot.primary == mistral.MODEL)
+               VoterSlot('mistral', openrouter.MODEL, (voxtral_mini.MODEL, whisper.MODEL), clock=False))
+HOSTED = next(slot for slot in VOTER_SLOTS if slot.primary == openrouter.MODEL)
 LOCAL_MODELS = {'cohere': cohere.LOCAL, 'qwen': qwen.LOCAL, 'whisper': whisper.LOCAL,
                 'voxtral-mini': voxtral_mini.LOCAL}
-LINEAGES = {mistral.MODEL: mistral.LINEAGE, **{local.name: local.lineage for local in LOCAL_MODELS.values()}}
+LINEAGES = {openrouter.MODEL: openrouter.LINEAGE, **{local.name: local.lineage for local in LOCAL_MODELS.values()}}
 NO_FALLBACK = ('Whisper large-v3 and Voxtral Mini are Whisper-lineage like the hosted voter '
-               f'{mistral.MODEL}, and two of one lineage never vote together')
+               f'{openrouter.MODEL}, and two of one lineage never vote together')
 
 
 def described():

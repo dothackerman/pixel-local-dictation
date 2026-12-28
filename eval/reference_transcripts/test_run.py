@@ -334,7 +334,7 @@ class CommandTests(CorpusWorkspace):
 
     def heard_by_mistral(self):
         model = ReplayModel(*[[] for _ in range(4)])
-        model.name = 'voxtral-small-transcribe-3-0'
+        model.name = 'mistralai/voxtral-small-transcribe-3-1'
         run.run_corpus(self.corpus, lambda pcm: HALVES, model)
 
     def test_a_refused_voters_config_stops_the_run_before_any_model_is_loaded(self):

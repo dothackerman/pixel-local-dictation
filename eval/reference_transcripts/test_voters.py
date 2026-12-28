@@ -6,12 +6,12 @@ import sys
 import unittest
 from unittest import mock
 
-from reference_transcripts import cohere, mistral, run, vote, voters
+from reference_transcripts import cohere, openrouter, run, vote, voters
 from reference_transcripts.review import DisputedSlot, Reason, restore
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured
 from reference_transcripts.test_vote import timed, untimed
 
-COHERE, HOSTED = cohere.MODEL, mistral.MODEL
+COHERE, HOSTED = cohere.MODEL, openrouter.MODEL
 QWEN, WHISPER, VOXTRAL_MINI = 'Qwen3-ASR-1.7B', 'whisper-large-v3', 'Voxtral-Mini-3B-2507'
 
 
@@ -64,14 +64,14 @@ class ConfigTests(VoterSlotWorkspace):
                 self.assertEqual((status, self.untouched()), (1, [None]))
                 self.assertIn(f'The vote failed: voters.json cannot set "{slot}": the {slot} Voter slot has no '
                               'fallback. Whisper large-v3 and Voxtral Mini are Whisper-lineage like the hosted voter '
-                              'voxtral-small-transcribe-3-0, and two of one lineage never vote together.', output)
+                              'mistralai/voxtral-small-transcribe-3-1, and two of one lineage never vote together.', output)
 
     def test_three_voters_with_two_of_one_lineage_are_refused_with_both_named(self):
         self.add_takes('one')
         with mock.patch.dict(voters.LINEAGES, {COHERE: 'whisper'}):
             status, output = self.vote()
         self.assertEqual(status, 1)
-        self.assertIn('voters.json makes cohere-transcribe-2.0 and voxtral-small-transcribe-3-0 vote together, and '
+        self.assertIn('voters.json makes cohere-transcribe-2.0 and mistralai/voxtral-small-transcribe-3-1 vote together, and '
                       'both are whisper-lineage.', output)
 
     def test_a_later_fallback_of_another_lineage_is_one_line_of_the_table(self):
@@ -103,7 +103,7 @@ class ConfigTests(VoterSlotWorkspace):
         result = subprocess.run([sys.executable, vote.__file__, '--help'], capture_output=True, text=True,
                                 env={**os.environ, 'COLUMNS': '1000'})
         text = ' '.join(result.stdout.split())
-        for stated in ('mistral (voxtral-small-transcribe-3-0, falling back to voxtral-mini or whisper)',
+        for stated in ('mistral (mistralai/voxtral-small-transcribe-3-1, falling back to voxtral-mini or whisper)',
                        'cohere (cohere-transcribe-2.0, no fallback)', 'qwen (Qwen3-ASR-1.7B, no fallback)',
                        'A take without Cohere or Qwen output goes to the Review queue.', 'corpus/voters.json',
                        '{"mistral": "voxtral-mini"}'):

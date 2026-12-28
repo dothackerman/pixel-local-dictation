@@ -53,6 +53,8 @@ The logs, traces and error reports the app writes contain no take text, dictiona
 
 A crash is different: Android writes its own entry, exception message included, and the app cannot stop it, so it installs no crash handler. Instead, every exception message written in app code is fixed text, which the host checks enforce for the forms listed by `python3 tools/message_guard.py --help`. A library's own exception may still quote the input it failed on.
 
+The laptop tooling under `eval/` sends audio off the laptop in one case only: a reference run you start with `--openrouter`. The speech segments then go to OpenRouter (US address), then Mistral. Every request names Mistral as the only provider with no fallback, demands zero data retention and denies data collection; It cannot check the logging settings of your OpenRouter account, so it refuses to run until your untracked config confirms they are off. `python3 eval/reference_transcripts/run.py --help` names the config and the key.
+
 Personal recordings, transcripts, dictionaries, signing credentials and evaluation evidence stay outside Git. Private lab files belong in gitignored `corpus/`; do not include them in issues or pull requests.
 
 ## Contribute

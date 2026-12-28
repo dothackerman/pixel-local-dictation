@@ -115,7 +115,7 @@ def stats_page(statistics, left):
 <table>
 <caption>Per batch, one added folder each</caption>
 <thead><tr><th scope="col">Batch</th><th scope="col">Takes</th><th scope="col">Review rate</th>
-<th scope="col">Spot-check</th><th scope="col">Mistral</th>
+<th scope="col">Spot-check</th><th scope="col">Mistral via OpenRouter</th>
 <th scope="col">Local speed (real-time factor)</th><th scope="col">Review time</th></tr></thead>
 <tbody>{rows}</tbody>
 </table>
@@ -147,7 +147,9 @@ def _mistral(batch):
     lines = []
     if batch.mistral_minutes:
         costs = ', '.join(f'{cost:.4f} {escape(currency)}' for currency, cost in batch.mistral_cost.items())
-        lines.append(f'{batch.mistral_minutes:.2f} min, {costs}')
+        lines.append(f'{batch.mistral_minutes:.2f} min{", " if costs else ""}{costs}')
+    if batch.mistral_unreported_seconds:
+        lines.append(f'cost not reported for {batch.mistral_unreported_seconds:.0f} s')
     if batch.mistral_unrecorded:
         lines.append(f'cost not recorded for {batch.mistral_unrecorded}')
     return '<br>'.join(lines) or 'nothing sent'

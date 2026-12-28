@@ -6,7 +6,7 @@ import subprocess
 import sys
 from unittest import mock
 
-from reference_transcripts import cohere, mistral, qwen, run, vote, voters
+from reference_transcripts import cohere, openrouter, qwen, run, vote, voters
 from reference_transcripts.review import AgreedText, Alternative, DisputedSlot, Reason, restore, stored
 from reference_transcripts.test_run import HALVES, CorpusWorkspace, DetectingModel, ReplayModel, captured
 
@@ -56,7 +56,7 @@ class NamedModelVoteTests(HeardWorkspace):
     def test_a_slot_cohere_cannot_time_takes_the_times_of_the_second_local_model(self):
         self.add_takes('one')
         self.heard(cohere.MODEL, untimed('open the red door'), [])
-        self.heard(mistral.MODEL, timed('open the blue door'), [])
+        self.heard(openrouter.MODEL, timed('open the blue door'), [])
         self.heard(qwen.MODEL, timed('open the blue door', 0.125), [])
         vote.vote_corpus(self.corpus)
         [take] = self.corpus.review_queue()
@@ -553,12 +553,12 @@ class KnownModelTests(CorpusWorkspace):
 
     def test_an_output_under_a_name_the_vote_does_not_know_is_ignored_named_and_kept(self):
         self.add_takes('one')
-        self.heard_by(cohere.Cohere.name, mistral.MODEL, REMOVED)
+        self.heard_by(cohere.Cohere.name, openrouter.MODEL, REMOVED)
         summary = vote.vote_corpus(self.corpus)
         [take] = self.corpus.review_queue()
         self.assertEqual((summary.accepted, summary.ignored), (0, (REMOVED,)))
         self.assertEqual(reasons(take), [Reason.MISSING_OUTPUT])
-        self.assertEqual(list(take.state.model_outputs), [cohere.Cohere.name, mistral.MODEL, REMOVED])
+        self.assertEqual(list(take.state.model_outputs), [cohere.Cohere.name, openrouter.MODEL, REMOVED])
 
     def test_a_take_only_unknown_models_heard_is_not_transcribed(self):
         self.add_takes('one')

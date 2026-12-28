@@ -1,7 +1,7 @@
 from dataclasses import replace
 from datetime import datetime
 
-from reference_transcripts import mistral
+from reference_transcripts import openrouter
 from review_page import render, stats
 from review_page.test_page import PageWorkspace
 
@@ -55,15 +55,29 @@ class StatsTests(StatsWorkspace):
     def test_mistral_minutes_and_cost_of_a_batch(self):
         cost = {'audio_minutes': 0.5, 'cost': 0.002, 'currency': 'USD'}
         self.stored('one', 'two', hosted_costs=[cost])
-        self.stored('before', model_outputs={mistral.MODEL: {'normalised': []}}, batch='b2')
+        self.stored('before', model_outputs={openrouter.MODEL: {'normalised': []}}, batch='b2')
         first, second = self.statistics().batches
         self.assertEqual((first.mistral_minutes, first.mistral_cost, first.mistral_unrecorded),
                          (1.0, {'USD': 0.004}, 0))
         self.assertEqual((second.mistral_minutes, second.mistral_cost, second.mistral_unrecorded), (0, {}, 1))
 
+    def test_a_batch_names_the_hosted_audio_whose_cost_was_not_reported(self):
+        unreported = {'audio_minutes': 0.5, 'reported_seconds': None, 'cost': None, 'currency': 'USD',
+                      'unreported_seconds': 30}
+        self.stored('one', hosted_costs=[unreported])
+        self.stored('two', batch='b2', hosted_costs=[unreported, {**unreported, 'cost': 0.002,
+                                                                 'unreported_seconds': 0}])
+        statistics = self.statistics()
+        self.assertEqual([(batch.mistral_cost, batch.mistral_unreported_seconds) for batch in statistics.batches],
+                         [({}, 30), ({'USD': 0.002}, 30)])
+        shown = render.stats_page(statistics, 0)
+        self.assertIn('0.50 min<br>cost not reported for 30 s', shown)
+        self.assertIn('1.00 min, 0.0020 USD<br>cost not reported for 30 s', shown)
+        self.assertIn('OpenRouter', shown)
+
     def test_the_real_time_factor_of_each_local_model_of_a_batch(self):
         self.stored('one', model_outputs={'local': {'run_seconds': 3.0, 'audio_seconds': 4.0},
-                                          mistral.MODEL: {}})
+                                          openrouter.MODEL: {}})
         self.stored('two', batch='b2', model_outputs={'local': {'run_seconds': 1.0, 'audio_seconds': 4.0}})
         self.stored('before', batch='b3', model_outputs={'local': {}})
         first, second, third = self.statistics().batches
