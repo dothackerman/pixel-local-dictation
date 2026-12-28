@@ -17,7 +17,7 @@ A speech model outside the app whose vote can propose a **Reference transcript**
 _Avoid_: judge, oracle
 
 **Found language**:
-The language the laptop heard in a **Collected take** whose **Take record** names none; the take runs in it and always goes to review.
+The language, German or English, that the laptop heard in a **Collected take** whose **Take record** names none.
 _Avoid_: guessed language
 
 **Voter slot**:

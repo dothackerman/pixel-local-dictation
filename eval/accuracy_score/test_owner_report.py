@@ -6,7 +6,9 @@ import unittest
 
 from accuracy_score import owner_report
 from owner_corpus.test_store import wav_bytes
-from reference_transcripts.test_run import CorpusWorkspace, captured
+from reference_transcripts import run
+from reference_transcripts.segment import Segment
+from reference_transcripts.test_run import CorpusWorkspace, DetectingModel, captured
 from stop_wait_sweep.tests.test_pipeline import ReplayWorkspace
 from stop_wait_sweep import variant
 
@@ -48,7 +50,7 @@ class ReportTests(OwnerWorkspace):
                 '0 word errors in 0 words, 0 meaning-changing errors.\n'
                 'en: 1 Reference transcript used, 0 takes left out without one, 0 without an app transcript. '
                 '1 word error in 2 words, 0 meaning-changing errors.\n'
-                'Left out, their Take record names no language: 1.\n'
+                'Left out, no language: 1.\n'
                 f'Written to {self.folder / "owner" / "reports" / "accuracy.json"}\n')))
 
     def test_fillers_count_on_neither_side(self):
@@ -106,6 +108,21 @@ class ReportTests(OwnerWorkspace):
                            row['without_app_transcript'], row['errors']) for row in rows.values()],
                          [('de', 0, 0, 0, 0), ('en', 1, 1, 1, 0)])
         self.assertEqual(self.written()['without_language'], 1)
+
+
+class FoundLanguageReportTests(OwnerWorkspace):
+    def test_a_take_with_a_found_language_counts_under_it_and_one_without_any_language_is_left_out(self):
+        self.collect('found', 'ich habe drei Hunde', language=None)
+        run.run_corpus(self.corpus, lambda pcm: [Segment(0, 8000)], DetectingModel('de', []))
+        self.collect('unheard', 'all clear', language=None)
+        self.corpus.accept_reference_transcript('found', 'Ich habe zwei Hunde.')
+        status, output = self.command('report', '--no-dictionary')
+        self.assertEqual(status, 0, output)
+        written = self.written()
+        rows = written['languages']
+        self.assertEqual([(row['language'], row['reference_transcripts'], row['errors']) for row in rows],
+                         [('de', 1, 1), ('en', 0, 0)])
+        self.assertIn('Left out, no language: 1.', output)
 
 
 class EmptyTranscriptTests(OwnerWorkspace):

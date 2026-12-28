@@ -23,6 +23,14 @@ DESCRIPTION = ('Owner corpus store. add verifies one batch folder (Collected tak
 EXIT_STATUS = 'Exit status: 0 batch verified and indexed; 1 batch refused or a file error; 2 wrong usage.'
 
 
+class LanguageState(StrEnum):
+    NAMED = 'named'
+    NAMED_OTHER = 'named-other'
+    FOUND = 'found'
+    NOT_FOUND = 'not-found'
+    UNHEARD = 'unheard'
+
+
 class DecisionKind(StrEnum):
     REVIEW = 'review'
     SPOT_CHECK = 'spot-check'
@@ -49,7 +57,7 @@ class TakeState:
     hosted_costs: list = field(default_factory=list)
     owner_reviews: list = field(default_factory=list)
     voters: list | None = None
-    found_language: str | None = None
+    heard_language: str | None = None
 
     def encode(self):
         return _encode(asdict(self))
@@ -72,20 +80,16 @@ class CollectedTake:
 
     @property
     def language(self):
-        language = self._named_language or self.state.found_language
+        language = self._named_language or self.state.heard_language
         return language if language in LANGUAGES else None
 
     @property
-    def language_found(self):
-        return self.language is not None and not self._named_language
-
-    @property
-    def wants_language(self):
-        return not self._named_language and self.state.found_language is None
-
-    @property
-    def unfound_language(self):
-        return None if self._named_language or self.language else self.state.found_language
+    def language_state(self):
+        if self._named_language:
+            return LanguageState.NAMED if self.language else LanguageState.NAMED_OTHER
+        if self.state.heard_language is None:
+            return LanguageState.UNHEARD
+        return LanguageState.FOUND if self.language else LanguageState.NOT_FOUND
 
     @property
     def _named_language(self):
@@ -290,11 +294,19 @@ class OwnerCorpus:
             output = {**output, 'reported_language': reported_language}
         self._change(take_id, lambda state: replace(state, model_outputs={**state.model_outputs, model: output}))
 
-    def save_found_language(self, take_id, language):
+    def save_heard_language(self, take_id, heard):
         with self.locked():
-            if not self.take(take_id).wants_language:
-                raise CorpusError(take_id + ': already has a language')
-            self._change(take_id, lambda state: replace(state, found_language=language))
+            if self.take(take_id).language_state != LanguageState.UNHEARD:
+                raise CorpusError(take_id + ': has a named language or was heard already')
+            self._change(take_id, lambda state: replace(state, heard_language=heard))
+
+    def forget_heard_language(self, take_id):
+        with self.locked():
+            _, state = self._state(take_id)
+            if state.heard_language is None or state.model_outputs:
+                return False
+            self._change(take_id, lambda state: replace(state, heard_language=None))
+            return True
 
     def accept_reference_transcript(self, take_id, text, voters=None):
         if not isinstance(text, str):

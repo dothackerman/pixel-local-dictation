@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from owner_corpus.store import DecisionKind
+from owner_corpus.store import DecisionKind, LanguageState
 from reference_transcripts import mistral
 from review_page import page
 
@@ -29,6 +29,8 @@ class BatchStats:
     mistral_cost: dict
     mistral_unrecorded: int
     speeds: dict
+    waiting: int
+    left_out: int
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,8 @@ def _batch(batch, takes):
     needed = [take for take in takes if take.in_review_queue or page.decisions(take, DecisionKind.REVIEW)]
     accepted = [take for take in takes if page.auto_accepted(take)]
     checks = [check for take in accepted for check in page.decisions(take, DecisionKind.SPOT_CHECK)]
+    voted = {take.id for take in (*needed, *accepted)}
+    states = [take.language_state for take in takes if take.id not in voted]
     sent = [cost for take in takes for cost in take.state.hosted_costs]
     cost = {}
     for call in sent:
@@ -61,7 +65,8 @@ def _batch(batch, takes):
         sum(decision.seconds for take in takes for decision in take.state.owner_reviews),
         sum(call['audio_minutes'] for call in sent), cost,
         sum(mistral.MODEL in take.state.model_outputs and not take.state.hosted_costs for take in takes),
-        _speeds(takes))
+        _speeds(takes), states.count(LanguageState.UNHEARD),
+        states.count(LanguageState.NOT_FOUND) + states.count(LanguageState.NAMED_OTHER))
 
 
 def _speeds(takes):

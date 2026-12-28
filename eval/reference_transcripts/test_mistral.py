@@ -19,7 +19,8 @@ from unittest import mock
 from owner_corpus.test_store import Workspace, recorded_writes
 from reference_transcripts import mistral, run
 from reference_transcripts.segment import Segment, Word
-from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured, run_main, unused_segmenter
+from reference_transcripts.test_run import (HALVES, CorpusWorkspace, DetectingModel, ReplayModel, captured, run_main,
+                                            unused_segmenter)
 
 CONFIG = {'training_opt_out': True, 'zero_data_retention_requested': True,
           'endpoint': 'https://api.eu.mistral.ai', 'price_per_minute': 0.5, 'currency': 'USD'}
@@ -476,8 +477,7 @@ class RunTests(CorpusWorkspace):
         send = Transport(reply(), reply())
         waited = run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(send))
         self.assertEqual((waited.waiting, len(send.requests)), (('unnamed',), 2))
-        local = ReplayModel([], [], [], [])
-        local.detect_language = lambda audio: 'en'
+        local = DetectingModel('en', [], [], [], [])
         run.run_corpus(self.corpus, lambda pcm: HALVES, local)
         send = Transport(reply(), reply())
         run.run_corpus(self.corpus, unused_segmenter, self.open(send))

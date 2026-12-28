@@ -11,8 +11,9 @@ APP_REPORT = 'accuracy.json'
 GUARD_VERDICT = 'accuracy_guard-RUN-VERDICT.json'
 IDENTITY = ('revision', 'max_word_rise', 'run_sha256', 'control_sha256', 'references_sha256', 'dictionary_sha256')
 DESCRIPTION = ('Accuracy on the Owner corpus of this checkout, per language. Fillers count on neither side. A take '
-               'without a settled Reference transcript, or whose Take record names no language, is left out and '
-               'counted. The terminal gets counts, never transcript text.')
+               'without a settled Reference transcript, or with no language (none named by its Take record and '
+               'none found by the reference run), is left out and counted. The terminal gets counts, never '
+               'transcript text.')
 REPORT_HELP = (f'Word errors and Meaning-changing errors of the app transcripts, written to '
                f'corpus/owner/reports/{APP_REPORT}. A take without an app transcript is left out and counted.')
 VERDICT_HELP = (f'Accuracy guard: a replay report against its control, written to corpus/owner/reports/{GUARD_VERDICT}. '
@@ -108,7 +109,7 @@ def _verdict_lines(result):
         verdict = f"admissible {row['admissible']}" if row['admissible'] else 'no verdict'
         yield (f"{row['language']}: {verdict}, {_counted(row['reference_transcripts'], 'Reference transcript')} used, "
                f"{_counted(row['without_reference_transcript'], 'take')} left out without one. {row['reason']}")
-    yield f"Left out, their Take record names no language: {result['without_language']}."
+    yield f"Left out, no language: {result['without_language']}."
 
 
 def _report_lines(report):
@@ -118,7 +119,7 @@ def _report_lines(report):
                f"{row['without_app_transcript']} without an app transcript. "
                f"{_counted(row['errors'], 'word error')} in {_counted(row['words'], 'word')}, "
                f"{_counted(row['meaning_changing_errors'], 'meaning-changing error')}.")
-    yield f"Left out, their Take record names no language: {report['without_language']}."
+    yield f"Left out, no language: {report['without_language']}."
 
 
 def main(argv=None, corpus=store.CORPUS):

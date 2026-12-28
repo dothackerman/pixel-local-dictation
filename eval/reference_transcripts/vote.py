@@ -125,7 +125,7 @@ def _reasons(take, parts, dictionary):
     stated = take.required_language()
     if any(output.get('reported_language', stated).lower() != stated for output in outputs):
         found.add(Reason.LANGUAGE_MISMATCH)
-    if take.language_found:
+    if take.language_state == store.LanguageState.FOUND:
         found.add(Reason.LANGUAGE_FOUND)
     for output in outputs:
         text = ' '.join(word['text'] for word in output['raw'])

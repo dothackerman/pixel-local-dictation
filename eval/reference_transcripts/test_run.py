@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from owner_corpus import store
 from owner_corpus.test_store import Workspace, recorded_writes, wav_bytes
-from reference_transcripts import run
+from reference_transcripts import run, voters
 from reference_transcripts.segment import Segment, Word
 
 
@@ -30,6 +31,8 @@ HALVES = [Segment(0, 4000), Segment(4000, 8000)]
 
 
 class DetectingModel(ReplayModel):
+    detects_language = True
+
     def __init__(self, detected, *segments):
         super().__init__(*segments)
         self.detected = detected
@@ -253,7 +256,7 @@ class FoundLanguageTests(CorpusWorkspace):
         self.assertEqual(summary.transcribed, 1)
         self.assertEqual([language for _, language in model.calls], ['de', 'de'])
         self.assertEqual((output['language'], output['normalised'][0]['text']), ('de', '5'))
-        self.assertEqual((take.language, take.language_found), ('de', True))
+        self.assertEqual((take.language, take.language_state), ('de', store.LanguageState.FOUND))
         self.assertEqual(sidecar.read_bytes(), pulled)
 
     def test_a_take_no_language_can_be_found_for_is_left_out_under_its_own_reason_and_not_asked_about_again(self):
@@ -262,11 +265,19 @@ class FoundLanguageTests(CorpusWorkspace):
         model.detected = ['French', None]
         model.detect_language = lambda audio: model.detected.pop(0)
         summary = run.run_corpus(self.corpus, lambda pcm: HALVES, model)
-        self.assertEqual(summary.unfound, (('french', 'French'), ('unsure', 'undetected')))
+        self.assertEqual(summary.not_found, (('french', 'French'), ('unsure', 'undetected')))
         self.assertEqual((summary.transcribed, summary.skipped, summary.failed, model.calls), (0, (), (), []))
         rerun = run.run_corpus(self.corpus, unused_segmenter, DetectingModel(AssertionError('asked again')))
-        self.assertEqual((rerun.unfound, rerun.failed), (summary.unfound, ()))
+        self.assertEqual((rerun.not_found, rerun.failed), (summary.not_found, ()))
         self.assertEqual([(take.language, take.state.model_outputs) for take in self.corpus.takes()], [(None, {})] * 2)
+
+    def test_only_the_models_declared_to_tell_the_language_are_asked_and_named_to_the_owner(self):
+        self.assertEqual([option for option, local in voters.LOCAL_MODELS.items() if local.detects_language], ['qwen'])
+        self.add_takes('one', record=None)
+        model = ReplayModel()
+        model.detect_language = lambda audio: self.fail('asked')
+        summary = run.run_corpus(self.corpus, unused_segmenter, model)
+        self.assertEqual((summary.waiting, summary.failed), (('one',), ()))
 
     def test_the_run_says_how_many_takes_it_left_out_and_why(self):
         self.add_takes('french', record=None)
@@ -275,8 +286,52 @@ class FoundLanguageTests(CorpusWorkspace):
         status, output, _ = run_main(self.folder, model)
         self.assertEqual(status, 0)
         self.assertIn('0 transcribed, 0 already done, 2 skipped, 0 failed.', output)
-        self.assertIn('Skipped, no language found: 1 (french: French)', output)
+        self.assertIn('Skipped, heard no de or en: 1 (french: French)', output)
         self.assertIn('Skipped, its Take record names another language than de or en: 1 (named)', output)
+
+    def left_out(self, *names):
+        for name in names:
+            self.add_takes(name, record=None)
+        run.run_corpus(self.corpus, lambda pcm: HALVES, DetectingModel('French'))
+
+    def heard(self):
+        return {take.id: (take.state.heard_language, take.language) for take in self.corpus.takes()}
+
+    def test_asking_again_about_a_named_take_forgets_what_was_heard_and_the_same_run_asks(self):
+        self.left_out('a', 'b')
+        status, output, _ = run_main(self.folder, DetectingModel('de', [], []), '--ask-again', 'b')
+        self.assertEqual(status, 0, output)
+        self.assertIn('Forgot what was heard in 1 (b).', output)
+        self.assertEqual(self.heard(), {'a': ('French', None), 'b': ('de', 'de')})
+
+    def test_asking_again_without_a_name_takes_every_take_left_out_for_its_language(self):
+        self.left_out('a', 'b')
+        self.add_takes('fr', record={'language': 'fr'})
+        status, output, _ = run_main(self.folder, ReplayModel(), '--ask-again')
+        self.assertEqual(status, 0, output)
+        self.assertIn('Forgot what was heard in 2 (a, b).', output)
+        self.assertIn('waiting for a model that can tell the language: 2 (a, b)', output)
+        self.assertEqual(self.corpus.take('fr').take_record, {'language': 'fr'})
+        _, output, _ = run_main(self.folder, ReplayModel(), '--ask-again')
+        self.assertIn('No take has anything heard to forget.', output)
+
+    def test_asking_again_never_touches_a_named_language_or_a_take_already_transcribed(self):
+        self.add_takes('named')
+        self.add_takes('done', record=None)
+        run.run_corpus(self.corpus, lambda pcm: HALVES, DetectingModel('de', [], [], [], []))
+        before = self.heard()
+        status, output, _ = run_main(self.folder, DetectingModel(AssertionError('asked')), '--ask-again', 'done',
+                                     'named')
+        self.assertEqual(status, 0, output)
+        self.assertIn('Left as they are, nothing heard to forget or already transcribed: 2 (done, named).', output)
+        self.assertEqual(self.heard(), before)
+
+    def test_asking_again_about_an_unknown_take_is_refused_and_forgets_nothing(self):
+        self.left_out('a')
+        status, output, _ = run_main(self.folder, DetectingModel('de'), '--ask-again', 'a', 'nope')
+        self.assertEqual(status, 1)
+        self.assertIn('nope: not a take of the Owner corpus', output)
+        self.assertEqual(self.heard(), {'a': ('French', None)})
 
     def test_a_take_waits_for_a_detecting_model_and_every_model_then_runs_it_in_the_found_language(self):
         self.add_takes('one', record=None)
@@ -304,7 +359,7 @@ class FoundLanguageTests(CorpusWorkspace):
     def test_a_detection_that_fails_is_a_failed_take_and_is_asked_again_on_the_next_run(self):
         self.add_takes('one', record=None)
         summary = run.run_corpus(self.corpus, lambda pcm: HALVES, DetectingModel(MemoryError()))
-        self.assertEqual((summary.failed, summary.unfound), ((('one', 'MemoryError'),), ()))
+        self.assertEqual((summary.failed, summary.not_found), ((('one', 'MemoryError'),), ()))
         rerun = run.run_corpus(self.corpus, unused_segmenter, DetectingModel('en', [], []))
         self.assertEqual((rerun.transcribed, self.corpus.takes()[0].language), (1, 'en'))
 
@@ -312,16 +367,20 @@ class FoundLanguageTests(CorpusWorkspace):
         self.add_takes('one', record=None)
         model = DetectingModel('de')
         summary = run.run_corpus(self.corpus, lambda pcm: [], model)
-        self.assertEqual((summary.unfound, model.detections), ((('one', 'undetected'),), []))
+        self.assertEqual((summary.not_found, model.detections), ((('one', 'undetected'),), []))
 
     def test_a_language_the_take_record_names_is_never_overruled(self):
         self.add_takes('one')
         run.run_corpus(self.corpus, lambda pcm: HALVES, DetectingModel('de', [], []))
         [take] = self.corpus.takes()
-        self.assertEqual((take.language, take.language_found), ('en', False))
+        self.assertEqual((take.language, take.language_state), ('en', store.LanguageState.NAMED))
         with self.assertRaises(store.CorpusError):
-            self.corpus.save_found_language('one', 'de')
-        self.assertEqual(self.corpus.takes()[0].language, 'en')
+            self.corpus.save_heard_language('one', 'de')
+        state = self.folder / 'owner/takes/one/take.json'
+        state.write_text(json.dumps({**json.loads(state.read_text()), 'heard_language': 'de'}))
+        [both] = self.corpus.takes()
+        self.assertEqual((both.state.heard_language, both.language, both.language_state),
+                         ('de', 'en', store.LanguageState.NAMED))
 
 
 def run_main(corpus, model, *arguments, **options):

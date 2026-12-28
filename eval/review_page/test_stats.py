@@ -27,6 +27,17 @@ class StatsTests(StatsWorkspace):
         self.assertEqual([(batch.needed_owner, batch.voted, batch.takes) for batch in (one, two, three, four)],
                          [(1, 1, 1), (1, 1, 1), (0, 2, 2), (0, 0, 1)])
 
+    def test_takes_waiting_for_a_language_or_left_out_for_it_are_counted_apart_from_those_not_voted_yet(self):
+        for name, language in (('french', None), ('unheard', None), ('named', 'fr'), ('unvoted', 'en')):
+            self.take(name, **({'takeRecord': {'language': language}} if language else {}))
+        self.corpus.add_batch(self.batch)
+        self.corpus.save_heard_language('french', 'French')
+        statistics = self.statistics()
+        [batch] = statistics.batches
+        self.assertEqual((batch.takes, batch.voted, batch.waiting, batch.left_out), (4, 0, 1, 2))
+        self.assertIn('0 of 0, 1 not voted yet, 1 waiting for a model to hear the language, 2 left out for their '
+                      'language', render.stats_page(statistics, 0))
+
     def test_the_spot_check_outcome_of_a_batch(self):
         self.stored('held', reference_transcript='x', owner_reviews=[decision('spot-check', 3, words_changed=False)])
         self.stored('wrong', batch='b2', reference_transcript='x',
