@@ -80,8 +80,12 @@ class CollectedTake:
         return self.language
 
     @property
+    def settled(self):
+        return self.state.reference_transcript is not None
+
+    @property
     def in_review_queue(self):
-        return self.state.review is not None and self.state.reference_transcript is None
+        return self.state.review is not None and not self.settled
 
 
 @dataclass(frozen=True)
@@ -240,6 +244,11 @@ class OwnerCorpus:
     def take_records(self):
         return [json.loads(line) for name, known in sorted(self._index()['take_records'].items())
                 for line in (self.root / 'records' / name).read_bytes()[:known['bytes']].splitlines()]
+
+    def save_report(self, name, report):
+        path = self.root / 'reports' / name
+        self._store(path, _encode(report))
+        return path
 
     def save_hosted_run_cost(self, run_id, cost):
         self._store(self.root / 'hosted_runs' / f'{run_id}.json', _encode(cost))

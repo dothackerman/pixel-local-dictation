@@ -167,6 +167,10 @@ def _keeping_decimals(text, words_of):
     return [protected.get(word, word) for word in words_of(text)]
 
 
+def without_fillers(text, language):
+    return re.sub(rf"(?<![\w'’-])(?:{FILLERS[language].pattern})(?![\w'’-])", '', text, flags=re.IGNORECASE)
+
+
 def spelled_words(text, language):
     return _keeping_decimals(text, lambda kept: _spelled(kept, language))
 
