@@ -116,7 +116,7 @@ class DictationImeService : InputMethodService() {
             return TakeScheduler.Cancellable { mainHandler.removeCallbacks(action) }
         }
         override val executor = Executor { mainHandler.post(it) }
-        override fun checkThread(what: String) { check(Looper.myLooper() == Looper.getMainLooper()) { "$what off the main thread" } }
+        override fun checkThread() { check(Looper.myLooper() == Looper.getMainLooper()) { "take call off the main thread" } }
     }
 
     private val opener = TakeOpener { start ->
@@ -137,7 +137,7 @@ class DictationImeService : InputMethodService() {
         override fun observeGeometry(take: OpaqueId?) { this@DictationImeService.observeGeometry(take) }
         override fun recordingEnabled() =
             BenchmarkStore.recordingEnabled(BenchmarkStore.isEnabled(this@DictationImeService), wiring.engine.liveReceipt() != null)
-        override fun saveRecording(pcm: ByteArray, result: TakeResult) { saveBenchmarkTake(pcm, result) }
+        override fun saveRecording(pcm: ByteArray, result: TakeResult, recognizer: String?) { saveBenchmarkTake(pcm, result, recognizer) }
     })
 
     private val log = object : TakeLog {
@@ -421,9 +421,9 @@ class DictationImeService : InputMethodService() {
         super.onDestroy()
     }
 
-    private fun saveBenchmarkTake(pcm: ByteArray, result: TakeResult) {
+    private fun saveBenchmarkTake(pcm: ByteArray, result: TakeResult, recognizer: String?) {
         try {
-            val json = BenchmarkStore.receipt(packageManager.getPackageInfo(packageName, 0).versionName, pcm, result)
+            val json = BenchmarkStore.receipt(packageManager.getPackageInfo(packageName, 0).versionName, pcm, result, recognizer)
             val name = BenchmarkStore.of(this).saveIfEligible(true, result, pcm, SAMPLE_RATE, json)
             if (name != null) Diagnostics.log(LogEvent.COLLECTED_TAKE_SAVED)
         } catch (e: Exception) {

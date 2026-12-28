@@ -18,7 +18,7 @@
   {"set":{"hotwords.file":""}},
   {"set":{"decoding.method":"greedy_search"},"refusal":"parakeet hotwords need"},
   {"set":{"hotwords.file":"lists/dictionary.txt"},"refusal":"hotwords.file is a plain"},
-  {"set":{"family":"whisper"},"refusal":"family must be one of"},
+  {"set":{"family":"whisper"},"refusal":"family"},
   {"set":{"decoding.blank_penalty":0.5},"refusal":"decoding.blank_penalty cannot be adopted"},
   {"set":{"cutting.pad_s":0.2},"refusal":"cutting.pad_s cannot be adopted"},
   {"set":{"cutting.min_silence_s":0.5},"refusal":"cutting.min_silence_s cannot be adopted"},

@@ -27,7 +27,7 @@ interface TakeScheduler {
     fun post(action: Runnable)
     fun postDelayed(delayMs: Long, action: Runnable): Cancellable
     val executor: Executor
-    fun checkThread(what: String)
+    fun checkThread()
 }
 
 fun interface TakeOpener {
@@ -52,7 +52,9 @@ class OpenedTake(
 )
 
 interface TakeReceipt {
-    object None : TakeReceipt
+    val recognizerLabel: String?
+
+    object None : TakeReceipt { override val recognizerLabel: String? = null }
 }
 
 fun attachHistory(

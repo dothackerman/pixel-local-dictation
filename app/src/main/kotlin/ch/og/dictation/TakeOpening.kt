@@ -22,7 +22,7 @@ fun openTake(start: TakeStart, recorder: Recorder, engine: Engine, store: () -> 
     val session = engine.openTake { runtime, live ->
         val attached = attachHistory(start.output, store, io, start.executor, observer, start.notice)
         history = attached
-        receipt = LiveReceipt(live)
+        receipt = LiveReceipt(runtime.variant, live)
         runtime.open(capture, attached, start.executor, observer, retentionEligible = start.retentionEligible).also { it.start() }
     }
     microphone.setReleaseRetry { session.retryCaptureRelease() }

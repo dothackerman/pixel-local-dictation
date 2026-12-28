@@ -9,7 +9,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
 class DictationRuntime(
-    private val variant: Variant,
+    val variant: Variant,
     private val decode: Executor,
     private val load: () -> Recognizer,
     private val segments: () -> Segmenter,

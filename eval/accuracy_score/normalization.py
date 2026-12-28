@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import re, unicodedata
+from decimal import Decimal
 
 NUM = {
     "de": dict(zwei=2, drei=3, vier=4, fünf=5, sechs=6, sieben=7, acht=8, neun=9, zehn=10, elf=11,
@@ -33,7 +34,8 @@ def _german_numbers():
     return out
 
 
-GERMAN_COMPOUNDS = _german_numbers()
+GERMAN_NUMBERS = _german_numbers()
+GERMAN_COMPOUNDS = dict(GERMAN_NUMBERS)
 
 GERMAN_COMPOUNDS.update({w + "ten": n for w, n in list(NUM["de"].items()) if 13 <= n <= 19 and not w.endswith("ten")})
 GERMAN_COMPOUNDS.update({w + "sten": n for w, n in list(GERMAN_COMPOUNDS.items()) if 20 < n <= 31 and not w.endswith("ten")})
@@ -74,6 +76,7 @@ def _english_numbers(words):
 UNITS = {"km": "kilometer", "kilometern": "kilometer", "ml": "milliliter", "millilitres": "milliliter",
          "milliliters": "milliliter", "g": "gramm", "fr": "franken", "litern": "liter", "litres": "liters"}
 CURRENCY = {"£": "pounds", "€": "euros"}
+CURRENCIES = (*CURRENCY.values(), "franken")
 
 
 def _accents(t):
@@ -94,18 +97,18 @@ def _years(words, lang):
         w = words[i]
         nxt = words[i + 1] if i + 1 < len(words) else ""
         nxt2 = words[i + 2] if i + 2 < len(words) else ""
-        if w == "2" and nxt in ("thousand", "tausend") and nxt2.isdigit() and len(nxt2) <= 2:
+        if w == "2" and nxt in ("thousand", "tausend") and nxt2.isdecimal() and len(nxt2) <= 2:
             out.append(str(2000 + int(nxt2))); i += 3
-        elif w == "2" and nxt in ("thousand", "tausend") and nxt2 == "and" and i + 3 < len(words) and words[i + 3].isdigit():
+        elif w == "2" and nxt in ("thousand", "tausend") and nxt2 == "and" and i + 3 < len(words) and words[i + 3].isdecimal():
             out.append(str(2000 + int(words[i + 3]))); i += 4
-        elif w == "20" and nxt.isdigit() and len(nxt) == 2 and 20 <= int(nxt) <= 99:
+        elif w == "20" and nxt.isdecimal() and len(nxt) == 2 and 20 <= int(nxt) <= 99:
             out.append("20" + nxt); i += 2
         else:
             out.append(w); i += 1
     return out
 
 
-def normalise(text, lang):
+def _spelled(text, lang):
     t = _accents(text.lower()).replace("ß", "ss")
     t = t.replace("&", " and " if lang == "en" else " und ")
     t = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", t)
@@ -117,7 +120,11 @@ def normalise(text, lang):
     t = re.sub(r"[^\w\s%]", " ", t)
     t = re.sub(r"(\d)([^\W\d])", r"\1 \2", t)
     words = [VARIANTS.get(w, w) for w in t.split()]
-    words = [UNITS.get(w, w) for w in words]
+    return [UNITS.get(w, w) for w in words]
+
+
+def normalise(text, lang):
+    words = _spelled(text, lang)
     if lang == "en":
         words = _english_numbers(words)
     else:
@@ -134,3 +141,39 @@ def normalise(text, lang):
         else:
             i += 1
     return words
+
+
+def _keeping_decimals(text, words_of):
+    protected = {}
+
+    def decimal(match):
+        if re.match(r'\s*(?:uhr\b|[ap]\.?\s?m\b)', text[match.end():], re.I):
+            return match[0]
+        key = 'zzdecimal' + 'z' * len(protected) + 'q'
+        protected[key] = format(Decimal(match[0].replace(',', '.')).normalize(), 'f')
+        return key
+
+    text = re.sub(r'(?<=[^\W\d_])(?=\d)', ' ', text)
+    text = re.sub(r'(?<=\d)[\u2019\x27](?=\d)', '', text)
+    text = re.sub(r'(\b\d+[.,]\d+)(?=[^\W\d_])', r'\1 ', text)
+    text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
+    text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + CURRENCY[m[1]], text)
+    return [protected.get(word, word) for word in words_of(text)]
+
+
+def spelled_words(text, language):
+    return _keeping_decimals(text, lambda kept: _spelled(kept, language))
+
+
+def transcript_words(text, language):
+    words = _keeping_decimals(text, lambda kept: normalise(kept, language))
+    result, i = [], 0
+    while i < len(words):
+        if (i + 2 < len(words) and words[i].isdecimal() and words[i + 1] in CURRENCIES
+                and words[i + 2].isdecimal() and 0 <= int(words[i + 2]) < 100):
+            result.extend((format(Decimal(words[i] + '.' + words[i + 2].zfill(2)).normalize(), 'f'), words[i + 1]))
+            i += 3
+        else:
+            result.append(words[i])
+            i += 1
+    return result

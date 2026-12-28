@@ -63,7 +63,8 @@ class AdmissibleManifestTest {
     }
 
     private fun refused(manifest: JSONObject) =
-        assertThrows(IllegalArgumentException::class.java) { ProvisionalBaseline.load(lab, manifest) }.message
+        assertThrows(IllegalArgumentException::class.java) { ProvisionalBaseline.load(lab, manifest) }
+            .let { (it as? ConfigurationRejected)?.detail ?: it.message }
 
     @Test fun aManifestMustNameTheIssueThatAdoptedIt() {
         for (decision in listOf("", "owner-said-so", "issue-", "#0")) {
@@ -95,7 +96,7 @@ class AdmissibleManifestTest {
 
     @Test fun anUnknownSchemaIsRefused() {
         assertEquals("unknown manifest schema", refused(provisioned { put("schema", 2) }))
-        assertEquals("variant schema 5 not supported, this app knows 4", refused(provisioned { variant().put("schema", 5) }))
+        assertEquals("unsupported variant schema: 5", refused(provisioned { variant().put("schema", 5) }))
     }
 
     @Test fun aWrongArtifactHashIsRefused() {

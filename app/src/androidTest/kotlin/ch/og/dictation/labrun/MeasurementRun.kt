@@ -1,5 +1,6 @@
 package ch.og.dictation.labrun
 
+import ch.og.dictation.diagnostics.LabFailure
 import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.ModelFiles
@@ -219,7 +220,7 @@ class MeasurementRun(private val context: Context, private val lab: File) {
             result.put("outcome", if (droppedEvents == 0) "complete" else "invalid-timeline")
         } catch (failure: Throwable) {
             result.put("outcome", "failed")
-            result.put("failure", failure.toString())
+            result.put("failure", LabFailure.text(failure))
             throw failure
         } finally {
             try {

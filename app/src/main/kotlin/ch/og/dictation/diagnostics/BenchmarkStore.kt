@@ -35,7 +35,7 @@ class BenchmarkStore(
         fun timestamp(now: Date = Date()): String =
             SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(now)
 
-        fun receipt(app: String?, pcm: ByteArray, result: TakeResult): String {
+        fun receipt(app: String?, pcm: ByteArray, result: TakeResult, recognizer: String?): String {
             fun ms(from: TracePhase, to: TracePhase): Long {
                 val start = result.eventsNs[from]
                 val end = result.eventsNs[to]
@@ -43,7 +43,7 @@ class BenchmarkStore(
             }
             return JSONObject()
                 .put("app", app)
-                .put("recognizer", "parakeet-v3-matmul8 sherpa-onnx-1.13.8")
+                .put("recognizer", recognizer ?: JSONObject.NULL)
                 .put("text", result.text ?: JSONObject.NULL)
                 .put("audioSeconds", pcm.size / 2.0 / SAMPLE_RATE)
                 .put("recordingMs", ms(TracePhase.CAPTURE_START, TracePhase.STOP_REQUESTED))

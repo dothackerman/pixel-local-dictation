@@ -3,6 +3,7 @@ import json
 
 SCHEMA = 4
 FAMILIES = ("parakeet",)
+FEEDS = (640, 512, 800)
 
 DEFAULT = {
     "schema": SCHEMA,

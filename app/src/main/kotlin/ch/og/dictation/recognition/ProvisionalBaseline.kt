@@ -38,12 +38,12 @@ class ProvisionalBaseline private constructor(private val root: File, private va
         require(ISSUE_REFERENCE.containsMatchIn(manifest.getString("decision"))) { "decision names no issue" }
         require(variant.cutting.minChunkS in MIN_CHUNK_SECONDS) { "cutting.min_chunk_s outside 3..20" }
         require(variant.decoding.maxActivePaths in BEAM_WIDTHS) { "decoding.max_active_paths outside 1..16" }
-        for ((setting, unchanged) in fixedSettings()) require(unchanged) { "$setting cannot be adopted" }
+        for ((setting, unchanged) in fixedSettings()) if (!unchanged) throw ConfigurationRejected("$setting cannot be adopted")
         require(manifest.getString("model_sha256") == ArtifactFiles.inventoryHash(modelArtifacts)) {
             "model_sha256 does not match the listed model files" }
         require(candidateA || (!variant.name.startsWith(CandidateA.NAME) &&
             manifest.getString("configuration_sha256") != CandidateA.CONFIGURATION)) { "only Candidate A may carry its identity" }
-        require(VOICE_ACTIVITY_MODEL in artifacts) { "manifest does not list $VOICE_ACTIVITY_MODEL" }
+        require(VOICE_ACTIVITY_MODEL in artifacts) { "manifest does not list silero_vad.onnx" }
         require(!variant.isDictionary || artifacts[variant.hotwords.file] == manifest.getString("dictionary_sha256"))
         for ((path, digest) in artifacts) { file(path); require(digest.matches(Regex("[a-f0-9]{64}"))) }
     }
@@ -75,7 +75,7 @@ class ProvisionalBaseline private constructor(private val root: File, private va
     fun verify(apk: File) {
         verified = false
         for ((relative, digest) in artifacts) require(file(relative).isFile && ArtifactFiles.hash(file(relative)) == digest) {
-            "provisional baseline artifact changed: $relative"
+            "provisional baseline artifact changed"
         }
         userDictionary?.verify()
         val models = modelDirectory.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.toSet()
@@ -125,9 +125,13 @@ class ProvisionalBaseline private constructor(private val root: File, private va
     }
 }
 
-sealed interface BaselineIdentity { fun json(): JSONObject }
+sealed interface BaselineIdentity {
+    fun json(): JSONObject
+    fun recognizedBy(variant: Variant): BaselineIdentity
+}
 
 private class Receipt(private val row: String) : BaselineIdentity {
     override fun json() = JSONObject(row)
+    override fun recognizedBy(variant: Variant) = Receipt(json().put("recognizer", variant.recognizerLabel).toString())
     override fun toString() = row
 }
