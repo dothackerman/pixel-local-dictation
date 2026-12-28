@@ -123,13 +123,16 @@ class CollectedTakeStore(
     fun moveEarlierRecordings() = synchronized(lock) {
         val left = earlier?.takeIf { it.isDirectory } ?: return
         dir.mkdirs()
-        val taken = dir.list().orEmpty().map(::takeName).toSet()
+        val here = dir.list().orEmpty().groupBy(::takeName)
         val moved = left.listFiles()?.groupBy { takeName(it.name) }?.map { (name, parts) ->
-            name !in taken && parts.sortedByDescending { it.extension }.all(::moveHere)
+            (name !in here || onlyTheAudioMoved(here.getValue(name), parts)) && parts.sortedByDescending { it.extension }.all(::moveHere)
         }
         left.delete()
         if (moved == null || false in moved) Diagnostics.log(LogEvent.EARLIER_RECORDING_NOT_MOVED)
     }
+
+    private fun onlyTheAudioMoved(here: List<String>, left: List<File>) =
+        here.singleOrNull()?.endsWith(".wav") == true && left.singleOrNull()?.extension == "json"
 
     private fun takeName(fileName: String) = fileName.substringBefore('.')
 
