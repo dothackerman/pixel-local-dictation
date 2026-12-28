@@ -25,10 +25,10 @@ class BatchStats:
     spot_checked: int
     spot_wrong: int
     review_seconds: float
-    mistral_minutes: float
-    mistral_cost: dict
-    mistral_unrecorded: int
-    mistral_unreported_seconds: float
+    hosted_minutes: float
+    hosted_cost: dict
+    hosted_unrecorded: int
+    hosted_unreported_seconds: float
     speeds: dict
     waiting: int
     left_out: int

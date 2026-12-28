@@ -4,7 +4,6 @@ import io
 import json
 import math
 import os
-import re
 import urllib.parse
 import uuid
 import wave
@@ -21,21 +20,22 @@ PROVIDER = 'mistral'
 ENDPOINT = 'https://openrouter.ai'
 PATH = '/api/v1/audio/transcriptions'
 TIMEOUT_SECONDS = 600
-ERROR_CODE = re.compile(r'[A-Za-z0-9_.-]{1,40}')
+ERROR_CODES = ('authentication_error', 'insufficient_credits', 'invalid_request_error', 'not_found_error',
+               'permission_error', 'rate_limit_exceeded', 'server_error', 'timeout', 'unsupported_parameter',
+               'unsupported_value')
 CURRENCY = 'USD'
 CONFIG = 'openrouter.json'
-FORMER_CONFIG = 'mistral.json'
 KEY_FILE = 'openrouter.key'
 KEY_VARIABLE = 'OPENROUTER_API_KEY'
 CONFIRMATIONS = ('prompt_logging_off', 'input_use_off')
-REFUSALS = (400, 401, 402, 403, 404)
+STOPPING_STATUSES = (401, 402, 404)
+TAKE_STATUSES = (400, 403)
+TAKE_REFUSALS_THAT_STOP = 2
 HELP = (f'also send the speech segments of each take not yet done to Mistral {MODEL} through OpenRouter: that audio '
         'leaves this laptop and goes to OpenRouter (US address), then Mistral. Every request names Mistral as the only '
         'provider with no fallback, demands zero data retention and denies data collection. Needs '
         f'corpus/{CONFIG} with "prompt_logging_off": true and "input_use_off": true, which confirm that both are off '
         f'in the privacy settings of the OpenRouter account, and the API key in {KEY_VARIABLE} or corpus/{KEY_FILE}.')
-FORMER_FLAG = (f'--mistral is gone: the hosted Reference model goes through OpenRouter, use --openrouter with '
-               f'corpus/{CONFIG}')
 
 
 class Refused(ValueError):
@@ -43,6 +43,14 @@ class Refused(ValueError):
 
 
 class CallFailed(Exception):
+    pass
+
+
+class Unreachable(CallFailed):
+    pass
+
+
+class TakeRefused(CallFailed):
     pass
 
 
@@ -136,8 +144,8 @@ class Voxtral:
         started = datetime.now(timezone.utc)
         self._started = started.isoformat(timespec='seconds')
         self._run_id = f'{started:%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}'
-        self.outage = None
-        self.refusal = None
+        self.stopped = None
+        self._refused_in_a_row = 0
 
     def transcribe(self, audio, language):
         body = _request(audio, language)
@@ -174,25 +182,33 @@ class Voxtral:
         usage = answer.get('usage')
         if isinstance(usage, dict):
             reported.update(usage)
-        if status != 200:
-            failure = f'HTTP {status}{self._error_code(answer)}'
-            if 500 <= status <= 599:
-                raise self._lost(failure)
-            if status in REFUSALS:
-                self.refusal = failure
-            raise CallFailed(failure)
-        return [Word(word, None, None) for word in _text(answer).split()]
+        if status != 200 or answer.get('error') is not None:
+            raise self._failed(status, _error_code(answer))
+        words = [Word(word, None, None) for word in _text(answer).split()]
+        self._refused_in_a_row = 0
+        return words
 
-    def _error_code(self, answer):
-        error = answer.get('error')
-        code = str(error.get('code', '')) if isinstance(error, dict) else ''
-        if not ERROR_CODE.fullmatch(code) or self._key in code:
-            return ''
-        return f', error code {code}'
+    def _failed(self, status, code):
+        failure = f'HTTP {status}'
+        if code is not None:
+            failure += f', error code {code}'
+        elif status == 200:
+            failure += ', error'
+        meant = code if status == 200 and type(code) is int else status
+        if meant == 408 or 500 <= meant <= 599:
+            return self._lost(failure)
+        if meant in STOPPING_STATUSES:
+            self.stopped = f'OpenRouter refused the call ({failure})'
+        if meant not in TAKE_STATUSES:
+            return CallFailed(failure)
+        self._refused_in_a_row += 1
+        if self._refused_in_a_row == TAKE_REFUSALS_THAT_STOP:
+            self.stopped = f'OpenRouter refused two calls in a row ({failure})'
+        return TakeRefused(failure)
 
     def _lost(self, reason):
-        self.outage = reason
-        return CallFailed(reason)
+        self.stopped = f'The hosted Reference model is unreachable through OpenRouter ({reason})'
+        return Unreachable(reason)
 
 
 def _post(url, headers, body):
@@ -269,6 +285,14 @@ def _object(content):
     return answer if isinstance(answer, dict) else {}
 
 
+def _error_code(answer):
+    error = answer.get('error')
+    code = error.get('code') if isinstance(error, dict) else None
+    if type(code) is int and 100 <= code <= 599:
+        return code
+    return code if isinstance(code, str) and code in ERROR_CODES else None
+
+
 def _text(answer):
     text = answer.get('text')
     if not isinstance(text, str):
@@ -277,10 +301,6 @@ def _text(answer):
 
 
 def _check(path):
-    former = path.with_name(FORMER_CONFIG)
-    if not path.exists() and former.exists():
-        raise Refused(f'{former} is not read: the hosted Reference model now goes through OpenRouter and needs '
-                      f'{path.name} beside it, with {_confirmed()}')
     try:
         config = json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(config, dict):
@@ -290,7 +310,3 @@ def _check(path):
     for name in CONFIRMATIONS:
         if config.get(name) is not True:
             raise Refused(f'{path.name} must set "{name}" to true')
-
-
-def _confirmed():
-    return ' and '.join(f'"{name}": true' for name in CONFIRMATIONS)

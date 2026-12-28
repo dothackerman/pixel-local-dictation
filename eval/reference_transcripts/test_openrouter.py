@@ -24,6 +24,7 @@ from reference_transcripts.test_run import (HALVES, CorpusWorkspace, DetectingMo
 
 CONFIG = {'prompt_logging_off': True, 'input_use_off': True}
 KEY = 'made-up-key-0123'
+UNREACHABLE = 'The hosted Reference model is unreachable through OpenRouter ({})'
 
 
 class Transport:
@@ -101,13 +102,6 @@ class GateTests(HostedWorkspace):
                 (self.folder / 'openrouter.json').write_bytes(content)
                 with self.assertRaisesRegex(openrouter.Refused, 'openrouter.json'):
                     self.open()
-
-    def test_a_config_of_the_former_mistral_path_is_refused_naming_the_new_file(self):
-        (self.folder / 'mistral.json').write_text(json.dumps(
-            {'training_opt_out': True, 'zero_data_retention_requested': True, **CONFIG}))
-        with self.assertRaisesRegex(openrouter.Refused, 'mistral.json is not read.*openrouter.json'):
-            self.open()
-
 
 class OnlyWayInTests(HostedWorkspace):
     def setUp(self):
@@ -264,9 +258,9 @@ class SenderTests(HostedWorkspace):
                     mock.patch('http.client.HTTPSConnection', http.client.HTTPConnection), \
                     self.assertRaises(openrouter.CallFailed) as failure:
                 model.transcribe(HALF_A_MINUTE, 'en')
-            ends.append((str(failure.exception), model.outage))
+            ends.append((str(failure.exception), model.stopped))
         server.join(5)
-        self.assertEqual([outage for _, outage in ends], [None] * 10)
+        self.assertEqual([stopped for _, stopped in ends if stopped and 'unreachable' in stopped], [])
         self.assertLessEqual({failed for failed, _ in ends}, {'HTTP 401', 'BrokenPipeError', 'ConnectionResetError'})
 
     def transcribe(self, **failures):
@@ -298,7 +292,7 @@ class SenderTests(HostedWorkspace):
             model = openrouter.open_model(self.folder, environ={'OPENROUTER_API_KEY': KEY})
             with self.assertRaises(openrouter.CallFailed) as failure:
                 model.transcribe(HALF_A_MINUTE, 'en')
-        self.outage = model.outage
+        self.stopped = model.stopped
         [record] = self.hosted_runs()
         return str(failure.exception), record['audio_minutes'], opened
 
@@ -314,7 +308,7 @@ class SenderTests(HostedWorkspace):
         failed, minutes, opened = self.transcribe(**failures)
         self.assertEqual(opened[0][-1], 'closed')
         self.hosted_runs_path().unlink()
-        return failed, minutes, self.outage
+        return failed, minutes, self.stopped
 
     def hosted_runs_path(self):
         [path] = (self.folder / 'owner/hosted_runs').glob('*.json')
@@ -324,18 +318,22 @@ class SenderTests(HostedWorkspace):
         for failure in (socket.gaierror(), ConnectionRefusedError(), TimeoutError()):
             with self.subTest(failure):
                 name = type(failure).__name__
-                self.assertEqual(self.ends_as(connect=failure), (f'not sent: {name}', 0, f'not sent: {name}'))
+                reason = f'not sent: {name}'
+                self.assertEqual(self.ends_as(connect=failure), (reason, 0, UNREACHABLE.format(reason)))
 
     def test_a_read_timeout_and_a_5xx_are_outages(self):
-        self.assertEqual(self.ends_as(response=TimeoutError()), ('TimeoutError', 0.5, 'TimeoutError'))
-        self.assertEqual(self.ends_as(status=200, body=TimeoutError()), ('TimeoutError', 0.5, 'TimeoutError'))
-        self.assertEqual(self.ends_as(status=503), ('HTTP 503', 0.5, 'HTTP 503'))
+        timed_out = ('TimeoutError', 0.5, UNREACHABLE.format('TimeoutError'))
+        self.assertEqual(self.ends_as(response=TimeoutError()), timed_out)
+        self.assertEqual(self.ends_as(status=200, body=TimeoutError()), timed_out)
+        self.assertEqual(self.ends_as(status=503), ('HTTP 503', 0.5, UNREACHABLE.format('HTTP 503')))
 
     def test_an_answer_that_arrives_although_sending_failed_decides(self):
         for sending in (BrokenPipeError(), ConnectionResetError(), TimeoutError()):
             with self.subTest(sending):
-                self.assertEqual(self.ends_as(request=sending, status=401), ('HTTP 401', 0.5, None))
-                self.assertEqual(self.ends_as(request=sending, status=502), ('HTTP 502', 0.5, 'HTTP 502'))
+                self.assertEqual(self.ends_as(request=sending, status=401),
+                                 ('HTTP 401', 0.5, 'OpenRouter refused the call (HTTP 401)'))
+                self.assertEqual(self.ends_as(request=sending, status=502),
+                                 ('HTTP 502', 0.5, UNREACHABLE.format('HTTP 502')))
 
     def test_a_failed_send_with_nothing_to_read_fails_that_call_and_is_no_outage(self):
         for sending in (BrokenPipeError(), ConnectionResetError(), TimeoutError()):
@@ -350,7 +348,8 @@ class SenderTests(HostedWorkspace):
                 self.assertEqual(self.ends_as(response=reading), (type(reading).__name__, 0.5, None))
 
     def test_the_status_of_an_answer_decides_even_when_its_body_is_cut_off(self):
-        self.assertEqual(self.ends_as(status=401, body=ConnectionResetError()), ('HTTP 401', 0.5, None))
+        self.assertEqual(self.ends_as(status=401, body=ConnectionResetError()),
+                         ('HTTP 401', 0.5, 'OpenRouter refused the call (HTTP 401)'))
         self.assertEqual(self.ends_as(status=200, body=http.client.IncompleteRead(b'')), ('IncompleteRead', 0.5, None))
 
 
@@ -549,6 +548,8 @@ def replaying(name):
 
 
 a_local_model, a_fallback_model = replaying('replayed-model'), replaying('Voxtral-Mini-3B-2507')
+FALLEN_BACK = ['replayed-model', 'Voxtral-Mini-3B-2507']
+ANSWERED = ['replayed-model', openrouter.MODEL]
 
 
 def unloadable():
@@ -620,7 +621,8 @@ class CommandTests(CorpusWorkspace):
         self.configure()
         self.add_takes('two')
         outages = [openrouter.NotSent('ConnectionRefusedError'), TimeoutError(), reply(status=500),
-                   reply(status=503), reply(status=599)]
+                   reply(status=503), reply(status=599),
+                   reply(status=408), reply(status=504), reply(status=524)]
         for outage in outages:
             with self.subTest(outage):
                 self.forget_outputs()
@@ -647,39 +649,119 @@ class CommandTests(CorpusWorkspace):
                 self.assertNotIn('unreachable', output)
                 self.assertNotIn('refused the call', output)
 
-    def test_a_refused_call_ends_the_hosted_calls_and_the_fallback_fills_the_hosted_slot(self):
+    def test_a_401_402_or_404_ends_the_hosted_calls_and_the_fallback_fills_the_hosted_slot(self):
         self.configure()
         self.add_takes('two')
-        for refused in (400, 401, 402, 403, 404):
+        for refused in (401, 402, 404):
             with self.subTest(refused):
                 self.forget_outputs()
                 send = Transport(reply(status=refused))
                 status, output = self.run_with_an_outage(send, fallback=a_fallback_model)
                 self.assertEqual((status, len(send.requests), self.loaded), (1, 1, ['cohere', 'voxtral-mini']))
-                self.assertEqual([list(take.state.model_outputs) for take in self.corpus.takes()],
-                                 [['replayed-model', 'Voxtral-Mini-3B-2507']] * 2)
+                self.assertEqual(self.voices(), {'one': FALLEN_BACK, 'two': FALLEN_BACK})
                 self.assertIn(f'OpenRouter refused the call (HTTP {refused}, error code {refused}): no further calls '
                               'in this run. Takes left without its output: 2.', output)
-                self.assertIn('Filling the hosted Voter slot with Voxtral-Mini-3B-2507 on this laptop', output)
                 self.assertNotIn('unreachable', output)
+
+    def voices(self):
+        return {take.id: list(take.state.model_outputs) for take in self.corpus.takes()}
+
+    def test_a_400_or_403_fails_that_take_alone_and_only_its_hosted_slot_goes_to_the_fallback(self):
+        self.configure()
+        self.add_takes('three', 'two')
+        for refused in (400, 403):
+            with self.subTest(refused):
+                self.forget_outputs()
+                send = Transport(reply(status=refused), reply(status=429), reply(), reply())
+                status, output = self.run_with_an_outage(send, fallback=a_fallback_model)
+                self.assertEqual((status, len(send.requests), self.loaded), (1, 4, ['cohere', 'voxtral-mini']))
+                self.assertEqual(self.voices(), {'one': FALLEN_BACK, 'three': ['replayed-model'], 'two': ANSWERED})
+                self.assertIn('Failed, rerun to retry: one (TakeRefused), three (CallFailed)', output)
+                self.assertNotIn('no further calls', output)
+
+    def test_two_refusals_in_a_row_end_the_hosted_calls(self):
+        self.configure()
+        self.add_takes('three', 'two')
+        send = Transport(reply(status=400), reply(status=403))
+        status, output = self.run_with_an_outage(send, fallback=a_fallback_model)
+        self.assertEqual((status, len(send.requests)), (1, 2))
+        self.assertEqual(self.voices(), {'one': FALLEN_BACK, 'three': FALLEN_BACK, 'two': FALLEN_BACK})
+        self.assertIn('OpenRouter refused two calls in a row (HTTP 403, error code 403): no further calls in this '
+                      'run. Takes left without its output: 3.', output)
+
+    def test_a_success_between_two_refusals_keeps_the_run_going(self):
+        self.configure()
+        self.add_takes('three', 'two')
+        send = Transport(reply(status=400), reply(), reply(status=400), reply(), reply())
+        _, output = self.run_with_an_outage(send, fallback=a_fallback_model)
+        self.assertEqual(len(send.requests), 5)
+        self.assertEqual(self.voices(), {'one': FALLEN_BACK, 'three': FALLEN_BACK, 'two': ANSWERED})
+        self.assertNotIn('no further calls', output)
+
+    def refused_twice_at_the_front(self):
+        self.configure()
+        self.add_takes('aaa', 'bbb', 'zzz')
+        self.run_with_an_outage(Transport(reply(status=400), reply(status=400)), fallback=a_fallback_model)
+
+    def test_takes_refused_before_do_not_block_the_others_on_a_rerun(self):
+        self.refused_twice_at_the_front()
+        send = Transport(*[reply()] * 4, reply(status=400), reply(status=400))
+        self.run_with_an_outage(send, fallback=a_fallback_model)
+        self.assertEqual(self.voices(), {'aaa': FALLEN_BACK, 'bbb': FALLEN_BACK,
+                                         'one': [*FALLEN_BACK, openrouter.MODEL],
+                                         'zzz': [*FALLEN_BACK, openrouter.MODEL]})
+
+    def test_the_takes_tried_least_often_are_sent_first(self):
+        self.refused_twice_at_the_front()
+        self.run_with_an_outage(
+            Transport(reply(status=429), reply(status=429), reply(status=400), reply(status=400)),
+            fallback=a_fallback_model)
+        self.run_with_an_outage(Transport(*[reply()] * 4, reply(status=400), reply(status=400)),
+                                fallback=a_fallback_model)
+        self.assertEqual([name for name, voices in self.voices().items() if openrouter.MODEL in voices],
+                         ['one', 'zzz'])
 
     def test_a_refusal_is_never_read_as_an_outage(self):
         self.configure()
         model = self.open_hosted(Transport(reply(status=402)))
         with self.assertRaises(openrouter.CallFailed):
             model.transcribe(PCM, 'en')
-        self.assertEqual((model.refusal, model.outage), ('HTTP 402, error code 402', None))
+        self.assertEqual(model.stopped, 'OpenRouter refused the call (HTTP 402, error code 402)')
 
-    def test_only_a_plain_error_code_is_repeated(self):
+    def failed_on(self, status, error):
+        model = self.open_hosted(Transport((status, json.dumps({'error': error}).encode())))
+        with self.assertRaises(openrouter.CallFailed) as failure:
+            model.transcribe(PCM, 'en')
+        return type(failure.exception), str(failure.exception), model.stopped
+
+    def test_a_200_that_holds_an_error_is_handled_as_that_error(self):
         self.configure()
-        for code, shown in (('unsupported_parameter', ', error code unsupported_parameter'), (None, ''),
-                            ('private words', ''), ('x' * 41, ''), (KEY, ''), (f'bad-{KEY}', ''), ({'a': KEY}, '')):
+        self.assertEqual(self.failed_on(200, {'code': 402}), (
+            openrouter.CallFailed, 'HTTP 200, error code 402',
+            'OpenRouter refused the call (HTTP 200, error code 402)'))
+        self.assertEqual(self.failed_on(200, {'code': 502}), (
+            openrouter.Unreachable, 'HTTP 200, error code 502', UNREACHABLE.format('HTTP 200, error code 502')))
+        self.assertEqual(self.failed_on(200, {'code': 400}),
+                         (openrouter.TakeRefused, 'HTTP 200, error code 400', None))
+        for error in ({'message': 'private words'}, 'private words', {'code': '402'}):
+            with self.subTest(error):
+                self.assertEqual(self.failed_on(200, error), (openrouter.CallFailed, 'HTTP 200, error', None))
+
+    def test_only_an_integer_code_or_a_listed_one_is_repeated(self):
+        self.configure()
+        cases = [('unsupported_parameter', ', error code unsupported_parameter'), (404, ', error code 404')]
+        cases += [(code, '') for code in ('words', 'private words', KEY, KEY[:8], '404', True, 10 ** 30, 4.5,
+                                          [404], {'a': KEY}, None)]
+        for code, shown in cases:
             with self.subTest(code):
-                error = {'message': 'private words'} if code is None else {'code': code, 'message': 'private words'}
-                model = self.open_hosted(Transport((400, json.dumps({'error': error}).encode())))
-                with self.assertRaises(openrouter.CallFailed) as failure:
-                    model.transcribe(PCM, 'en')
-                self.assertEqual(str(failure.exception), 'HTTP 400' + shown)
+                self.assertEqual(self.failed_on(429, {'code': code, 'message': 'private words'})[1],
+                                 'HTTP 429' + shown)
+        stored = [failure for record in self.hosted_runs() for failure in record['failures']]
+        self.assertEqual(set(stored), {'HTTP 429', 'HTTP 429, error code unsupported_parameter',
+                                       'HTTP 429, error code 404'})
+
+    def hosted_runs(self):
+        return [json.loads(path.read_text()) for path in (self.folder / 'owner/hosted_runs').glob('*.json')]
 
     def test_a_refused_run_asks_again_only_with_the_same_demand_and_language(self):
         self.configure()
@@ -811,13 +893,6 @@ class CommandTests(CorpusWorkspace):
             self.assertIn(stated, text)
         for gone in ('--mistral', 'EU', 'price_per_minute', 'MISTRAL_API_KEY'):
             self.assertNotIn(gone, text)
-
-    def test_the_former_flag_is_refused_naming_the_new_one_and_its_config(self):
-        self.configure()
-        send, errors = Transport(), io.StringIO()
-        hosted = functools.partial(openrouter.open_model, environ={'OPENROUTER_API_KEY': KEY}, send=send)
-        with mock.patch('sys.stderr', errors), self.assertRaises(SystemExit) as ended:
-            run.main(['--mistral'], corpus=self.folder, load=unused_segmenter, open_hosted=hosted)
-        self.assertEqual((ended.exception.code, send.requests, self.outputs()), (2, [], []))
-        self.assertIn('--mistral is gone', errors.getvalue())
-        self.assertIn('--openrouter with corpus/openrouter.json', errors.getvalue())
+        readme = (run.REPOSITORY / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('OpenRouter (US address), then Mistral', readme)
+        self.assertIn('denies data collection. The tool cannot check', readme)

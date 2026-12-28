@@ -3,9 +3,9 @@ from collections import Counter
 from owner_corpus import store
 
 
-def each_take(corpus, step):
+def each_take(corpus, step, take_ids=None):
     outcomes, failed = {}, []
-    for take_id in corpus.take_ids():
+    for take_id in corpus.take_ids() if take_ids is None else take_ids:
         try:
             outcomes[take_id] = step(corpus.take(take_id))
         except Exception as error:

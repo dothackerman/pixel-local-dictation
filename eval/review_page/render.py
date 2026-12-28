@@ -128,7 +128,7 @@ Review time counts while the page is visible, and stops after
 def _row(batch, target):
     name = 'not recorded' if batch.name is None else (
         f'{escape(batch.name)}, added {datetime.fromisoformat(batch.added):%Y-%m-%d %H:%M}')
-    cells = (str(batch.takes), _rate(batch), _spot_check(batch), _mistral(batch), _speeds(batch),
+    cells = (str(batch.takes), _rate(batch), _spot_check(batch), _hosted(batch), _speeds(batch),
              f'{clock_time(batch.review_seconds)} of {clock_time(target)} a week')
     return f'<tr><th scope="row">{name}</th>' + ''.join(f'<td>{cell}</td>' for cell in cells) + '</tr>\n'
 
@@ -146,15 +146,15 @@ def _spot_check(batch):
     return f'{batch.spot_checked} of {batch.spot_wanted} checked, {batch.spot_wrong} wrong'
 
 
-def _mistral(batch):
+def _hosted(batch):
     lines = []
-    if batch.mistral_minutes:
-        costs = ', '.join(f'{cost:.4f} {escape(currency)}' for currency, cost in batch.mistral_cost.items())
-        lines.append(f'{batch.mistral_minutes:.2f} min{", " if costs else ""}{costs}')
-    if batch.mistral_unreported_seconds:
-        lines.append(f'cost not reported for {batch.mistral_unreported_seconds:.0f} s')
-    if batch.mistral_unrecorded:
-        lines.append(f'cost not recorded for {batch.mistral_unrecorded}')
+    if batch.hosted_minutes:
+        costs = ', '.join(f'{cost:.4f} {escape(currency)}' for currency, cost in batch.hosted_cost.items())
+        lines.append(f'{batch.hosted_minutes:.2f} min{", " if costs else ""}{costs}')
+    if batch.hosted_unreported_seconds:
+        lines.append(f'cost not reported for {batch.hosted_unreported_seconds:.0f} s')
+    if batch.hosted_unrecorded:
+        lines.append(f'cost not recorded for {batch.hosted_unrecorded}')
     return '<br>'.join(lines) or 'nothing sent'
 
 

@@ -63,14 +63,14 @@ class StatsTests(StatsWorkspace):
         self.assertEqual(shown.count('of 20:00'), 2)
         self.assertNotIn('10:00', shown)
 
-    def test_mistral_minutes_and_cost_of_a_batch(self):
+    def test_hosted_minutes_and_cost_of_a_batch(self):
         cost = {'audio_minutes': 0.5, 'cost': 0.002, 'currency': 'USD'}
         self.stored('one', 'two', hosted_costs=[cost])
         self.stored('before', model_outputs={openrouter.MODEL: {'normalised': []}}, batch='b2')
         first, second = self.statistics().batches
-        self.assertEqual((first.mistral_minutes, first.mistral_cost, first.mistral_unrecorded),
+        self.assertEqual((first.hosted_minutes, first.hosted_cost, first.hosted_unrecorded),
                          (1.0, {'USD': 0.004}, 0))
-        self.assertEqual((second.mistral_minutes, second.mistral_cost, second.mistral_unrecorded), (0, {}, 1))
+        self.assertEqual((second.hosted_minutes, second.hosted_cost, second.hosted_unrecorded), (0, {}, 1))
 
     def test_a_batch_names_the_hosted_audio_whose_cost_was_not_reported(self):
         unreported = {'audio_minutes': 0.5, 'reported_seconds': None, 'cost': None, 'currency': 'USD',
@@ -79,7 +79,7 @@ class StatsTests(StatsWorkspace):
         self.stored('two', batch='b2', hosted_costs=[unreported, {**unreported, 'cost': 0.002,
                                                                  'unreported_seconds': 0}])
         statistics = self.statistics()
-        self.assertEqual([(batch.mistral_cost, batch.mistral_unreported_seconds) for batch in statistics.batches],
+        self.assertEqual([(batch.hosted_cost, batch.hosted_unreported_seconds) for batch in statistics.batches],
                          [({}, 30), ({'USD': 0.002}, 30)])
         shown = render.stats_page(statistics, 0)
         self.assertIn('0.50 min<br>cost not reported for 30 s', shown)
