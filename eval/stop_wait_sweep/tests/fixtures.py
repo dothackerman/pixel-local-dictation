@@ -175,7 +175,7 @@ class Fixture:
         self.manifest.write_text(json.dumps({'variant': golden['variant'], 'artifacts': pinned}))
         self.phone(rates={'parakeet-v3-fp32': 0.5})
 
-    def phone(self, rates, overhead=0.1, rows='takes', verified=None, name=None, fixed=0.0, takes=((10.0,),),
+    def phone(self, rates, overhead=0.1, rows='takes', verified=None, name=None, fixed=0.0, takes=((10.0,),) * 10,
               measured_late=(), **changes):
         lab = self.corpus / 'lab/phone-results'
         lab.mkdir(parents=True, exist_ok=True)

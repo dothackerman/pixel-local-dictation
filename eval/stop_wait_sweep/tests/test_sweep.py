@@ -72,7 +72,7 @@ class SweepTest(unittest.TestCase):
         self.assertEqual((0, None, None, 'phone-measured'), self.stop_wait(results, name, 'whole'))
 
     def test_the_phone_decode_time_is_a_fixed_part_per_chunk_and_a_part_per_audio_second(self):
-        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.5, takes=((2.0, 10.0), (4.0,)))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.5, takes=((2.0, 10.0), (4.0,)) * 4)
         results = self.run_sweep()
         found = self.row(results, 'parakeet-v3-fp32-beam8-dict-chunk20-t4')['stop_wait']
         self.assertAlmostEqual(0.5, found['fixed_s'])
@@ -85,40 +85,91 @@ class SweepTest(unittest.TestCase):
         return wait['fit'], round(wait['fixed_s'], 5), round(wait['rate'], 5)
 
     def test_times_that_would_fit_a_negative_rate_give_the_pooled_rate(self):
-        self.fixture.phone(rates={'parakeet-v3-fp32': -2.0}, fixed=44.3, takes=((20.0, 20.1, 20.2),))
-        self.assertEqual(('pooled rate', 0.0, 0.20398), self.fitted(self.run_sweep()))
+        self.fixture.phone(rates={'parakeet-v3-fp32': -0.1}, fixed=5.0, takes=((2.0,), (20.0,)) * 5)
+        self.assertEqual(('pooled rate', 0.0, 0.35455), self.fitted(self.run_sweep()))
 
     def test_times_that_would_fit_a_negative_fixed_part_are_fitted_through_the_origin(self):
-        self.fixture.phone(rates={'parakeet-v3-fp32': 0.5}, fixed=-1.0, takes=((4.0, 10.0),))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.5}, fixed=-1.0, takes=((4.0, 10.0),) * 5)
         self.assertEqual(('through the origin', 0.0, 0.37931), self.fitted(self.run_sweep()))
 
+    def test_two_parts_are_fitted_from_a_longest_chunk_one_and_a_half_times_the_shortest(self):
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=1.0, takes=((10.0, 14.0),) * 5)
+        self.assertEqual(('pooled rate', 0.0, 0.18333), self.fitted(self.run_sweep()))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=1.0, takes=((10.0, 15.0),) * 5)
+        self.assertEqual(('two parts', 1.0, 0.1), self.fitted(self.run_sweep()))
+
+    def test_fewer_than_ten_phone_chunks_are_no_phone_measurement_and_the_output_says_so(self):
+        self.fixture.phone(rates={'parakeet-v3-matmul8': 0.2})
+        name = 'parakeet-v3-fp32-beam8-dict-chunk20-t4'
+        for chunks, basis in ((9, 'without phone basis'), (10, 'phone-measured')):
+            self.fixture.phone(rates={'parakeet-v3-fp32': 0.5}, takes=((10.0,),) * chunks)
+            results = self.run_sweep('--models', 'parakeet-v3-fp32', 'parakeet-v3-matmul8')
+            self.assertEqual(basis, self.basis(results, name))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.0}, fixed=1.0, takes=((2.0,), (3.0,)))
+        results = self.run_sweep('--models', 'parakeet-v3-fp32', 'parakeet-v3-matmul8', '--min-chunk', '8', '20',
+                                 '--median-target', '100', '--p95-target', '100')
+        self.assertEqual([], [found for found in results['named'] if 'fp32' in found])
+        comment = (self.fixture.out / 'comment.md').read_text()
+        self.assertIn('2 Chunks in 1 runs, fewer than the 10 a decode time is fitted from: not phone-measured', comment)
+        self.assertIn('phone-measured from 10 Chunks on', comment)
+
+    def verdict(self):
+        comment = (self.fixture.out / 'comment.md').read_text()
+        return next(line for line in comment.splitlines() if line.startswith('Verdict:'))
+
+    def test_a_named_row_resting_on_chunks_outside_the_fitted_range_is_marked_in_the_verdict_line(self):
+        arguments = ('--min-chunk', '8', '20', '--median-target', '100', '--p95-target', '100')
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.0}, fixed=1.0, takes=((2.0,), (3.0,)) * 5)
+        [named] = self.run_sweep(*arguments)['named']
+        self.assertIn(f'{named} [estimates Chunks of 4.0 to 25.4 s, outside the fitted 2.0 to 3.0 s]', self.verdict())
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.5, takes=((2.0, 30.0),) * 5)
+        [named] = self.run_sweep(*arguments)['named']
+        self.assertIn(named, self.verdict())
+        self.assertNotIn('outside the fitted', self.verdict())
+
+    def test_estimates_shorter_than_every_fitted_chunk_are_outside_the_fitted_range(self):
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.5}, takes=((20.0, 30.0),) * 5)
+        wait = self.row(self.run_sweep(), 'parakeet-v3-fp32-beam8-dict-chunk20-t4')['stop_wait']
+        self.assertLess(wait['estimated_longest_s'], wait['fit_longest_s'])
+        self.assertTrue(wait['outside_fit'])
+
+    def test_each_configuration_prints_its_decode_time_once(self):
+        self.run_sweep()
+        lines = (self.fixture.out / 'comment.md').read_text().splitlines()
+        self.assertEqual(sum(line.startswith('### ') for line in lines),
+                         sum(line.startswith('- decode time') for line in lines))
+
+    def test_the_output_says_how_the_two_parts_are_fitted(self):
+        self.run_sweep()
+        self.assertIn('plain least squares (no outlier handling)', (self.fixture.out / 'comment.md').read_text())
+
     def test_chunks_of_nearly_one_length_give_the_pooled_rate_and_the_output_says_so(self):
-        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=1.0, takes=((10.0, 12.0),))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=1.0, takes=((10.0, 12.0),) * 5)
         self.assertEqual(('pooled rate', 0.0, 0.19091), self.fitted(self.run_sweep()))
         self.assertIn('0.00 s per Chunk + 0.191 s per audio second (pooled rate)',
                       (self.fixture.out / 'comment.md').read_text())
 
     def test_the_output_shows_what_was_fitted_and_marks_estimates_outside_it(self):
-        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.5, takes=((2.0, 10.0), (4.0,)))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.5, takes=((2.0, 10.0), (4.0,)) * 4)
         wait = self.row(self.run_sweep(), 'parakeet-v3-fp32-beam8-dict-chunk20-t4')['stop_wait']
-        self.assertEqual(('two parts', 3, 2.0, 10.0, True),
+        self.assertEqual(('two parts', 12, 2.0, 10.0, True),
                          tuple(wait[field] for field in ('fit', 'fit_chunks', 'fit_shortest_s', 'fit_longest_s',
                                                          'outside_fit')))
         comment = (self.fixture.out / 'comment.md').read_text()
-        self.assertIn('3 Chunks of 2.0 to 10.0 s', comment)
+        self.assertIn('12 Chunks of 2.0 to 10.0 s', comment)
         self.assertIn('estimates Chunks of 4.4 to 25.4 s, outside the fitted range', comment)
-        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.5, takes=((2.0, 30.0),))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.5, takes=((2.0, 30.0),) * 5)
         wait = self.row(self.run_sweep(), 'parakeet-v3-fp32-beam8-dict-chunk20-t4')['stop_wait']
         self.assertFalse(wait['outside_fit'])
         with open(self.fixture.out / 'ranking.csv', newline='') as source:
             found = next(row for row in csv.DictReader(source)
                          if row['name'] == 'parakeet-v3-fp32-beam8-dict-chunk20-t4')
-        self.assertEqual(('2', '2.0', '30.0', 'False'), tuple(found[field] for field in
+        self.assertEqual(('10', '2.0', '30.0', 'False'), tuple(found[field] for field in
                                                              ('fit_chunks', 'fit_shortest_s', 'fit_longest_s',
                                                               'outside_fit')))
 
     def test_a_configuration_with_the_same_encoder_is_scaled_by_the_laptop_ratio(self):
-        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.6, takes=((2.0, 10.0),))
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.1}, fixed=0.6, takes=((2.0, 10.0),) * 5)
         results = self.run_sweep('--beams', '4', '8', timed=True)
         row = self.row(results, 'parakeet-v3-fp32-beam4-dict-chunk20-t4')['stop_wait']
         self.assertEqual('extrapolated', row['basis'])
@@ -223,10 +274,10 @@ class SweepTest(unittest.TestCase):
 
     def test_each_run_is_back_tested_with_what_the_other_runs_gave(self):
         self.fixture.phone(rates={'parakeet-v3-fp32': 0.5})
-        self.fixture.phone(rates={'parakeet-v3-fp32': 1.0}, overhead=0.3, name='again')
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.9}, overhead=0.3, name='again')
         [found] = self.run_sweep()['back_test']
-        self.assertAlmostEqual(-5.2, found['all']['smallest_s'])
-        self.assertAlmostEqual(5.2, found['all']['largest_s'])
+        self.assertAlmostEqual(-4.2, found['all']['smallest_s'])
+        self.assertAlmostEqual(4.2, found['all']['largest_s'])
 
     def test_a_configuration_with_one_run_is_not_back_tested(self):
         [found] = self.run_sweep()['back_test']
@@ -236,7 +287,7 @@ class SweepTest(unittest.TestCase):
 
     def test_a_back_test_take_keeps_the_phones_chunk_times(self):
         for name in (None, 'again'):
-            self.fixture.phone(rates={'parakeet-v3-fp32': 2.0}, takes=((20.0, 10.0), (10.0,)), name=name)
+            self.fixture.phone(rates={'parakeet-v3-fp32': 2.0}, takes=((20.0, 10.0), (10.0,)) * 2, name=name)
         [found] = self.run_sweep()['back_test']
         self.assertAlmostEqual(0, found['all']['largest_s'])
 
@@ -254,6 +305,21 @@ class SweepTest(unittest.TestCase):
                       ' ratio 0.00 s per Chunk + 0.300 s per audio second, phone 0.00 s per Chunk + 0.500',
                       (self.fixture.out / 'comment.md').read_text())
 
+    def test_the_as_if_unmeasured_check_scales_only_from_the_same_encoder(self):
+        self.fixture.phone(rates={'var-A-enc8': 0.3})
+        results = self.run_sweep('--models', 'parakeet-v3-fp32', 'var-A-enc8', timed=True)
+        found = self.measured(results, 'var-A-enc8, beam 8, dictionary on, 4 threads')
+        self.assertEqual({'note': 'no other phone-measured configuration with its encoder'}, found['as_unmeasured'])
+
+    def test_the_as_if_unmeasured_check_marks_a_ratio_that_rests_on_an_unsteady_setting(self):
+        self.fixture.phone(rates={'parakeet-v3-fp32': 0.25}, name='beam4',
+                           decoding={'method': 'modified_beam_search', 'max_active_paths': 4})
+        mark = 'a setting of this ratio had timing repeats more than 10% apart'
+        for slow_loads, unsteady in (((2,), False), ((1, 11), True)):
+            results = self.run_sweep('--beams', '4', '8', timed=True, slow_loads=slow_loads)
+            self.assertEqual([unsteady] * 2, [found['as_unmeasured']['unsteady'] for found in results['back_test']])
+            self.assertEqual(2 if unsteady else 0, (self.fixture.out / 'comment.md').read_text().count(mark))
+
     def test_a_phone_setting_outside_the_grid_is_timed_back_tested_and_scaled_from(self):
         (self.fixture.corpus / 'lab/phone-results/parakeet-v3-fp32.json').unlink()
         for name in ('first', 'again'):
@@ -265,7 +331,7 @@ class SweepTest(unittest.TestCase):
         self.assertEqual('extrapolated', row['basis'])
         self.assertAlmostEqual(0.2 * 1.25 / 1.5, row['rate'])
         found = self.measured(results, 'parakeet-v3-matmul8, beam 8, dictionary on, 4 threads')
-        self.assertEqual(2, found['all']['count'])
+        self.assertEqual(20, found['all']['count'])
         self.assertEqual(1, self.measured(results, 'var-A-enc8, beam 8, dictionary on, 4 threads')['runs'])
         timed = {found['name'] for found in self.timing()['settings'].values()}
         self.assertTrue(any(name.startswith('phone-') for name in timed))
@@ -331,7 +397,10 @@ class SweepTest(unittest.TestCase):
             wait = self.row(results, 'var-A-enc8-beam8-dict-chunk20-t4')['stop_wait']
             return wait['basis'], wait['fixed_s'], wait['rate']
 
-        without_first_use = laptop_fit()
+        basis, fixed, rate = without_first_use = laptop_fit()
+        _, faster_fixed, faster_rate = laptop_fit(first_use=0.5)
+        self.assertAlmostEqual(fixed / 2, faster_fixed)
+        self.assertAlmostEqual(rate / 2, faster_rate)
         self.assertEqual(without_first_use, laptop_fit(first_use=2.0))
         self.assertIn('the first decode takes 2.00 times the second (median)',
                       (self.fixture.out / 'comment.md').read_text())

@@ -7,6 +7,7 @@ from stop_wait_sweep.stop_wait import Chunk, Cuts, Take
 
 RATE = 16000
 MODEL_SUFFIXES = ('.onnx', '.weights', 'tokens.txt')
+FEWEST_CHUNKS = 10
 Run = namedtuple('Run', 'key variant chunks overheads takes unreplayable')
 
 
@@ -40,7 +41,8 @@ class PhoneResults:
         self.overhead = median_overhead(found)
 
     def chunks(self, wanted):
-        return pooled(self.configurations.get(wanted, []))
+        found = pooled(self.configurations.get(wanted, []))
+        return found if len(found) >= FEWEST_CHUNKS else []
 
 
 def runs(folder, validate):
