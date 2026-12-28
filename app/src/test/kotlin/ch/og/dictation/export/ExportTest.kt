@@ -8,16 +8,20 @@ import ch.og.dictation.takerecord.TakeRecord
 import ch.og.dictation.takerecord.TakeRecordOutcome
 import ch.og.dictation.takerecord.TakeRecordStore
 import java.io.File
+import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 import org.junit.After
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -88,14 +92,31 @@ class ExportTest {
         assertEquals(emptyList<File>(), filesUnder(records))
     }
 
+    @Test fun aWaitingFileWhoseNameHasNoMonthIsNeverRemovedByAgeAndTheNextExportMovesIt() {
+        val waiting = File(records, "exporting").apply { mkdirs() }
+        val names = listOf("notes-2020-01.jsonl", "take-records-2020-13-8f14e45f-ceea-467a-9a36-dedd4bea2543.jsonl")
+        for (name in names) File(waiting, name).writeText("{\"a\":1}\n")
+        recordTake("2026-12-23T06:00:00Z")
+        assertEquals(names.toSet(), waiting.list()!!.toSet())
+        assertEquals(ExportOutcome.Moved(records = 3, takes = 0), export())
+        assertTrue(filesUnder(exportedRecords).map { it.name }.containsAll(names))
+    }
+
     @Test fun aWaitingRecordFileAnExportIsMovingIsNotRemovedUnderIt() {
         val waiting = File(records, "exporting").apply { mkdirs() }
         val moving = File(waiting, "take-records-2026-01-8f14e45f-ceea-467a-9a36-dedd4bea2543.jsonl")
         assertEquals(0, ProcessBuilder("mkfifo", moving.path).start().waitFor())
         val exportThread = Executors.newSingleThreadExecutor()
+        val writer = CompletableFuture<OutputStream>()
         try {
             val outcome = exportThread.submit(Callable { export() })
-            moving.outputStream().use { exportIsReading ->
+            thread(isDaemon = true) { writer.complete(moving.outputStream()) }
+            val opened = try {
+                writer.get(10, TimeUnit.SECONDS)
+            } catch (e: TimeoutException) {
+                throw AssertionError("aWaitingRecordFileAnExportIsMovingIsNotRemovedUnderIt: no Export opened the waiting file within 10 s", e)
+            }
+            opened.use { exportIsReading ->
                 recordTake("2026-12-23T06:00:00Z", HistoryIo.executor)
                 assertThrows(TimeoutException::class.java) { HistoryIo.executor.submit {}.get(300, TimeUnit.MILLISECONDS) }
                 assertTrue(moving.exists())
@@ -104,6 +125,7 @@ class ExportTest {
             assertEquals(ExportOutcome.Moved(records = 1, takes = 0), outcome.get(10, TimeUnit.SECONDS))
             assertEquals(listOf("{\"a\":1}\n"), exportedRecordTexts())
         } finally {
+            if (!writer.isDone && moving.exists()) RandomAccessFile(moving, "rw").use { writer.get(10, TimeUnit.SECONDS).close() }
             exportThread.shutdown()
         }
     }

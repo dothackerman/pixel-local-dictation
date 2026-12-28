@@ -170,6 +170,31 @@ class TakeRecordStoreTest {
         assertEquals("a record file is removed whole, at the shortest period: $periods", 1, periods.size)
     }
 
+    @Test fun aMonthFileSetAsideForExportKeepsItsMonthAndExpiresWithIt() {
+        monthFiles("2026-08", "2026-09")
+        assertEquals(2, setAsideRecordFiles(root).size)
+        takeAt("2026-12-23T06:00:00Z")
+        assertEquals(listOf("take-records-2026-09", "take-records-2026-12"),
+            setAsideRecordFiles(root).map { it.name.take("take-records-2026-09".length) }.sorted())
+    }
+
+    private fun unremovableWaiting(month: String) {
+        val file = File(root, "exporting/take-records-$month-8f14e45f-ceea-467a-9a36-dedd4bea2543.jsonl")
+        file.mkdirs()
+        File(file, "occupant").writeText("")
+    }
+
+    @Test fun aWaitingFileThatCannotBeRemovedIsReportedAndTheOtherRemovalsStillHappen() {
+        unremovableWaiting("2025-01")
+        unremovableWaiting("2025-02")
+        val removable = File(root, "exporting/take-records-2025-03-8f14e45f-ceea-467a-9a36-dedd4bea2543.jsonl")
+        removable.writeText("{}\n")
+        takeAt("2026-12-23T06:00:00Z")
+        assertEquals(2, removalFailures.size)
+        assertEquals(0, writeFailures.size)
+        assertFalse(removable.exists())
+    }
+
     @Test fun aRecordThatCannotBeWrittenIsReportedOnceAndThrowsNothing() {
         root.writeText("not a folder")
         takeAt("2026-12-23T06:00:00Z")

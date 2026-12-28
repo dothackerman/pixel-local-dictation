@@ -7,9 +7,7 @@ import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.storage.Storage
 import ch.og.dictation.storage.exportedCollectedTakes
 import ch.og.dictation.storage.exportedTakeRecords
-import ch.og.dictation.takerecord.recordFileMonth
-import ch.og.dictation.takerecord.waitingName
-import ch.og.dictation.takerecord.waitingRecordFolder
+import ch.og.dictation.takerecord.setAsideRecordFiles
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -43,13 +41,7 @@ class Export(private val storage: Storage, private val recordThread: ExecutorSer
 
     private fun moveRecords(to: File): Int {
         removeUnfinished(to)
-        val root = storage.takeRecordsRoot
-        val pending = waitingRecordFolder(root)
-        for (file in root.listFiles().orEmpty().filter { it.isFile && recordFileMonth(it.name) != null }) {
-            pending.mkdirs()
-            move(file, File(pending, waitingName(file)))
-        }
-        return pending.listFiles().orEmpty().sumOf { moveRecordFile(it, to) }
+        return setAsideRecordFiles(storage.takeRecordsRoot).sumOf { moveRecordFile(it, to) }
     }
 
     private fun moveRecordFile(file: File, to: File): Int {
