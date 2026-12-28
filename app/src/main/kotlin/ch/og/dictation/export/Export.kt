@@ -8,11 +8,12 @@ import ch.og.dictation.storage.Storage
 import ch.og.dictation.storage.exportedCollectedTakes
 import ch.og.dictation.storage.exportedTakeRecords
 import ch.og.dictation.takerecord.recordFileMonth
+import ch.og.dictation.takerecord.waitingName
+import ch.og.dictation.takerecord.waitingRecordFolder
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 
@@ -22,7 +23,6 @@ sealed interface ExportOutcome {
     data object Failed : ExportOutcome
 }
 
-private const val PENDING = "exporting"
 private const val UNFINISHED = ".part"
 private val PAIR = listOf("wav", "json")
 
@@ -44,10 +44,10 @@ class Export(private val storage: Storage, private val recordThread: ExecutorSer
     private fun moveRecords(to: File): Int {
         removeUnfinished(to)
         val root = storage.takeRecordsRoot
-        val pending = File(root, PENDING)
+        val pending = waitingRecordFolder(root)
         for (file in root.listFiles().orEmpty().filter { it.isFile && recordFileMonth(it.name) != null }) {
             pending.mkdirs()
-            move(file, File(pending, "${file.nameWithoutExtension}-${UUID.randomUUID()}.jsonl"))
+            move(file, File(pending, waitingName(file)))
         }
         return pending.listFiles().orEmpty().sumOf { moveRecordFile(it, to) }
     }

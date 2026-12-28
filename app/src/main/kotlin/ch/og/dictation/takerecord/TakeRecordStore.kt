@@ -8,6 +8,7 @@ import java.time.OffsetDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 import java.util.concurrent.Executor
 import org.json.JSONObject
 
@@ -15,6 +16,15 @@ private val MONTH_FILE = DateTimeFormatter.ofPattern("'take-records-'uuuu-MM'.js
 private val KEPT_MONTHS = TakeRecordField.entries.minOf { it.keptMonths }.toLong()
 
 fun recordFileMonth(name: String): YearMonth? = runCatching { YearMonth.parse(name, MONTH_FILE) }.getOrNull()
+
+private val WAITING_FILE = Regex("(take-records-.+)-[0-9a-f-]{36}\\.jsonl")
+
+fun waitingRecordFolder(root: File) = File(root, "exporting")
+
+fun waitingName(file: File) = "${file.nameWithoutExtension}-${UUID.randomUUID()}.jsonl"
+
+private fun waitingFileMonth(name: String): YearMonth? =
+    WAITING_FILE.matchEntire(name)?.let { recordFileMonth("${it.groupValues[1]}.jsonl") }
 
 class TakeRecordStore(
     private val root: File,
@@ -50,10 +60,16 @@ class TakeRecordStore(
     }
 
     private fun removeMonthsBefore(oldestKept: YearMonth) {
+        removeMonthsBefore(oldestKept, root, ::recordFileMonth)
+        val waiting = waitingRecordFolder(root)
+        if (waiting.exists()) removeMonthsBefore(oldestKept, waiting, ::waitingFileMonth)
+    }
+
+    private fun removeMonthsBefore(oldestKept: YearMonth, folder: File, monthOf: (String) -> YearMonth?) {
         try {
-            Files.newDirectoryStream(root.toPath()).use { files ->
+            Files.newDirectoryStream(folder.toPath()).use { files ->
                 for (file in files) {
-                    val month = recordFileMonth(file.fileName.toString()) ?: continue
+                    val month = monthOf(file.fileName.toString()) ?: continue
                     if (month >= oldestKept) continue
                     try { Files.delete(file) } catch (e: Exception) { onRemovalFailure(e) }
                 }

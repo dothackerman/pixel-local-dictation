@@ -2,11 +2,19 @@ package ch.og.dictation.export
 
 import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.collectedtake.CollectionGroup
+import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.storage.Storage
+import ch.og.dictation.takerecord.TakeRecord
+import ch.og.dictation.takerecord.TakeRecordOutcome
+import ch.og.dictation.takerecord.TakeRecordStore
 import java.io.File
 import java.nio.file.Files
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -45,6 +53,59 @@ class ExportTest {
         records.mkdirs()
         assertEquals(ExportOutcome.Empty, export())
         assertEquals(false, storage.exportRoot!!.exists())
+    }
+
+    private fun recordTake(instant: String, io: Executor = Executor { it.run() }) {
+        TakeRecordStore(records, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC), io,
+            onWriteFailure = { throw it },
+            onRemovalFailure = { throw it },
+        ).takeStarting().keep(TakeRecord(TakeRecordOutcome.STOP, inserted = true), null)
+    }
+
+    private fun failedExport() {
+        exportedRecords.parentFile!!.mkdirs()
+        exportedRecords.writeText("not a folder")
+        assertEquals(ExportOutcome.Failed, export())
+        exportedRecords.delete()
+    }
+
+    private fun recordTexts() = filesUnder(records).map { it.readText() }
+
+    @Test fun aWaitingRecordFileOfAMonthBeforeTheRetentionIsRemovedWhenATakeIsRecorded() {
+        recordFile("2026-01", "{\"a\":1}\n")
+        failedExport()
+        assertEquals(listOf("{\"a\":1}\n"), recordTexts())
+        recordTake("2026-12-23T06:00:00Z")
+        assertEquals(listOf("take-records-2026-12.jsonl"), filesUnder(records).map { it.name })
+    }
+
+    @Test fun aWaitingRecordFileWithinTheRetentionStaysAndTheNextExportDeliversIt() {
+        recordFile("2026-09", "{\"a\":1}\n")
+        failedExport()
+        recordTake("2026-12-23T06:00:00Z")
+        assertEquals(ExportOutcome.Moved(records = 2, takes = 0), export())
+        assertTrue("{\"a\":1}\n" in exportedRecordTexts())
+        assertEquals(emptyList<File>(), filesUnder(records))
+    }
+
+    @Test fun aWaitingRecordFileAnExportIsMovingIsNotRemovedUnderIt() {
+        val waiting = File(records, "exporting").apply { mkdirs() }
+        val moving = File(waiting, "take-records-2026-01-8f14e45f-ceea-467a-9a36-dedd4bea2543.jsonl")
+        assertEquals(0, ProcessBuilder("mkfifo", moving.path).start().waitFor())
+        val exportThread = Executors.newSingleThreadExecutor()
+        try {
+            val outcome = exportThread.submit(Callable { export() })
+            moving.outputStream().use { exportIsReading ->
+                recordTake("2026-12-23T06:00:00Z", HistoryIo.executor)
+                assertThrows(TimeoutException::class.java) { HistoryIo.executor.submit {}.get(300, TimeUnit.MILLISECONDS) }
+                assertTrue(moving.exists())
+                exportIsReading.write("{\"a\":1}\n".toByteArray())
+            }
+            assertEquals(ExportOutcome.Moved(records = 1, takes = 0), outcome.get(10, TimeUnit.SECONDS))
+            assertEquals(listOf("{\"a\":1}\n"), exportedRecordTexts())
+        } finally {
+            exportThread.shutdown()
+        }
     }
 
     @Test fun aTornLastLineIsNotExported() {
