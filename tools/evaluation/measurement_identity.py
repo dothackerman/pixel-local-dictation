@@ -2,6 +2,7 @@
 import hashlib
 import csv
 import json
+import zipfile
 from pathlib import Path
 
 BASELINE_REFERENCE_PATH = "corpus/references/baseline-v1.json"
@@ -17,6 +18,12 @@ def sha(path):
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def native_digest(apk):
+    with zipfile.ZipFile(apk) as archive:
+        return digest({name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()
+                       if name.startswith('lib/') and name.endswith('.so')})
 
 
 def files(paths):

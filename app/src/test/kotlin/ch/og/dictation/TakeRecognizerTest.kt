@@ -74,7 +74,7 @@ class TakeRecognizerTest {
     @Test fun aTakeKeepsItsLabelWhenADictionaryRefreshSwapsTheRuntime() {
         val variants = ArrayDeque(listOf(Variant.HISTORICAL_INT8, Variant(model = "refreshed")))
         val lab = folder.newFolder("lab").also { File(it, "issue11-dictionary.txt").writeText("Original\n") }
-        val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+        val manifest = JSONObject(candidateAManifest())
         val baseline = requireNotNull(ProvisionalBaseline.load(lab, manifest))
         val runtimes = object : Engine.Runtimes {
             override fun build(dictionary: DictionarySnapshot) = runtime(variants.removeFirst()) to baseline

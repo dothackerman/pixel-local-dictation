@@ -1,5 +1,6 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.candidateAManifest
 import java.io.File
 import java.nio.file.Files
 import org.json.JSONObject
@@ -7,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProvisionalBaselineTest {
-    private fun manifest() = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+    private fun manifest() = JSONObject(candidateAManifest())
 
     @Test fun normalSelectionMatchesTheAcceptedReplayAndIgnoresLabLiveSelection() {
         val lab = Files.createTempDirectory("baseline").toFile()

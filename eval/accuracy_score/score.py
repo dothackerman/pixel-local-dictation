@@ -267,8 +267,10 @@ def score_guard_report(report, references, dictionary=(), control=None):
     return [totals[key] for key in sorted(totals)]
 
 
-def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):
-    margin(max_word_rise)
+GUARD_COUNTS = ('errors', 'meaning_changing_errors', 'listed_errors')
+
+
+def guard_totals(report, control, references, dictionary=(), *, clip_references=None):
     dictionary = tuple(dictionary)
     clip_references = clip_references or {}
     if not clip_references and (report.get('guard') or control.get('guard')):
@@ -285,7 +287,7 @@ def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_wo
         counts = Counter()
         for prefix, hypothesis in (('', text), ('control_', control_text)):
             scored = score_text(reference, hypothesis, language, dictionary)
-            for field in ('errors', 'meaning_changing_errors'):
+            for field in GUARD_COUNTS:
                 counts[prefix + field] += scored[field]
         return language, counts
 
@@ -295,10 +297,20 @@ def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_wo
     for feed in sorted({feed for _, feed in runs}):
         for language, counts in [*(value for key, value in takes.items() if key[1] == feed), *public]:
             totals.setdefault((language, feed), Counter()).update(counts)
+    return totals
+
+
+def _worse(counts, max_word_rise):
+    meaning_worse = counts['meaning_changing_errors'] > counts['control_meaning_changing_errors']
+    words_worse = counts['errors'] * 100 > counts['control_errors'] * (100 + max_word_rise)
+    return meaning_worse, words_worse
+
+
+def guard_rows(totals, max_word_rise):
+    margin(max_word_rise)
     verdicts = {}
     for (language, feed), counts in sorted(totals.items()):
-        meaning_worse = counts['meaning_changing_errors'] > counts['control_meaning_changing_errors']
-        words_worse = counts['errors'] * 100 > counts['control_errors'] * (100 + max_word_rise)
+        meaning_worse, words_worse = _worse(counts, max_word_rise)
         reason = (f"feed {feed}: meaning-changing errors {counts['meaning_changing_errors']} "
                   f"vs {counts['control_meaning_changing_errors']}{' (worse)' if meaning_worse else ''}, "
                   f"word errors {counts['errors']} vs {counts['control_errors']}"
@@ -308,6 +320,27 @@ def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_wo
         if meaning_worse or words_worse:
             row['admissible'] = 'no'
     return [dict(row, reason='; '.join(row['reason'])) for row in verdicts.values()]
+
+
+def near_miss(totals, max_word_rise):
+    failing = []
+    for (language, feed), counts in sorted(totals.items()):
+        worse = _worse(counts, max_word_rise)
+        for field, failed in zip(('meaning_changing_errors', 'errors'), worse):
+            if not failed:
+                continue
+            control = [found['control_' + field] for (other, _), found in totals.items() if other == language]
+            if counts[field] - counts['control_' + field] > max(control) - min(control):
+                return []
+            failing.append(dict(language=language, feed=feed, count=field, errors=counts[field],
+                                control=counts['control_' + field], control_spread=max(control) - min(control)))
+    return failing
+
+
+def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):
+    margin(max_word_rise)
+    totals = guard_totals(report, control, references, dictionary, clip_references=clip_references)
+    return guard_rows(totals, max_word_rise)
 
 
 def prepare_dictionary(terms, *, names=()):

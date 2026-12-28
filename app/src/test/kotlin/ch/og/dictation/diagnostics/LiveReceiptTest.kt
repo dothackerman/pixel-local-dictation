@@ -1,8 +1,8 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.candidateAManifest
 import ch.og.dictation.recognition.ProvisionalBaseline
 import ch.og.dictation.recognition.Variant
-import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,7 +15,7 @@ class LiveReceiptTest {
 
     @Test fun theIdentityCarriesTheLabelOfTheVariantItsTakeCaptured() {
         lab.newFile("issue11-dictionary.txt").writeText("Original\n")
-        val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+        val manifest = JSONObject(candidateAManifest())
         val baseline = requireNotNull(ProvisionalBaseline.load(lab.root, manifest)).receipt()
 
         val identity = LiveReceipt(Variant.HISTORICAL_INT8) { baseline }.read()!!.json()

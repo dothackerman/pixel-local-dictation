@@ -80,7 +80,7 @@ class DictionaryRuntimeUpdateTest {
 
     @Before fun placeTheEngine() {
         val lab = File(app.cacheDir, "synthetic-lab")
-        val manifest = JSONObject(app.resources.openRawResource(R.raw.candidate_a).bufferedReader().use { it.readText() })
+        val manifest = JSONObject(candidateAManifest())
         val list = manifest.getJSONObject("variant").getJSONObject("hotwords").getString("file")
         val artifacts = manifest.getJSONObject("artifacts")
         for (path in artifacts.keys().asSequence().toList()) {
@@ -93,7 +93,7 @@ class DictionaryRuntimeUpdateTest {
             zip.putNextEntry(ZipEntry("lib/arm64-v8a/runtime.so")); zip.write(byteArrayOf(1, 2, 3)); zip.closeEntry()
         }
         manifest.put("runtime_sha256", ArtifactFiles.inventoryHash(mapOf("lib/arm64-v8a/runtime.so" to ArtifactFiles.hash(byteArrayOf(1, 2, 3)))))
-        runtimes = FakeRuntimes(lab, manifest, apk)
+        runtimes = FakeRuntimes(lab, manifest.asSynthetic(), apk)
         scope = app.overrideWiring { wiring ->
             wiring.with(engine = Engine({ DictionaryStore(wiring.storage.dictionaryRoot, File(lab, list)) }, { true }, runtimes))
         }
@@ -131,7 +131,7 @@ class DictionaryRuntimeUpdateTest {
         }
         val old = engine.runtime()
         engine.warmUp().get(10, TimeUnit.SECONDS)
-        assertEquals("candidate-a-stream-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
+        assertEquals("synthetic-stream-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
         val take = engine.openTake { runtime, _ -> runtime.open(capture, output, direct).also { it.start() } }
         try {
             assertEquals(listOf(original), runtimes.built)
@@ -144,7 +144,7 @@ class DictionaryRuntimeUpdateTest {
             assertNotSame(old, updated)
             assertSame(updated, engine.runtime())
             val receipt = requireNotNull(engine.liveReceipt())
-            assertEquals("candidate-a-user-dictionary", receipt.getString("baseline"))
+            assertEquals("synthetic-user-dictionary", receipt.getString("baseline"))
             assertTrue(receipt.getBoolean("verified"))
             assertEquals(saved.sha256, receipt.getString("dictionary_sha256"))
             assertThrows("the replaced runtime opens no further take", IllegalStateException::class.java) { old.open(capture, output, direct) }
@@ -159,7 +159,7 @@ class DictionaryRuntimeUpdateTest {
             val empty = engine.saveDictionary(removed, emptyList()).get(10, TimeUnit.SECONDS)
             assertTrue(empty.entries.isEmpty())
             assertEquals(listOf(original, saved, edited, removed, empty), runtimes.built)
-            assertEquals("candidate-a-user-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
+            assertEquals("synthetic-user-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
             assertSame(engine.runtime(), engine.runtime())
             assertEquals(empty, engine.dictionaryStore().read())
         } finally { if (take.active) take.cancel() }

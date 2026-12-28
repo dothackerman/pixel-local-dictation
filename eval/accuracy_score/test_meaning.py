@@ -546,6 +546,16 @@ def in_german(value):
     return german_compound(value) + ('s' if value % 100 == 1 else '')
 
 
+class ReferenceWithoutLowerCaseTests(unittest.TestCase):
+    def test_a_reference_written_wholly_in_capitals_gives_no_name_evidence(self):
+        found = meaning.changes('THE BLUE CAT SAT ON THE MAT', 'the blue bat sat on the mat', 'en', set())
+        self.assertEqual(set(), found.names)
+
+    def test_numbers_negations_and_listed_terms_still_count_in_it(self):
+        found = meaning.changes('DO NOT SEND SEVEN CATS TO SAXBY', 'do send six cats to sax bee', 'en', {'saxby'})
+        self.assertEqual((1, 1, 1), tuple(len(rows) for rows in found))
+
+
 class ValueOracleTests(unittest.TestCase):
     RENDERERS = {'en': in_english, 'de': in_german}
     CARRIERS = {'en': 'we saw {} birds today', 'de': 'wir sahen {} vögel heute'}

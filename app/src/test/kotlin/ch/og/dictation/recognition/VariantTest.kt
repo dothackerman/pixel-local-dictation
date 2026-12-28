@@ -1,6 +1,6 @@
 package ch.og.dictation.recognition
 
-import java.io.File
+import ch.og.dictation.candidateAManifest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -41,7 +41,7 @@ class VariantTest {
     }
 
     @Test fun candidateAsLabelIsPinned() {
-        val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+        val manifest = JSONObject(candidateAManifest())
         assertEquals("parakeet-v3-fp32 family=parakeet decoding=modified_beam_search beam=8 dictionary=1.5 sherpa-onnx-1.13.8 fingerprint=71e515d7",
             Variant.parse(manifest.getJSONObject("variant")).recognizerLabel)
     }

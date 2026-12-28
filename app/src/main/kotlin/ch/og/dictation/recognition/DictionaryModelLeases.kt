@@ -15,10 +15,10 @@ class DictionaryModelLeases {
         if (verified == null) baseline.verify(apk) else baseline.verifyWithLoadedModel(verified)
         val current = model ?: load().also { model = it; acceptance = baseline; loads++ }
         references++
-        return Lease(current, dictionary.entries.joinToString("\n"))
+        return Lease(current, dictionary.entries.joinToString("\n").takeIf { baseline.variant.isDictionary })
     }
 
-    inner class Lease(private val current: SherpaRecognizer, private val terms: String) : Recognizer {
+    inner class Lease(private val current: SherpaRecognizer, private val terms: String?) : Recognizer {
         private var released = false
         override fun transcribe(samples: FloatArray): String {
             check(!released)

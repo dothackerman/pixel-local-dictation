@@ -1,5 +1,6 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.candidateAManifest
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeResult
 import ch.og.dictation.recognition.BaselineIdentity
@@ -30,7 +31,7 @@ class StartupTraceFileTest {
 
     private fun identity(root: File): BaselineIdentity {
         File(root, "issue11-dictionary.txt").writeText("synthetic term")
-        val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+        val manifest = JSONObject(candidateAManifest())
         return ProvisionalBaseline.load(root, manifest)!!.receipt()
     }
 

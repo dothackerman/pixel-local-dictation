@@ -20,6 +20,7 @@ enum class LogEvent(val level: LogLevel) {
     AUTHORITY_RETURNED(LogLevel.INFO),
     MODEL_LOADED(LogLevel.INFO),
     MODEL_LOAD_FAILED(LogLevel.ERROR),
+    MANIFEST_NOT_USABLE(LogLevel.ERROR),
     CHUNK_DECODED(LogLevel.INFO),
     COLLECTED_TAKE_SAVED(LogLevel.INFO),
     COLLECTED_TAKE_SAVE_FAILED(LogLevel.ERROR),

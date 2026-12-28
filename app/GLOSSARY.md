@@ -31,6 +31,10 @@ The model stage that turns sound features into a description of the speech; the 
 **Candidate A**:
 Parakeet v3 FP32 on CPU, beam 8, **Dictionary** score 1.5; the owner-selected provisional baseline since 2026-10-27.
 
+**Adopted configuration**:
+The configuration release runs.
+_Avoid_: setting, baseline
+
 **Historical control**:
 The selective INT8 Parakeet pipeline with greedy decoding that the app shipped before **Candidate A**.
 _Avoid_: old default, INT8 baseline

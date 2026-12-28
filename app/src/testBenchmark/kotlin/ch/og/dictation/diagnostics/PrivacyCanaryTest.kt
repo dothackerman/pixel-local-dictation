@@ -1,5 +1,7 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.asSynthetic
+import ch.og.dictation.candidateAManifest
 import ch.og.dictation.R
 import ch.og.dictation.TakeBench
 import ch.og.dictation.dictionary.DictionarySnapshot
@@ -63,7 +65,7 @@ class PrivacyCanaryTest {
     }
 
     private fun baseline(dictionary: DictionarySnapshot): ProvisionalBaseline {
-        val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+        val manifest = JSONObject(candidateAManifest())
         val artifacts = manifest.getJSONObject("artifacts")
         for (path in artifacts.keys()) {
             val file = File(root, path)
@@ -72,6 +74,7 @@ class PrivacyCanaryTest {
             artifacts.put(path, ArtifactFiles.hash(file))
         }
         manifest.put("dictionary_sha256", artifacts.getString("issue11-dictionary.txt"))
+        manifest.asSynthetic()
         return ProvisionalBaseline.load(root, manifest, dictionary)!!
     }
 

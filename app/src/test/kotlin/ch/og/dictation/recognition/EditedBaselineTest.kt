@@ -1,6 +1,8 @@
 package ch.og.dictation.recognition
 
 import ch.og.dictation.dictionary.DictionaryStore
+import ch.og.dictation.asSynthetic
+import ch.og.dictation.candidateAManifest
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
@@ -13,7 +15,7 @@ class EditedBaselineTest {
     @Test fun userRevisionHasSeparateIdentityAndStillVerifiesEveryAcceptedArtifact() {
         val root = Files.createTempDirectory("edited-baseline").toFile()
         try {
-            val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+            val manifest = JSONObject(candidateAManifest())
             val artifacts = manifest.getJSONObject("artifacts")
             for (path in artifacts.keys()) {
                 val file = File(root, path)
@@ -27,6 +29,7 @@ class EditedBaselineTest {
                 zip.putNextEntry(ZipEntry("lib/arm64-v8a/runtime.so")); zip.write(byteArrayOf(1, 2, 3)); zip.closeEntry()
             }
             manifest.put("runtime_sha256", ArtifactFiles.inventoryHash(mapOf("lib/arm64-v8a/runtime.so" to ArtifactFiles.hash(byteArrayOf(1, 2, 3)))))
+            manifest.asSynthetic()
             val store = DictionaryStore(File(root, "user"), File(root, "issue11-dictionary.txt"))
             val changed = store.prepare(listOf("Bärlauch", "English phrase"))
             val selected = ProvisionalBaseline.load(root, manifest, changed)!!
@@ -34,7 +37,7 @@ class EditedBaselineTest {
             val receipt = selected.receipt().json()
             assertTrue(receipt.getBoolean("verified"))
             assertFalse(receipt.getBoolean("accuracy_validated"))
-            assertEquals("candidate-a-user-dictionary", receipt.getString("baseline"))
+            assertEquals("synthetic-user-dictionary", receipt.getString("baseline"))
             assertEquals(changed.sha256, receipt.getString("dictionary_sha256"))
             assertEquals(manifest.getString("dictionary_sha256"), receipt.getString("tested_dictionary_sha256"))
             val edited = ArtifactFiles.inventoryHash(mapOf(

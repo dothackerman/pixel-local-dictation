@@ -1,5 +1,6 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.candidateAManifest
 import ch.og.dictation.dictionary.DictionaryStore
 import java.io.File
 import java.nio.file.Files
@@ -19,7 +20,7 @@ class ReceiptBytesTest {
     @Test fun candidateAIdentityKeepsItsBytes() {
         val root = Files.createTempDirectory("receipt-bytes").toFile()
         try {
-            val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+            val manifest = JSONObject(candidateAManifest())
             File(root, "issue11-dictionary.txt").writeText("Original\n")
             val store = DictionaryStore(File(root, "user"), File(root, "issue11-dictionary.txt"))
             val stream = ProvisionalBaseline.load(root, manifest)!!
