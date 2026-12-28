@@ -58,7 +58,7 @@ def pending(corpus):
 
 
 def auto_accepted(take):
-    return take.state.reference_transcript is not None and not decisions(take, DecisionKind.REVIEW)
+    return take.settled and not decisions(take, DecisionKind.REVIEW)
 
 
 def decisions(take, kind):
@@ -78,10 +78,10 @@ def _spot_checks(takes):
 
 
 def shown_take(corpus, take_id):
-    state = corpus.take(take_id).state
-    if state.reference_transcript is not None:
-        return ShownTake(DecisionKind.SPOT_CHECK, [AgreedText(state.reference_transcript)], [])
-    queued = review.restore(state.review)
+    take = corpus.take(take_id)
+    if take.settled:
+        return ShownTake(DecisionKind.SPOT_CHECK, [AgreedText(take.state.reference_transcript)], [])
+    queued = review.restore(take.state.review)
     parts = [_preselected_first(part) if isinstance(part, DisputedSlot) else part for part in queued.parts]
     return ShownTake(DecisionKind.REVIEW, parts, queued.reasons)
 

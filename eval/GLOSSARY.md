@@ -56,5 +56,5 @@ An edit that changes what was said, whether or not it is a word error: a negatio
 _Avoid_: critical error, semantic error
 
 **Accuracy guard**:
-The verdict whether a run is admissible against a control on the same audio. A language passes only if, at every **Feed size**, it has no more **Meaning-changing errors** than the control and its word errors are at most a stated relative margin worse; the public clips count at each **Feed size**.
+The verdict whether a run is admissible against a control on the same audio. A language passes only if, at every **Feed size**, it has no more **Meaning-changing errors** than the control and its word errors are at most a stated relative margin worse; the public clips count at each **Feed size** until the guard runs on the **Owner corpus**, which then replaces them.
 _Avoid_: gate, threshold
