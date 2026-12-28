@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.wiring
 import ch.og.dictation.diagnostics.BenchmarkStore
 import ch.og.dictation.diagnostics.RotationTrace
@@ -48,7 +49,8 @@ class GuidedVisitTest {
             if (!dir.exists()) emptyMap() else requireNotNull(dir.listFiles()).associate { it.name to (it.length() to it.lastModified()) }
         while (true) {
             val step = progress.current ?: break
-            val run = UUID.randomUUID().toString()
+            val runId = OpaqueId.random()
+            val run = runId.toString()
             val traceCase = step.traceCase
             HistoryIo.executor.submit {}.get()
             val history = context.wiring.storage.historyRoot
@@ -57,7 +59,7 @@ class GuidedVisitTest {
             val beforeBenchmark = inventory(benchmark)
             var traceComplete = false
             try {
-                if (traceCase != null) RotationTrace.beginProbe(traceCase, run, step.traceMinutes.toLong())
+                if (traceCase != null) RotationTrace.beginProbe(traceCase, runId, step.traceMinutes.toLong())
                 val finished = show(Intent(context, RotationProbeActivity::class.java).putExtra("step", step.id)
                     .putExtra("position", steps.indexOf(step) + 1).putExtra("stepCount", steps.size),
                     (step.traceMinutes + 5).toLong().coerceAtLeast(30))

@@ -19,7 +19,8 @@ val signingProblem: String? = when {
     else -> null
 }
 
-val runtimeAar = file("libs/sherpa-onnx-1.13.8.aar")
+val sherpaOnnxVersion = "1.13.8"
+val runtimeAar = file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
 
 android {
     namespace = "ch.og.dictation"
@@ -33,7 +34,9 @@ android {
         versionName = "0.3.0"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SHERPA_ONNX_VERSION", "\"$sherpaOnnxVersion\"")
     }
+    buildFeatures { buildConfig = true }
     signingConfigs {
         create("release") {
             if (signingProblem == null) {

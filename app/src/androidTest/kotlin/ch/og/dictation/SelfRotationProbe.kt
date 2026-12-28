@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.diagnostics.LabReceipts
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
@@ -9,7 +10,6 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
@@ -56,8 +56,9 @@ class SelfRotationProbe(private val instrumentation: Instrumentation) {
         }
         val futo = currentIme()
         check(isFuto(futo)) { "current keyboard must be FUTO before the probe (${keys.selection()})" }
-        val run = UUID.randomUUID().toString()
-        RotationTrace.beginProbe(case, run)
+        val runId = OpaqueId.random()
+        val run = runId.toString()
+        RotationTrace.beginProbe(case, runId)
         val marks = RotationTrace(traceFile)
         val polling = AtomicBoolean(true)
         val audio = context.getSystemService(AudioManager::class.java)

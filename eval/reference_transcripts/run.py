@@ -169,7 +169,7 @@ def _run_take(corpus, take, segmenter, meter, language):
 
 def _scored_words(words, language):
     text = ' '.join(word.text for word in words)
-    return score.normalise(text, language, drop_fillers=True)
+    return score.transcript_words(text, language, drop_fillers=True)
 
 
 def _normalised(words, language):

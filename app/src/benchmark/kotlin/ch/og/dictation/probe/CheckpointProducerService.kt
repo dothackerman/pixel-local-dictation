@@ -1,5 +1,6 @@
 package ch.og.dictation.probe
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.storage.testHistoryRoot
 import ch.og.dictation.wiring
 import ch.og.dictation.history.HistoryIo
@@ -91,8 +92,8 @@ class CheckpointProducerService : Service() {
             val laterFailure = CountDownLatch(1)
             val zeroBoundary = CountDownLatch(1)
             val timeline = TimelineObserver { event ->
-                if (event.phase == "checkpointDurable") readyCheckpoint.countDown()
-                if (event.phase == "checkpointFailed") laterFailure.countDown()
+                if (event.phase == TracePhase.CHECKPOINT_DURABLE) readyCheckpoint.countDown()
+                if (event.phase == TracePhase.CHECKPOINT_FAILED) laterFailure.countDown()
             }
             applicationContext.wiring.engine.warmUp().get(10, TimeUnit.MINUTES)
             val direct = Executor { it.run() }

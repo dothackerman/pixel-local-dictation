@@ -1,5 +1,6 @@
 package ch.og.dictation.labrun
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.SAMPLE_RATE
 import ch.og.dictation.take.TakeCapture
@@ -42,7 +43,7 @@ fun replaySession(
                 val remaining = due - System.nanoTime()
                 if (remaining > 0) TimeUnit.NANOSECONDS.sleep(remaining)
             }
-            timeline?.emit(TimelineEvent("feedStart", samples = end - offset, scheduledNs = if (paced) due else null))
+            timeline?.emit(TimelineEvent(TracePhase.FEED_START, samples = end - offset, scheduledNs = if (paced) due else null))
             accept(audio.copyOfRange(offset, end))
         }
         delivery.submit { session.stop() }.get(10, TimeUnit.MINUTES)

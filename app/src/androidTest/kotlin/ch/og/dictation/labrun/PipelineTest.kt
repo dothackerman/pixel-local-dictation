@@ -1,5 +1,6 @@
 package ch.og.dictation.labrun
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.wiring
 import ch.og.dictation.recognition.Engine
 import ch.og.dictation.take.TakeOutcome
@@ -43,7 +44,7 @@ class PipelineTest {
                 "${text.split(Regex("\\s+")).size} words")
             assertTrue("empty transcript for ${f.name}", text.isNotBlank())
             out.put(JSONObject().put("file", f.name).put("text", text).put("previews", previews.size)
-                .put("finishMs", (result.eventsNs.getValue("finalReady") - result.eventsNs.getValue("stopRequested")) / 1e6))
+                .put("finishMs", (result.eventsNs.getValue(TracePhase.FINAL_READY) - result.eventsNs.getValue(TracePhase.STOP_REQUESTED)) / 1e6))
         }
         File(lab, "pipeline.json").writeText(JSONObject().put("takes", out)
             .put("timingProtocol", "dictation-session-replay-v1").put("editor", "simulated").toString(2))

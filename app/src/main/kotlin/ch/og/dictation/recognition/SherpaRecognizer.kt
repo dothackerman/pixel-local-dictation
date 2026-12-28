@@ -1,16 +1,15 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.diagnostics.Diagnostics
+import ch.og.dictation.diagnostics.LogEvent
+import ch.og.dictation.diagnostics.LogFact
+import ch.og.dictation.diagnostics.LogKey
 import android.os.Process
 import android.os.SystemClock
-import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 
-private const val TAG = "Recognizer"
-
-class SherpaRecognizer(
-    private val recognizer: OfflineRecognizer, private val label: String,
-) : Recognizer {
+class SherpaRecognizer(private val recognizer: OfflineRecognizer) : Recognizer {
     companion object {
         fun parakeet(v: Variant, m: ModelFiles, hotwordsPath: String = "", perStreamDictionary: Boolean = false): SherpaRecognizer {
             val config = OfflineRecognizerConfig()
@@ -30,14 +29,15 @@ class SherpaRecognizer(
                 config.modelConfig.modelingUnit = "bpe"
                 config.modelConfig.bpeVocab = m.suffixed(".vocab")
             }
-            return load(config, m, "parakeet")
+            return load(config, m)
         }
 
-        private fun load(config: OfflineRecognizerConfig, m: ModelFiles, label: String): SherpaRecognizer {
+        private fun load(config: OfflineRecognizerConfig, m: ModelFiles): SherpaRecognizer {
             val started = SystemClock.elapsedRealtime()
             val rec = OfflineRecognizer(m.assets, config)
-            Log.i(TAG, "$label loaded in ${SystemClock.elapsedRealtime() - started} ms, pid ${Process.myPid()}")
-            return SherpaRecognizer(rec, label)
+            Diagnostics.log(LogEvent.MODEL_LOADED,
+                LogFact(LogKey.DURATION_MS, SystemClock.elapsedRealtime() - started), LogFact(LogKey.PID, Process.myPid()))
+            return SherpaRecognizer(rec)
         }
     }
 
@@ -52,8 +52,8 @@ class SherpaRecognizer(
             recognizer.decode(stream)
             val result = recognizer.getResult(stream)
             val text = result.text
-            Log.i(TAG, "%s decoded %.1f s in %d ms, pid %d".format(
-                label, samples.size / SAMPLE_RATE.toDouble(), SystemClock.elapsedRealtime() - started, Process.myPid()))
+            Diagnostics.log(LogEvent.CHUNK_DECODED, LogFact(LogKey.AUDIO_MS, samples.size * 1000L / SAMPLE_RATE),
+                LogFact(LogKey.DURATION_MS, SystemClock.elapsedRealtime() - started), LogFact(LogKey.PID, Process.myPid()))
             return text
         } finally {
             stream.release()

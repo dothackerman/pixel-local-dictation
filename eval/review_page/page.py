@@ -154,4 +154,4 @@ def _decide(corpus, take_id, form, seconds, at):
 
 
 def _words(text, language):
-    return score.normalise(text, language, drop_fillers=True)
+    return score.transcript_words(text, language, drop_fillers=True)

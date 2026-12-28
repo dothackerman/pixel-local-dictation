@@ -1,5 +1,6 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.BuildConfig
 import org.json.JSONObject
 
 data class Variant(
@@ -25,6 +26,27 @@ data class Variant(
 
     val isDictionary: Boolean get() = hotwords.file.isNotEmpty()
 
+    val recognizerLabel: String get() {
+        val beam = decoding.maxActivePaths.takeIf { decoding.method == "modified_beam_search" } ?: "none"
+        val dictionary = hotwords.score.takeIf { isDictionary } ?: "none"
+        return "$model family=$family decoding=${decoding.method} beam=$beam dictionary=$dictionary " +
+            "sherpa-onnx-${BuildConfig.SHERPA_ONNX_VERSION} fingerprint=$fingerprint"
+    }
+
+    private val fingerprint: String get() {
+        val fields = listOf(
+            name, description, family, model, threads,
+            runtime.modelArena, runtime.modelPattern,
+            decoding.method, decoding.maxActivePaths, decoding.blankPenalty.toBits(),
+            hotwords.file, hotwords.score.toBits(),
+            cutting.minChunkS.toBits(), cutting.padS.toBits(), cutting.minSilenceS.toBits(),
+            cutting.minSpeechS.toBits(), cutting.vadMaxSpeechS.toBits(), cutting.maxChunkS.toBits(),
+            post.swissSs, post.seamCapitalize, post.skipSilentChunks,
+        )
+        val rendering = fields.joinToString("") { "${it.toString().length}:$it" }
+        return ArtifactFiles.hash(rendering.toByteArray()).take(8)
+    }
+
     companion object {
         const val SCHEMA = 4
         val HISTORICAL_INT8 = Variant()
@@ -47,7 +69,7 @@ data class Variant(
         fun parse(o: JSONObject): Variant {
             checkKeys(o, "")
             for (section in KEYS.keys.filter { it.isNotEmpty() }) {
-                if (o.has(section)) require(o.opt(section) is JSONObject) { "$section must be an object" }
+                if (o.has(section) && o.opt(section) !is JSONObject) reject("variant section is not an object: $section")
                 o.optJSONObject(section)?.let { checkKeys(it, section) }
             }
             val legacyDefaults = mapOf(
@@ -61,19 +83,19 @@ data class Variant(
                 for ((key, expected) in defaults) if (obj.has(key)) {
                     val actual = obj.get(key)
                     val matches = if (actual is Number && expected is Number) actual.toDouble() == expected.toDouble() else actual == expected
-                    require(matches) { "$section.$key is a retired setting" }
+                    if (!matches) reject("retired variant setting: $section.$key")
                 }
             }
             val schema = o.optInt("schema", SCHEMA)
-            require(schema in 1..SCHEMA) { "variant schema $schema not supported, this app knows $SCHEMA" }
+            if (schema !in 1..SCHEMA) reject("unsupported variant schema: $schema")
             val rt = o.optJSONObject("runtime") ?: JSONObject()
             fun runtimeBool(key: String): Boolean {
                 if (!rt.has(key)) return key != "profile"
-                require(rt.get(key) is Boolean) { "runtime.$key must be boolean" }
+                if (rt.get(key) !is Boolean) reject("variant setting must be boolean: runtime.$key")
                 return rt.getBoolean(key)
             }
             for (key in listOf("lid_arena", "lid_pattern", "profile")) {
-                require(runtimeBool(key) == (key != "profile")) { "runtime.$key is a retired setting" }
+                if (runtimeBool(key) != (key != "profile")) reject("retired variant setting: runtime.$key")
             }
             val d = o.optJSONObject("decoding") ?: JSONObject()
             val h = o.optJSONObject("hotwords") ?: JSONObject()
@@ -103,14 +125,19 @@ data class Variant(
             return v
         }
 
+        private fun reject(detail: String): Nothing = throw ConfigurationRejected(detail)
+
         private fun checkKeys(o: JSONObject, section: String) {
             val unknown = o.keys().asSequence().filter { it !in KEYS.getValue(section) }.toList()
-            require(unknown.isEmpty()) { "unknown variant keys (the schema is closed): ${unknown.joinToString()}" }
+            if (unknown.isNotEmpty()) {
+                val named = unknown.joinToString { if (section.isEmpty()) it else "$section.$it" }
+                reject("unknown variant key: $named")
+            }
         }
     }
 
     private fun validate() {
-        require(family in FAMILIES) { "family must be one of $FAMILIES" }
+        require(family in FAMILIES) { "variant family not supported" }
         require(threads in 1..8) { "threads must be 1..8" }
         require(decoding.method in setOf("greedy_search", "modified_beam_search")) { "decoding.method" }
         require(decoding.maxActivePaths in 1..32) { "decoding.max_active_paths must be 1..32" }

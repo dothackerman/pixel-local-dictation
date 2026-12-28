@@ -227,7 +227,7 @@ def _number(words, language):
         and all(text.startswith(core) for _, text, core in words[1:])
     if not spelled or not unbroken:
         return None
-    value = score.normalise(' '.join(cores), language)
+    value = score.transcript_words(' '.join(cores), language)
     return value[0] if len(value) == 1 and value[0].isdigit() else None
 
 

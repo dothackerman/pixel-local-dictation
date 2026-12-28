@@ -1,5 +1,6 @@
 package ch.og.dictation.take
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.recognition.Chunk
 import ch.og.dictation.recognition.Recognizer
 import ch.og.dictation.recognition.Segmenter
@@ -10,11 +11,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 data class TimelineEvent(
-    val phase: String, val ns: Long = System.nanoTime(), val chunkId: Int? = null,
+    val phase: TracePhase, val ns: Long = System.nanoTime(), val chunkId: Int? = null,
     val samples: Int? = null, val active: Boolean? = null, val queued: Int? = null,
     val scheduledNs: Long? = null, val language: String? = null, val fallback: Boolean? = null,
     val sampleStart: Long? = null, val sampleEnd: Long? = null, val revision: Long? = null,
-    val fixtureId: String? = null,
 )
 
 fun interface TimelineObserver { fun record(event: TimelineEvent) }
@@ -47,7 +47,7 @@ class TakeTranscriber(
     private val deliveredChunk = AtomicInteger(-1)
     private var usablePreview = false
 
-    fun timelineSnapshot(phase: String, scheduledNs: Long? = null) = synchronized(stateLock) {
+    fun timelineSnapshot(phase: TracePhase, scheduledNs: Long? = null) = synchronized(stateLock) {
         timeline?.emit(TimelineEvent(phase, active = active, queued = queued, scheduledNs = scheduledNs))
     }
 
@@ -58,35 +58,40 @@ class TakeTranscriber(
     }
 
     fun finish(onDone: (Result<String>) -> Unit) {
-        timelineSnapshot("finishCall")
-        timeline?.emit(TimelineEvent("flushStart"))
+        timelineSnapshot(TracePhase.FINISH_CALL)
+        timeline?.emit(TimelineEvent(TracePhase.FLUSH_START))
         for (c in segmenter.flush()) submit(c)
-        timeline?.emit(TimelineEvent("flushEnd"))
-        enqueue("finish", null) {
-            timelineSnapshot("finishDrain")
+        timeline?.emit(TimelineEvent(TracePhase.FLUSH_END))
+        enqueue(Work.FINISH, null) {
+            timelineSnapshot(TracePhase.FINISH_DRAIN)
             if (cancelled) return@enqueue
             val result = failure?.let { Result.failure(it) } ?: Result.success(written(joinChunks(texts, post.seamCapitalize)))
-            deliver.execute { if (!cancelled) { timeline?.emit(TimelineEvent("finalCallback")); onDone(result) } }
+            deliver.execute { if (!cancelled) { timeline?.emit(TimelineEvent(TracePhase.FINAL_CALLBACK)); onDone(result) } }
         }
     }
 
     fun cancel() { cancelled = true }
 
-    private fun enqueue(kind: String, id: Int?, work: () -> Unit) {
+    private enum class Work(val enqueued: TracePhase, val started: TracePhase, val ended: TracePhase) {
+        CHUNK(TracePhase.CHUNK_ENQUEUE, TracePhase.CHUNK_WORKER_START, TracePhase.CHUNK_WORKER_END),
+        FINISH(TracePhase.FINISH_ENQUEUE, TracePhase.FINISH_WORKER_START, TracePhase.FINISH_WORKER_END),
+    }
+
+    private fun enqueue(kind: Work, id: Int?, work: () -> Unit) {
         if (timeline == null) { decodeQueue.execute(work); return }
         synchronized(stateLock) {
             queued++
-            timeline?.emit(TimelineEvent("${kind}Enqueue", chunkId = id, active = active, queued = queued))
+            timeline?.emit(TimelineEvent(kind.enqueued, chunkId = id, active = active, queued = queued))
         }
         val started = AtomicBoolean(false)
         try {
             decodeQueue.execute {
                 started.set(true)
                 synchronized(stateLock) { queued--; active = true }
-                timeline?.emit(TimelineEvent("${kind}WorkerStart", chunkId = id))
+                timeline?.emit(TimelineEvent(kind.started, chunkId = id))
                 try { work() } finally {
                     synchronized(stateLock) { active = false }
-                    timeline?.emit(TimelineEvent("${kind}WorkerEnd", chunkId = id))
+                    timeline?.emit(TimelineEvent(kind.ended, chunkId = id))
                 }
             }
         } catch (e: Throwable) {
@@ -100,22 +105,22 @@ class TakeTranscriber(
         val start = chunk.startSample ?: fallbackChunkEnd
         val end = chunk.endSample ?: (start + chunk.samples.size)
         fallbackChunkEnd = maxOf(fallbackChunkEnd, end)
-        timeline?.emit(TimelineEvent("chunkReady", chunkId = id, samples = chunk.samples.size, sampleStart = start, sampleEnd = end))
-        enqueue("chunk", id) {
+        timeline?.emit(TimelineEvent(TracePhase.CHUNK_READY, chunkId = id, samples = chunk.samples.size, sampleStart = start, sampleEnd = end))
+        enqueue(Work.CHUNK, id) {
             if (cancelled || failure != null) return@enqueue
             if (post.skipSilentChunks && !chunk.speech) return@enqueue
             try {
                 val rec = recognizer()
-                if (!begun) { begun = true; timeline?.emit(TimelineEvent("firstClosedChunkGate", chunkId = id, samples = chunk.samples.size)); rec.beginTake(chunk.samples) }
-                timeline?.emit(TimelineEvent("recognitionStart", chunkId = id, samples = chunk.samples.size))
+                if (!begun) { begun = true; timeline?.emit(TimelineEvent(TracePhase.FIRST_CLOSED_CHUNK_GATE, chunkId = id, samples = chunk.samples.size)); rec.beginTake(chunk.samples) }
+                timeline?.emit(TimelineEvent(TracePhase.RECOGNITION_START, chunkId = id, samples = chunk.samples.size))
                 val text = try { rec.transcribe(chunk.samples).trim() }
-                    finally { timeline?.emit(TimelineEvent("recognitionEnd", chunkId = id, samples = chunk.samples.size)) }
+                    finally { timeline?.emit(TimelineEvent(TracePhase.RECOGNITION_END, chunkId = id, samples = chunk.samples.size)) }
                 if (text.isEmpty()) return@enqueue
                 texts.add(text)
                 val joined = written(joinChunks(texts, post.seamCapitalize))
                 deliver.execute { if (!cancelled && deliveredChunk.getAndUpdate { previous -> maxOf(previous, id) } < id) {
-                    timeline?.emit(TimelineEvent("chunkRecognized", chunkId = id, sampleStart = start))
-                    if (!usablePreview) { usablePreview = true; timeline?.emit(TimelineEvent("firstUsablePreview", chunkId = id)) }
+                    timeline?.emit(TimelineEvent(TracePhase.CHUNK_RECOGNIZED, chunkId = id, sampleStart = start))
+                    if (!usablePreview) { usablePreview = true; timeline?.emit(TimelineEvent(TracePhase.FIRST_USABLE_PREVIEW, chunkId = id)) }
                     onPreview(joined)
                     onTimedPreview?.invoke(joined, end)
                 } }

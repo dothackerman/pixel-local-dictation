@@ -60,7 +60,7 @@ DATE = re.compile('|'.join((
 
 
 def content_reasons(text, language, dictionary):
-    words = score.normalise(text, language)
+    words = score.transcript_words(text, language)
     found = set()
     if not score.listed_words(dictionary, language).isdisjoint(words):
         found.add(Reason.DICTIONARY)

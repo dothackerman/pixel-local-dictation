@@ -1,5 +1,6 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.take.TimelineEvent
 import ch.og.dictation.take.TimelineObserver
 import ch.og.dictation.take.emit
@@ -13,10 +14,10 @@ object Pipeline {
 
     fun recognizer(v: Variant, model: ModelFiles, hotwordsPath: String = "", timeline: TimelineObserver? = null): Recognizer {
         fun buildAsr(build: () -> SherpaRecognizer): SherpaRecognizer {
-            timeline?.emit(TimelineEvent("asrLoadStart"))
+            timeline?.emit(TimelineEvent(TracePhase.ASR_LOAD_START))
             val recognizer = try { build() }
-                finally { timeline?.emit(TimelineEvent("asrLoadEnd")) }
-            timeline?.emit(TimelineEvent("asrReady"))
+                finally { timeline?.emit(TimelineEvent(TracePhase.ASR_LOAD_END)) }
+            timeline?.emit(TimelineEvent(TracePhase.ASR_READY))
             return recognizer
         }
         val inner: Recognizer = buildAsr { SherpaRecognizer.parakeet(v, model, hotwordsPath) }

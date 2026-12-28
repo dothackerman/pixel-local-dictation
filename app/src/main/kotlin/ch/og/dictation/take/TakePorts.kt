@@ -1,6 +1,7 @@
 package ch.og.dictation.take
 
 import ch.og.dictation.audio.RecordingFeedback
+import ch.og.dictation.diagnostics.LogEvent
 import ch.og.dictation.history.HistoryNotice
 import ch.og.dictation.history.HistoryStore
 import ch.og.dictation.history.HistoryTakeOutput
@@ -26,7 +27,7 @@ interface TakeScheduler {
     fun post(action: Runnable)
     fun postDelayed(delayMs: Long, action: Runnable): Cancellable
     val executor: Executor
-    fun checkThread(what: String)
+    fun checkThread()
 }
 
 fun interface TakeOpener {
@@ -51,7 +52,9 @@ class OpenedTake(
 )
 
 interface TakeReceipt {
-    object None : TakeReceipt
+    val recognizerLabel: String?
+
+    object None : TakeReceipt { override val recognizerLabel: String? = null }
 }
 
 fun attachHistory(
@@ -80,7 +83,5 @@ interface RotationCounter {
 }
 
 interface TakeLog {
-    fun info(message: String)
-    fun warn(message: String)
-    fun error(message: String)
+    fun record(event: LogEvent, failure: Throwable? = null)
 }

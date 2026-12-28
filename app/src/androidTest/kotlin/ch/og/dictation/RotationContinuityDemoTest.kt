@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.diagnostics.OpaqueId
 import ch.og.dictation.diagnostics.LabReceipts
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.diagnostics.RotationEvent
@@ -16,7 +17,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
@@ -102,8 +102,9 @@ class RotationContinuityDemoTest {
         val starts = AtomicInteger()
         val samplesRead = AtomicInteger()
         val wiring = context.overrideWiring { it.with(recorderFactory = { Recorder { FixtureInput(audio, starts, samplesRead) } }) }
-        val run = UUID.randomUUID().toString()
-        RotationTrace.beginProbe(case, run, recordRecognition = true)
+        val runId = OpaqueId.random()
+        val run = runId.toString()
+        RotationTrace.beginProbe(case, runId, recordRecognition = true)
         val marks = RotationTrace(traceFile)
         var passed = false
         try {

@@ -1,6 +1,9 @@
 package ch.og.dictation.recognition
 
+import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -35,6 +38,36 @@ class VariantTest {
         assertEquals(true, v.isDictionary)
         assertEquals(true, v.post.skipSilentChunks)
         assertEquals(Variant.HISTORICAL_INT8, Variant.parse("""{"schema": 1}"""))
+    }
+
+    @Test fun candidateAsLabelIsPinned() {
+        val manifest = JSONObject(File("src/main/res/raw/candidate_a.json").readText())
+        assertEquals("parakeet-v3-fp32 family=parakeet decoding=modified_beam_search beam=8 dictionary=1.5 sherpa-onnx-1.13.8 fingerprint=71e515d7",
+            Variant.parse(manifest.getJSONObject("variant")).recognizerLabel)
+    }
+
+    @Test fun variantsThatDifferOnlyInThreadsCarryDifferentLabels() {
+        assertNotEquals(Variant(threads = 4).recognizerLabel, Variant(threads = 2).recognizerLabel)
+        assertEquals(Variant(threads = 2).recognizerLabel, Variant(threads = 2).recognizerLabel)
+    }
+
+    @Test fun aDifferenceInAnyOneFieldChangesTheLabel() {
+        val base = Variant()
+        val others = with(base) {
+            listOf(
+                copy(name = "x"), copy(description = "x"), copy(family = "x"), copy(model = "x"), copy(threads = 2),
+                copy(runtime = runtime.copy(modelArena = false)), copy(runtime = runtime.copy(modelPattern = false)),
+                copy(decoding = decoding.copy(method = "x")), copy(decoding = decoding.copy(maxActivePaths = 5)),
+                copy(decoding = decoding.copy(blankPenalty = 1f)),
+                copy(hotwords = hotwords.copy(file = "x.txt")), copy(hotwords = hotwords.copy(score = 2f)),
+                copy(cutting = cutting.copy(minChunkS = 1f)), copy(cutting = cutting.copy(padS = 1f)),
+                copy(cutting = cutting.copy(minSilenceS = 1f)), copy(cutting = cutting.copy(minSpeechS = 1f)),
+                copy(cutting = cutting.copy(vadMaxSpeechS = 1f)), copy(cutting = cutting.copy(maxChunkS = 26f)),
+                copy(post = post.copy(swissSs = false)), copy(post = post.copy(seamCapitalize = true)),
+                copy(post = post.copy(skipSilentChunks = true)),
+            )
+        }
+        assertEquals(others.size + 1, (others + base).map { it.recognizerLabel }.toSet().size)
     }
 
     @org.junit.Test fun allocationSettingsAreExplicitAndStrict() {

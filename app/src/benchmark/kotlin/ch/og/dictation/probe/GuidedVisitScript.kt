@@ -139,7 +139,7 @@ object GuidedVisit {
     val defaultScript = listOf(shortCheck)
     private val availableSteps = script + shortCheck
 
-    fun step(id: String): VisitStep = requireNotNull(availableSteps.firstOrNull { it.id == id }) { "unknown step $id" }
+    fun step(id: String): VisitStep = requireNotNull(availableSteps.firstOrNull { it.id == id }) { "unknown step" }
 
     fun select(steps: String?, start: String?, extended: Boolean): List<VisitStep> {
         val chosen = steps?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()

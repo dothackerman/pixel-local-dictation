@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'ch.og.dictation.build'
 FORMAT = re.compile(r'layout=(owner|test);(commit=[0-9a-f]{40};hash=[0-9a-f]{64})')
-INPUTS = ('app', 'gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties',
+INPUTS = ('app', 'gradle', 'gradlew', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties',
           'tools/build_marker.py')
 BINARIES = ('app/libs', 'app/src/main/assets')
 SOURCE_MANIFESTS = ('app/src/main/AndroidManifest.xml', 'app/src/androidTest/AndroidManifest.xml')
@@ -34,19 +34,25 @@ def _digest(path):
     return digest.digest()
 
 
-def identity(root=ROOT, runtime_aar=None, native_abis=None):
+def input_digest(root=ROOT, extra=(), seed=b''):
     root = Path(root)
-    commit = _git(root, 'rev-parse', 'HEAD').decode().strip()
-    names = set(_git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *INPUTS)
+    names = set(_git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *INPUTS, *extra)
                 .decode().split('\0')) - {''}
     for folder in BINARIES:
         names |= {path.relative_to(root).as_posix() for path in (root / folder).rglob('*') if path.is_file()}
-    digest = hashlib.sha256(commit.encode())
+    digest = hashlib.sha256(seed)
     for name in sorted(names):
         path = root / name
         if path.is_dir():
             continue
         digest.update(name.encode() + b'\0' + (_digest(path) if path.is_file() or path.is_symlink() else b'missing'))
+    return digest
+
+
+def identity(root=ROOT, runtime_aar=None, native_abis=None):
+    root = Path(root)
+    commit = _git(root, 'rev-parse', 'HEAD').decode().strip()
+    digest = input_digest(root, seed=commit.encode())
     if runtime_aar is not None:
         digest.update(b'\0nativeRoleProfilerAar\0' + _digest(Path(runtime_aar)))
     if native_abis is not None:

@@ -8,6 +8,10 @@ import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 class RotationTrace(private val file: File, private val maxBytes: Long = LabReceipts.MAX_BYTES) {
+    private class Row(private val row: JSONObject) : LabRow {
+        override fun json() = row
+    }
+
     companion object {
         private val process = UUID.randomUUID().toString()
         private val services = AtomicLong()
@@ -37,12 +41,11 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
             "demo53-hidden-finishing-choice-before-decode", "demo53-hidden-finishing-choice-after-save")
 
         fun beginProbe(
-            caseName: String, runId: String = UUID.randomUUID().toString(), minutes: Long = 6,
+            caseName: String, runId: OpaqueId = OpaqueId.random(), minutes: Long = 6,
             recordRecognition: Boolean = false,
         ) {
             require(caseName in allowedCases)
             require(minutes in 1..15)
-            require(runId.matches(Regex("[A-Za-z0-9-]{1,64}")))
             synchronized(probeLock) {
                 check(deadline == 0L || System.nanoTime() >= deadline) { "probe already active" }
                 deadline = 0L
@@ -55,7 +58,7 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
                 captureStarted = false
                 invalid = false
                 probeCase = caseName
-                probeRun = runId
+                probeRun = runId.toString()
                 this.recordRecognition = recordRecognition
                 acquired.clear()
                 pending.clear()
@@ -135,7 +138,7 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
                             view: Long? = null, take: Long? = null,
                             rotation: Int? = null, rotations: Long? = null,
                             configDiff: Int? = null, handledConfig: Int? = null,
-                            retention: EditorRetention? = null, detail: Map<String, Any>? = null) {
+                            retention: EditorRetention? = null, detail: TraceDetail? = null) {
         if (closed || (probeScoped && !probeActive())) return
         if (event == RotationEvent.CHUNK_RECOGNIZED && !recordsRecognition) return
         observe(service, event, take, active)
@@ -155,10 +158,15 @@ class RotationTrace(private val file: File, private val maxBytes: Long = LabRece
         configDiff?.let { row.put("configDiff", it) }
         handledConfig?.let { row.put("handledConfig", it) }
         retention?.let { row.put("retention", it.name) }
-        detail?.forEach { (key, value) -> if (value is Boolean || value is Int || value is Long) row.put(key, value) }
-        val line = row.toString() + "\n"
+        when (detail) {
+            is TraceDetail.FieldJudged -> row.put("sameField", detail.sameField).put("typeNull", detail.typeNull)
+                .put("selValid", detail.selValid).put("connectionChanged", detail.connectionChanged)
+            is TraceDetail.CommitVerified -> row.put("verified", detail.verified).put("check", detail.check)
+            is TraceDetail.ChunkRecognized -> row.put("sampleStart", detail.sampleStart)
+            null -> Unit
+        }
         writer.execute {
-            if (!failed && !LabReceipts.append(file, line, maxBytes)) failed = true
+            if (!failed && !LabReceipts.append(file, Row(row), maxBytes)) failed = true
         }
     }
 
