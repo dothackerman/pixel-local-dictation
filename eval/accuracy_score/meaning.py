@@ -587,7 +587,8 @@ def _align(reference, hypothesis):
 def changes(reference, hypothesis, language, listed):
     if 'dollar' in listed:
         listed = {*listed, 'dollars'}
-    rows = _align(_stream(reference, language, listed, True), _stream(hypothesis, language, listed, False))
+    shows_names = any(map(str.islower, reference))
+    rows = _align(_stream(reference, language, listed, shows_names), _stream(hypothesis, language, listed, False))
 
     def where(counts):
         return {number for number, row in enumerate(rows) if any(counts(token) for token in row)}
