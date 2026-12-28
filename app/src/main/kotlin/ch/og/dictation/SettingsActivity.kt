@@ -16,6 +16,7 @@ import android.text.Spanned
 import android.text.style.UnderlineSpan
 import android.view.View
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -28,7 +29,10 @@ open class SettingsActivity : AppCompatActivity() {
     private val store by lazy { CollectedTakeStore.of(wiring.storage) }
     private var stored: TextView? = null
     private val exportRun get() = (application as DictationApplication).exportRun
-    private val exportWatcher: () -> Unit = { showExport(); showStored(); offerWaitingDelete() }
+    private val refresh: () -> Unit = { showExport(); showStored(); showOptIn(); offerWaitingDelete() }
+    private var question: AlertDialog? = null
+    private var offer: AlertDialog? = null
+    private var inFront = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,18 +53,17 @@ open class SettingsActivity : AppCompatActivity() {
             text = SpannableString(getString(R.string.benchmark_delete)).also {
                 it.setSpan(UnderlineSpan(), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            setOnClickListener { askToDelete(R.string.benchmark_delete_confirm, R.string.cancel) }
+            setOnClickListener { question = askToDelete(R.string.benchmark_delete_confirm, R.string.cancel) }
         }
         showSwitch()
         findViewById<View>(R.id.export_button).setOnClickListener { exportRun.start(Export(wiring.storage)) }
-        exportRun.watcher = exportWatcher
-        showExport()
-        offerWaitingDelete()
+        exportRun.watch(refresh)
     }
 
     override fun onDestroy() {
-        if (exportRun.watcher === exportWatcher) exportRun.watcher = null
-        if (isFinishing) exportRun.forget()
+        exportRun.unwatch(refresh, closing = isFinishing)
+        question?.dismiss()
+        offer?.dismiss()
         super.onDestroy()
     }
 
@@ -92,36 +95,52 @@ open class SettingsActivity : AppCompatActivity() {
                 if (on == store.optedIn) return@setOnCheckedChangeListener
                 store.optedIn = on
                 if (store.optedIn != on) button.isChecked = !on
-                else if (!on) {
-                    exportRun.deleteOfferWaiting = true
-                    offerWaitingDelete()
-                }
+                else exportRun.offerDelete(waiting = !on)
             }
         }
     }
 
-    private fun offerWaitingDelete() {
-        if (exportRun.running || !exportRun.deleteOfferWaiting) return
-        exportRun.deleteOfferWaiting = false
-        if (!store.optedIn && store.keepsFiles()) askToDelete(R.string.collect_off_message, R.string.collect_keep)
+    private fun showOptIn() {
+        findViewById<MaterialSwitch>(R.id.collect_switch).isChecked = store.optedIn
     }
 
-    private fun askToDelete(message: Int, refuse: Int) {
+    private fun offerWaitingDelete() {
+        if (exportRun.running) question?.dismiss()
+        if (exportRun.running || !exportRun.deleteOfferWaiting) {
+            offer?.dismiss()
+            return
+        }
+        if (!inFront || offer?.isShowing == true) return
+        if (store.optedIn || !store.keepsFiles()) exportRun.offerDelete(waiting = false)
+        else offer = askToDelete(R.string.collect_off_message, R.string.collect_keep) { exportRun.offerDelete(waiting = false) }
+    }
+
+    private fun askToDelete(message: Int, refuse: Int, refused: () -> Unit = {}): AlertDialog =
         MaterialAlertDialogBuilder(this, R.style.ThemeOverlay_Dictation_Dialog_Destructive)
             .setTitle(R.string.benchmark_delete_title)
             .setMessage(message)
-            .setNegativeButton(refuse, null)
+            .setNegativeButton(refuse) { _, _ -> refused() }
+            .setOnCancelListener { refused() }
             .setPositiveButton(R.string.benchmark_delete) { _, _ ->
                 val deleted = store.deleteCollectedTakes()
+                exportRun.offerDelete(waiting = false)
                 exportRun.forget()
-                showExport()
-                showStored()
                 if (!deleted) stored?.setText(R.string.benchmark_delete_failed)
             }
             .show()
+
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+        refresh()
+        showHistoryCount()
+        showDictionaryCount()
     }
 
-    override fun onResume() { super.onResume(); showStored(); showHistoryCount(); showDictionaryCount() }
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
 
     protected open fun historyRoot() = wiring.storage.historyRoot
 

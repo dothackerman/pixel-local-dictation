@@ -10,25 +10,43 @@ class ExportRun {
         private set
     var outcome: ExportOutcome? = null
         private set
-    var watcher: (() -> Unit)? = null
     var deleteOfferWaiting = false
+        private set
+    private val watchers = linkedSetOf<() -> Unit>()
+
+    fun watch(watcher: () -> Unit) {
+        watchers += watcher
+    }
+
+    fun unwatch(watcher: () -> Unit, closing: Boolean) {
+        watchers -= watcher
+        if (closing && watchers.isEmpty()) outcome = null
+    }
+
+    private fun changed() = watchers.toList().forEach { it() }
+
+    fun offerDelete(waiting: Boolean) {
+        deleteOfferWaiting = waiting
+        changed()
+    }
 
     fun start(export: Export) {
         if (running) return
         running = true
         outcome = null
-        watcher?.invoke()
+        changed()
         thread {
             val result = export.run()
             main.post {
                 running = false
                 outcome = result
-                watcher?.invoke()
+                changed()
             }
         }
     }
 
     fun forget() {
         outcome = null
+        changed()
     }
 }
