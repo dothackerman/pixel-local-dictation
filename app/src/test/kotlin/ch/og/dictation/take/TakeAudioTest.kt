@@ -33,7 +33,7 @@ class TakeAudioTest {
         decode.drain()
     }
 
-    @Test fun aStoppedTakeCountsItsAudioItsPausesAndWhatWasLeftToDecode() {
+    @Test fun aStoppedTakeCountsItsAudioItsPausesAndAsUndecodedAtStopAlsoTheAudioThatArrivesAfterStop() {
         say(16_000)
         decode.drain()
         say(8_000)
