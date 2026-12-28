@@ -300,12 +300,17 @@ def guard_totals(report, control, references, dictionary=(), *, clip_references=
     return totals
 
 
+def _worse(counts, max_word_rise):
+    meaning_worse = counts['meaning_changing_errors'] > counts['control_meaning_changing_errors']
+    words_worse = counts['errors'] * 100 > counts['control_errors'] * (100 + max_word_rise)
+    return meaning_worse, words_worse
+
+
 def guard_rows(totals, max_word_rise):
     margin(max_word_rise)
     verdicts = {}
     for (language, feed), counts in sorted(totals.items()):
-        meaning_worse = counts['meaning_changing_errors'] > counts['control_meaning_changing_errors']
-        words_worse = counts['errors'] * 100 > counts['control_errors'] * (100 + max_word_rise)
+        meaning_worse, words_worse = _worse(counts, max_word_rise)
         reason = (f"feed {feed}: meaning-changing errors {counts['meaning_changing_errors']} "
                   f"vs {counts['control_meaning_changing_errors']}{' (worse)' if meaning_worse else ''}, "
                   f"word errors {counts['errors']} vs {counts['control_errors']}"
@@ -315,6 +320,21 @@ def guard_rows(totals, max_word_rise):
         if meaning_worse or words_worse:
             row['admissible'] = 'no'
     return [dict(row, reason='; '.join(row['reason'])) for row in verdicts.values()]
+
+
+def near_miss(totals, max_word_rise):
+    failing = []
+    for (language, feed), counts in sorted(totals.items()):
+        worse = _worse(counts, max_word_rise)
+        for field, failed in zip(('meaning_changing_errors', 'errors'), worse):
+            if not failed:
+                continue
+            control = [found['control_' + field] for (other, _), found in totals.items() if other == language]
+            if counts[field] - counts['control_' + field] > max(control) - min(control):
+                return []
+            failing.append(dict(language=language, feed=feed, count=field, errors=counts[field],
+                                control=counts['control_' + field], control_spread=max(control) - min(control)))
+    return failing
 
 
 def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):

@@ -31,9 +31,29 @@ def artifacts(model, dictionary='sha-dictionary', encoder='encoder.onnx'):
     return found
 
 
+def phone_take(number, chunks, fixed, rate, overhead, late, events):
+    base = number * 10**12
+    at, finish, decoded, busy = 0.0, 0.0, [], False
+    for index, audio in enumerate(chunks):
+        last = index == len(chunks) - 1
+        at += audio
+        closed = at if last else at + 0.4
+        events.append({'phase': 'chunkReady', 'ns': base + round((closed + (0.01 if last else 0)) * 1e9)})
+        spent = fixed + rate * audio
+        busy = busy or (last and finish > closed)
+        finish = max(finish, closed) + spent
+        decoded.append({'audioSeconds': audio, 'decodeMs': spent * 1000})
+    return {'chunks': decoded, 'audioSeconds': at, 'residualSamples': round(chunks[-1] * 16000),
+            'stopState': {'active': busy, 'queued': 0}, 'stopToFinalMs': (finish - at + overhead + late) * 1000,
+            'session': {'eventsNs': {'firstAudio': base, 'stopRequested': base + round(at * 1e9),
+                                     'takeEnded': base + round((at + 100) * 1e9)}}}
+
+
 class Fake:
     def __init__(self, absent=(), jitter=False, held=HELD, per_chunk=0.0, fail_after=None, dictionary='sha-dictionary',
-                 encoder='encoder.onnx', version='fake 1'):
+                 encoder='encoder.onnx', version='fake 1', noisy_feeds=(), slow_loads=(), mistakes=None, rates=None):
+        self.noisy_feeds, self.slow_loads = set(noisy_feeds), set(slow_loads)
+        self.mistakes, self.rates = mistakes or {}, dict(RATES, **(rates or {}))
         self.absent, self.jitter, self.held = set(absent), jitter, set(held)
         self.per_chunk, self.fail_after = per_chunk, fail_after
         self.dictionary, self.encoder, self.runtime = dictionary, encoder, version
@@ -70,6 +90,8 @@ class Fake:
                 start, held = end + pad, []
         if at > start:
             chunks.append(Chunk(None, start, at, bool(held), held))
+        if feed in self.noisy_feeds:
+            chunks = [chunk._replace(audio=[*chunk.audio, '~']) for chunk in chunks]
         return Cuts(chunks, speech_ends, at)
 
     def key(self, audio):
@@ -77,19 +99,27 @@ class Fake:
 
     def decoder(self, variant):
         model, beam = variant['model'], variant['decoding']['method'] == 'modified_beam_search'
-        rate = RATES[model] * (1 + variant['decoding']['max_active_paths'] / 16 * beam) * 4 / variant['threads']
+        rate = self.rates[model] * (1 + variant['decoding']['max_active_paths'] / 16 * beam) * 4 / variant['threads']
         self.loaded += 1
+        load = self.loaded
 
         def decode(audio):
             if len(self.decoded) == self.fail_after:
                 raise KeyboardInterrupt
             self.decoded.append((variant['name'], audio))
-            text = ' '.join(audio)
+            words = [part for part in audio if part != '~']
+            text = ' '.join(words)
+            if '~' in audio:
+                text = text.replace('nine', 'five')
             if model == 'parakeet-v3-matmul8':
                 text = text.replace('did not', 'did')
+            for right, wrong in self.mistakes.get(model, []):
+                text = text.replace(right, wrong)
             if not variant['hotwords']['file']:
                 text = text.replace('Saxby', 'Sax bee')
-            seconds = sum(len(part.split()) for part in audio) * rate + self.per_chunk
+            seconds = sum(len(part.split()) for part in words) * rate + self.per_chunk
+            if load in self.slow_loads:
+                seconds *= 2
             return text, seconds * (self.random.uniform(0.5, 1.5) if self.jitter else 1)
 
         return decode
@@ -138,7 +168,8 @@ class Fixture:
         self.manifest.write_text(json.dumps({'variant': golden['variant'], 'artifacts': pinned}))
         self.phone(rates={'parakeet-v3-fp32': 0.5})
 
-    def phone(self, rates, overhead=0.1, rows='takes', verified=None, name=None, **changes):
+    def phone(self, rates, overhead=0.1, rows='takes', verified=None, name=None, fixed=0.0, takes=((10.0,),),
+              measured_late=(), **changes):
         lab = self.corpus / 'lab/phone-results'
         lab.mkdir(parents=True, exist_ok=True)
         for model, rate in rates.items():
@@ -147,11 +178,14 @@ class Fixture:
                        'hotwords': {'file': 'issue11-dictionary.txt', 'score': 1.5},
                        'post': {'skip_silent_chunks': True}}
             variant.update(changes)
-            take = {'chunks': [{'audioSeconds': 10.0, 'decodeMs': rate * 10000}], 'residualSamples': 160000,
-                    'stopState': {'active': False, 'queued': 0}, 'stopToFinalMs': (rate * 10 + overhead) * 1000}
+            recorded, events = [], []
+            for number, chunks in enumerate(takes):
+                recorded.append(phone_take(number, chunks, fixed, rate, overhead,
+                                           dict(enumerate(measured_late)).get(number, 0.0), events))
             files = {path.replace(model, 'model'): digest for path, digest in artifacts(model).items()}
             files.update(verified or {})
-            report = {'variant': variant, 'runId': name or 'run-' + model, rows: [take],
+            report = {'variant': variant, 'runId': name or 'run-' + model, rows: recorded,
+                      'timeline': {'events': events},
                       'verifiedArtifacts': dict(files, **{'variant.json': 'sha-variant'})}
             (lab / ((name or model) + '.json')).write_text(json.dumps(
                 {'outcome': 'complete', 'provenance': {'mode': 'paced-only'}, 'report': report}))
@@ -166,7 +200,9 @@ class Fixture:
         self.engine = Fake(**fake)
         return module.main(argv, backend=lambda options: self.engine, manifest=self.manifest, repository=self.root)
 
-    def run(self, module, *arguments, **fake):
+    def run(self, module, *arguments, timed=False, **fake):
+        if timed and self.main(module, self.arguments(*arguments, '--time'), **fake):
+            raise AssertionError('the timing pass failed')
         code = self.main(module, self.arguments(*arguments), **fake)
         if code:
             raise AssertionError(f'exit {code}')
