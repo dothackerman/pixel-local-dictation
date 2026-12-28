@@ -4,6 +4,7 @@ import numpy as np
 import sherpa_onnx
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from stop_wait_sweep.chunk_loop import decoded, take_report
 from stop_wait_sweep.runtime_config import provider
 from stop_wait_sweep import variant as variant_mod
 from stop_wait_sweep.variant import FEEDS
@@ -153,32 +154,37 @@ def post_join(v, texts):
 def run(v, models_root, take_files, guard_dir, vad_model, hotwords_path=""):
     t0 = time.perf_counter()
     rec = recognizer(v, models_root, hotwords_path)
-    gate = v["post"]["skip_silent_chunks"]
+    skip_silent = v["post"]["skip_silent_chunks"]
     report = {"variant": v, "side": "laptop", "loadSeconds": time.perf_counter() - t0,
               "runtime": "sherpa-onnx " + sherpa_onnx.__version__, "takes": [], "guard": []}
     rec.transcribe(np.zeros(RATE, dtype=np.float32))
     for path in take_files:
         x = read_wav(path)
-        runs = []
-        for feed in FEEDS:
-            parts, texts, lid, begun = [], [], "", False
-            for start, seg, speech in chunks(v, vad_model, x, feed):
-                if gate and not speech:
-                    parts.append({"startSeconds": start / RATE, "audioSeconds": len(seg) / RATE, "decodeSeconds": 0.0, "text": "", "skipped": True})
-                    continue
+
+        def runs(feed):
+            lid, begun = "", False
+
+            def part(found):
+                nonlocal lid, begun
+                start, seg, speech = found
                 if not begun:
                     lid = rec.begin_take(seg); begun = True
                 t = time.perf_counter()
                 text = rec.transcribe(seg)
                 secs = time.perf_counter() - t
-                parts.append({"startSeconds": start / RATE, "audioSeconds": len(seg) / RATE, "decodeSeconds": secs, "text": text, "speech": speech})
-                texts.append(text)
-            runs.append({"feed": feed, "lid": lid, "chunks": parts, "text": post_join(v, texts)})
-        primary = runs[0]
-        report["takes"].append({"file": os.path.basename(path), "audioSeconds": len(x) / RATE, "lid": primary["lid"],
-                                "chunks": primary["chunks"], "text": primary["text"], "jitter": runs[1:]})
+                return {"startSeconds": start / RATE, "audioSeconds": len(seg) / RATE, "decodeSeconds": secs, "text": text, "speech": speech}
+
+            def skipped(found):
+                start, seg, _ = found
+                return {"startSeconds": start / RATE, "audioSeconds": len(seg) / RATE, "decodeSeconds": 0.0, "text": "", "skipped": True}
+
+            parts = decoded([(found, found[2]) for found in chunks(v, vad_model, x, feed)], skip_silent, part, skipped)
+            return {"lid": lid, "chunks": parts, "text": post_join(v, [p["text"] for p in parts])}
+
+        report["takes"].append(dict(take_report(os.path.basename(path), FEEDS, runs), audioSeconds=len(x) / RATE))
+        primary = report["takes"][-1]
         print(f"{os.path.basename(path)}: {len(primary['chunks'])} chunks, "
-              f"{sum(p['decodeSeconds'] for p in primary['chunks']):.1f} s decode, {len(runs)} feeds", file=sys.stderr)
+              f"{sum(p['decodeSeconds'] for p in primary['chunks']):.1f} s decode, {len(FEEDS)} feeds", file=sys.stderr)
     if guard_dir:
         with open(os.path.join(guard_dir, "refs.tsv"), encoding="utf-8") as f:
             next(f)
@@ -193,12 +199,12 @@ def run(v, models_root, take_files, guard_dir, vad_model, hotwords_path=""):
         print(f"guard: {len(report['guard'])} clips", file=sys.stderr)
     rng = np.random.default_rng(0)
     silent, noise = np.zeros(5 * RATE, dtype=np.float32), (rng.standard_normal(5 * RATE) * 0.003).astype(np.float32)
-    if gate:
+    if skip_silent:
         texts = []
         for x in (silent, noise):
             got = chunks(v, vad_model, x, FEEDS[0])
             texts.append(" ".join(rec.transcribe(seg) for _, seg, speech in got if speech))
-        report["silence"] = {"silent": texts[0], "noise": texts[1], "gated": True}
+        report["silence"] = {"silent": texts[0], "noise": texts[1], "skipped_silent_chunks": True}
     else:
         report["silence"] = {"silent": rec.transcribe(silent), "noise": rec.transcribe(noise)}
     return report
