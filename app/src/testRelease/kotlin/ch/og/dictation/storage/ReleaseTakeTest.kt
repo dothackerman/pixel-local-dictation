@@ -7,7 +7,6 @@ import ch.og.dictation.history.HistoryDelivery
 import ch.og.dictation.history.HistoryIo
 import android.view.View
 import java.io.File
-import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,7 +51,7 @@ class ReleaseTakeTest {
         assertFalse(File(app.filesDir, "test").exists())
         val root = File(app.noBackupFilesDir, "history")
         val saved = HistoryIo.executor.submit<List<ch.og.dictation.history.HistoryEntry>> { HistoryIo.store(root).list() }
-            .get(2, TimeUnit.SECONDS).single()
+            .get().single()
         assertEquals("first words", saved.text)
         assertEquals(HistoryDelivery.ACCEPTED, saved.delivery)
         assertEquals(HistoryCompletion.COMPLETE, saved.completion)

@@ -1,5 +1,6 @@
 package ch.og.dictation.dictionary
 
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import ch.og.dictation.recognition.Engine
@@ -62,15 +63,8 @@ class DictionaryEditorRecoveryTest {
         return ViewModelProvider(owner, ViewModelProvider.AndroidViewModelFactory(app))[DictionaryModel::class.java].also { idle(it) }
     }
 
-    private fun idle(model: DictionaryModel) {
-        val deadline = System.nanoTime() + 5_000_000_000
-        do {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (model.state.value?.busy == false) return
-            Thread.sleep(5)
-        } while (System.nanoTime() < deadline)
-        fail("Dictionary operation did not complete")
-    }
+    private fun idle(model: DictionaryModel) =
+        awaitUntil(step = { shadowOf(Looper.getMainLooper()).idle() }) { model.state.value?.busy == false }
 
     @After fun clearModels() { owners.forEach { it.clear() } }
 

@@ -1,6 +1,5 @@
 package ch.og.dictation
 
-import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.diagnostics.LiveReceipt
@@ -22,11 +21,10 @@ import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.TakeStart
 import ch.og.dictation.take.TakeTrace
 import ch.og.dictation.take.TimelineObserver
-import ch.og.dictation.take.awaitTake
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.take.passThroughSegments
 import java.io.File
 import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,7 +41,7 @@ class TakeRecognizerTest {
     private val microphones = mutableListOf<FakeMicrophone>()
     private val direct = Executor { it.run() }
 
-    @After fun freeMicrophone() = owner.free(microphones) { done -> awaitTake(condition = done) }
+    @After fun freeMicrophone() = owner.free(microphones) { done -> awaitUntil(condition = done) }
 
     private fun runtime(variant: Variant) = DictationRuntime(variant, direct, { Recognizer { "" } }, passThroughSegments())
 
@@ -67,7 +65,7 @@ class TakeRecognizerTest {
     private fun recognizerOfATake(engine: Engine): String? {
         val take = open(engine)
         take.session.cancel()
-        awaitTake { !MicrophoneOwner.state().occupied }
+        owner.settleCaptures(microphones)
         return take.receipt.recognizerLabel
     }
 
@@ -85,9 +83,9 @@ class TakeRecognizerTest {
         val engine = Engine({ store }, { true }, runtimes)
 
         val started = open(engine)
-        engine.saveDictionary(store.read(), listOf("Changed")).get(10, TimeUnit.SECONDS)
+        engine.saveDictionary(store.read(), listOf("Changed")).get()
         started.session.cancel()
-        awaitTake { !MicrophoneOwner.state().occupied }
+        owner.settleCaptures(microphones)
 
         assertEquals("parakeet-v3-matmul8 family=parakeet decoding=greedy_search beam=none dictionary=none sherpa-onnx-1.13.8 fingerprint=56811e53",
             started.receipt.recognizerLabel)

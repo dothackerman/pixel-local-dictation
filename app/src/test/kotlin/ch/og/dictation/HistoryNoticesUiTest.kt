@@ -23,7 +23,7 @@ class HistoryNoticesUiTest : HistoryPageCase() {
     @Test fun hiddenWarningAppearsOnReturnAndSurvivesRecreationUntilDismissed() {
         val message = app.getString(R.string.history_cancel_delete_error)
         val controller = open()
-        await("the empty page") { shows(controller.get(), app.getString(R.string.history_empty)) }
+        await { shows(controller.get(), app.getString(R.string.history_empty)) }
         assertEquals(View.GONE, status(controller.get()).visibility)
         controller.pause().stop()
         historyNotices(app).record(HistoryNotice.DELETE)
@@ -33,7 +33,7 @@ class HistoryNoticesUiTest : HistoryPageCase() {
         assertEquals(message, statusText(controller.get()).text.toString())
         controller.recreate()
         val page = controller.get()
-        await("the warning after recreation") { status(page).visibility == View.VISIBLE && statusText(page).text.toString() == message }
+        await { status(page).visibility == View.VISIBLE && statusText(page).text.toString() == message }
         val dismiss = page.findViewById<View>(R.id.history_status_action)
         assertTrue(dismiss.height >= (48 * density).toInt())
         dismiss.performClick()
@@ -47,7 +47,7 @@ class HistoryNoticesUiTest : HistoryPageCase() {
         historyNotices(app).record(HistoryNotice.INCOMPLETE)
         controller.start().resume()
         val page = controller.get()
-        await("the warning") { statusText(page).text.toString() == app.getString(R.string.history_recovery_incomplete) }
+        await { statusText(page).text.toString() == app.getString(R.string.history_recovery_incomplete) }
         assertTrue(statusText(page).isShown)
         assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, statusText(page).accessibilityLiveRegion)
         advance(60_000)

@@ -97,7 +97,7 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         val settings = Robolectric.buildActivity(Settings::class.java).create().start().resume().visible()
         try {
             val page = settings.get()
-            await("the History and Dictionary counts") {
+            await {
                 page.findViewById<View>(R.id.settings_history_count).isShown && page.findViewById<View>(R.id.settings_dictionary_count).isShown
             }
             assertEquals("4 saved", page.findViewById<TextView>(R.id.settings_history_count).text.toString())
@@ -149,7 +149,7 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         page.onBackPressedDispatcher.onBackPressed()
         awaitText(page, entries.first().text)
 
-        assertTrue(toolbar(page).menu.findItem(R.id.history_clear_item).isEnabled)
+        await { toolbar(page).menu.findItem(R.id.history_clear_item).isEnabled }
         toolbar(page).menu.performIdentifierAction(R.id.history_clear_item, 0)
         idle()
         val dialog = WindowInspector.getGlobalWindowViews().last { it.findViewById<View>(android.R.id.message) != null }

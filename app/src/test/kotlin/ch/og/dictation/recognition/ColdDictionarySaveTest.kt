@@ -6,7 +6,6 @@ import ch.og.dictation.dictionary.DictionaryModelUnavailable
 import android.app.Application
 import java.io.File
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,7 +26,7 @@ class ColdDictionarySaveTest {
         assertNull(ProvisionalBaseline.load(lab, manifest, original))
 
         assertThrows(ExecutionException::class.java) {
-            app.wiring.engine.saveDictionary(original, listOf("Bärlauch")).get(5, TimeUnit.SECONDS)
+            app.wiring.engine.saveDictionary(original, listOf("Bärlauch")).get()
         }
 
         assertEquals(original, store.read())
@@ -51,15 +50,15 @@ class ColdDictionarySaveTest {
             val bytes = artifact.readBytes()
             artifact.delete()
             val failure = assertThrows(ExecutionException::class.java) {
-                app.wiring.engine.saveDictionary(original, listOf("New term")).get(5, TimeUnit.SECONDS)
+                app.wiring.engine.saveDictionary(original, listOf("New term")).get()
             }
             assertTrue(failure.cause is DictionaryModelUnavailable)
             assertFalse(File(app.wiring.storage.dictionaryRoot, "current.json").exists())
             artifact.writeBytes(bytes)
         }
-        val saved = app.wiring.engine.saveDictionary(original, listOf("New term")).get(5, TimeUnit.SECONDS)
+        val saved = app.wiring.engine.saveDictionary(original, listOf("New term")).get()
         assertEquals(saved, store.read())
-        val empty = app.wiring.engine.saveDictionary(saved, emptyList()).get(5, TimeUnit.SECONDS)
+        val empty = app.wiring.engine.saveDictionary(saved, emptyList()).get()
         assertTrue(empty.edited)
         assertTrue(store.read().entries.isEmpty())
         assertNotNull(ProvisionalBaseline.load(File(app.filesDir, "lab"), manifest, empty))

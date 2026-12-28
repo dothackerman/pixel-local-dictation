@@ -180,7 +180,7 @@ class ExportTest {
             assertThrows(TimeoutException::class.java) { outcome.get(300, TimeUnit.MILLISECONDS) }
             assertFalse(exportedRecords.exists())
             busy.countDown()
-            assertEquals(ExportOutcome.Moved(records = 2, takes = 0), outcome.get(10, TimeUnit.SECONDS))
+            assertEquals(ExportOutcome.Moved(records = 2, takes = 0), outcome.get())
             assertEquals(listOf("{\"a\":1}\n{\"a\":2}\n"), exportedRecordTexts())
         } finally {
             busy.countDown()

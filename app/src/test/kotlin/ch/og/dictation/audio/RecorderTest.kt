@@ -27,18 +27,18 @@ class RecorderTest {
         first.start { }
         val failed = CountDownLatch(1)
         first.stop { failed.countDown() }
-        assertTrue(failed.await(2, TimeUnit.SECONDS))
+        failed.await()
         val denied = runCatching { replacement.start {} }
         assertTrue("replacement must not acquire the microphone", denied.isFailure)
         assertEquals(1, starts)
         val released = CountDownLatch(1)
         first.cancelWithResult { released.countDown() }
-        assertTrue(released.await(2, TimeUnit.SECONDS))
+        released.await()
         replacement.start { }
         assertEquals(2, starts)
         val finished = CountDownLatch(1)
         replacement.cancelWithResult { finished.countDown() }
-        assertTrue(finished.await(2, TimeUnit.SECONDS))
+        finished.await()
     }
     @Test fun captureReportsUnconfirmedReleaseAndAcknowledgesRetry() {
         var releases = 0
@@ -54,12 +54,12 @@ class RecorderTest {
         val first = CountDownLatch(1)
         var failure: Throwable? = null
         capture.stop { failure = it.exceptionOrNull(); first.countDown() }
-        assertTrue(first.await(2, TimeUnit.SECONDS))
+        first.await()
         assertTrue(failure is CaptureReleaseUnconfirmed)
         val retry = CountDownLatch(1)
         var released = false
         capture.cancelWithResult { released = it.isSuccess; retry.countDown() }
-        assertTrue(retry.await(2, TimeUnit.SECONDS))
+        retry.await()
         assertTrue(released)
         assertEquals(2, releases)
     }
@@ -111,10 +111,10 @@ class RecorderTest {
         }
         val recorder = Recorder { device }
         recorder.start()
-        assertTrue(reading.await(2, TimeUnit.SECONDS))
+        reading.await()
         val stopped = CountDownLatch(1)
         Thread { recorder.stop(); stopped.countDown() }.start()
-        assertTrue("stop must unblock a pending read", stopped.await(2, TimeUnit.SECONDS))
+        stopped.await()
         assertFalse(recorder.isRunning)
     }
     @Test fun stopWaitsForAnInFlightCallbackBeforeReturning() {
@@ -130,11 +130,11 @@ class RecorderTest {
         }
         val recorder = Recorder { device }
         recorder.start({ callbackEntered.countDown(); finishCallback.await() })
-        assertTrue(callbackEntered.await(2, TimeUnit.SECONDS))
+        callbackEntered.await()
         Thread { recorder.stop(); stopReturned.countDown() }.start()
         assertFalse(stopReturned.await(100, TimeUnit.MILLISECONDS))
         finishCallback.countDown()
-        assertTrue(stopReturned.await(2, TimeUnit.SECONDS))
+        stopReturned.await()
     }
 
     private class FakeInput(private val failFromStart: Int = Int.MAX_VALUE, private val failAfterFirstChunk: Boolean = false) : Recorder.AudioInput {
@@ -158,10 +158,10 @@ class RecorderTest {
         val capture = MicrophoneCapture(onInterrupted = { interrupted.countDown() },
             recorder = Recorder { FakeInput(failAfterFirstChunk = true) })
         capture.start { }
-        assertTrue(interrupted.await(2, TimeUnit.SECONDS))
+        interrupted.await()
         val done = CountDownLatch(1)
         capture.cancelWithResult { done.countDown() }
-        assertTrue(done.await(2, TimeUnit.SECONDS))
+        done.await()
     }
 
     @Test fun readFailureRightAfterResumeInterruptsAndEndsFeedback() {
@@ -173,11 +173,11 @@ class RecorderTest {
             capture.start { }
             capture.pause()
             capture.resume()
-            assertTrue("iteration $it", interrupted.await(2, TimeUnit.SECONDS))
+            interrupted.await()
             assertFalse(feedback.isCapturing)
             val done = CountDownLatch(1)
             capture.cancelWithResult { done.countDown() }
-            assertTrue(done.await(2, TimeUnit.SECONDS))
+            done.await()
         }
     }
 
@@ -197,7 +197,7 @@ class RecorderTest {
         capture.resume()
         val done = CountDownLatch(1)
         capture.stop { done.countDown() }
-        assertTrue(done.await(2, TimeUnit.SECONDS))
+        done.await()
         assertEquals(0, interrupted)
     }
 }

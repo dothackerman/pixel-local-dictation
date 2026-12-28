@@ -15,6 +15,7 @@ import ch.og.dictation.take.TakeCapture
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeOutput
 import ch.og.dictation.take.TakeResult
+import ch.og.dictation.take.awaitUntil
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
@@ -25,7 +26,6 @@ import com.google.android.material.textfield.TextInputEditText
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
@@ -106,7 +106,7 @@ class DictionaryRuntimeUpdateTest {
         val store = engine.dictionaryStore()
         val original = store.read()
         assertEquals(listOf("Original"), original.entries)
-        val saved = engine.saveDictionary(original, original.entries + "Quarzblütenpost").get(10, TimeUnit.SECONDS)
+        val saved = engine.saveDictionary(original, original.entries + "Quarzblütenpost").get()
         assertEquals(saved, store.read())
         assertTrue("saved where Storage keeps the Dictionary", savedPointer().isFile)
         assertEquals("editing alone must check that the model is installed", 1, runtimes.availabilityChecks)
@@ -130,12 +130,12 @@ class DictionaryRuntimeUpdateTest {
             override fun finished(result: TakeResult, pcm: ByteArray) { ended.complete(result) }
         }
         val old = engine.runtime()
-        engine.warmUp().get(10, TimeUnit.SECONDS)
+        engine.warmUp().get()
         assertEquals("candidate-a-stream-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
         val take = engine.openTake { runtime, _ -> runtime.open(capture, output, direct).also { it.start() } }
         try {
             assertEquals(listOf(original), runtimes.built)
-            val saved = engine.saveDictionary(original, original.entries + "Quarzblütenexpress").get(10, TimeUnit.SECONDS)
+            val saved = engine.saveDictionary(original, original.entries + "Quarzblütenexpress").get()
             assertEquals("one runtime per saved revision", listOf(original, saved), runtimes.built)
             assertEquals("a warm save needs no availability check", 0, runtimes.availabilityChecks)
             assertTrue(take.active)
@@ -149,14 +149,14 @@ class DictionaryRuntimeUpdateTest {
             assertEquals(saved.sha256, receipt.getString("dictionary_sha256"))
             assertThrows("the replaced runtime opens no further take", IllegalStateException::class.java) { old.open(capture, output, direct) }
             take.stop(); take.stop()
-            assertEquals(TakeOutcome.COMPLETED, ended.get(10, TimeUnit.SECONDS).outcome)
-            val edited = engine.saveDictionary(saved, original.entries + "Quarzblütenpost").get(10, TimeUnit.SECONDS)
+            assertEquals(TakeOutcome.COMPLETED, ended.get().outcome)
+            val edited = engine.saveDictionary(saved, original.entries + "Quarzblütenpost").get()
             assertNotEquals(saved.sha256, edited.sha256)
-            val removed = engine.saveDictionary(edited, original.entries).get(10, TimeUnit.SECONDS)
+            val removed = engine.saveDictionary(edited, original.entries).get()
             assertEquals(original.entries, removed.entries)
             assertEquals("an unchanged list is no new revision", removed,
-                engine.saveDictionary(removed, original.entries).get(10, TimeUnit.SECONDS))
-            val empty = engine.saveDictionary(removed, emptyList()).get(10, TimeUnit.SECONDS)
+                engine.saveDictionary(removed, original.entries).get())
+            val empty = engine.saveDictionary(removed, emptyList()).get()
             assertTrue(empty.entries.isEmpty())
             assertEquals(listOf(original, saved, edited, removed, empty), runtimes.built)
             assertEquals("candidate-a-user-dictionary", requireNotNull(engine.liveReceipt()).getString("baseline"))
@@ -166,29 +166,22 @@ class DictionaryRuntimeUpdateTest {
     }
 
     @Test fun settingsAndTheDictionaryScreenNeverLoadSpeechRecognition() {
-        fun idleUntil(what: String, done: () -> Boolean) {
-            val deadline = System.nanoTime() + 5_000_000_000
-            while (!done()) {
-                assertTrue(what, System.nanoTime() < deadline)
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(5)
-            }
-        }
+        fun idleUntil(done: () -> Boolean) = awaitUntil(step = { shadowOf(Looper.getMainLooper()).idle() }, condition = done)
         val settings = Robolectric.buildActivity(Settings::class.java).setup()
         val count = settings.get().findViewById<TextView>(R.id.settings_dictionary_count)
-        idleUntil("Settings shows the Dictionary's term count") { count.visibility == View.VISIBLE }
+        idleUntil { count.visibility == View.VISIBLE }
         assertEquals(app.resources.getQuantityString(R.plurals.dictionary_count, 1, 1), count.text.toString())
         settings.pause().stop().destroy()
 
         val editor = Robolectric.buildActivity(Editor::class.java).setup()
         try {
             val model = ViewModelProvider(editor.get())[DictionaryModel::class.java]
-            idleUntil("the Dictionary screen loads") { model.state.value?.busy == false }
+            idleUntil { model.state.value?.busy == false }
             editor.get().findViewById<View>(R.id.dictionary_add).performClick()
             val sheet = ShadowDialog.getLatestDialog()
             sheet.findViewById<TextInputEditText>(R.id.dictionary_entry).setText("Bärlauch")
             sheet.findViewById<MaterialButton>(R.id.dictionary_commit).performClick()
-            idleUntil("the Dictionary screen saves") { model.state.value?.busy == false }
+            idleUntil { model.state.value?.busy == false }
             assertFalse(model.state.value!!.error)
         } finally { editor.pause().stop().destroy() }
 

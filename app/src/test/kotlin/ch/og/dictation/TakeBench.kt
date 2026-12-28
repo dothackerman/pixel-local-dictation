@@ -12,7 +12,7 @@ import ch.og.dictation.storage.lastCopy
 import ch.og.dictation.take.FakeMicrophone
 import ch.og.dictation.take.FreeMicrophoneOwner
 import ch.og.dictation.take.ManualExecutor
-import ch.og.dictation.take.awaitTake
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.take.passThroughSegments
 import ch.og.dictation.take.syntheticRuntime
 import ch.og.dictation.history.HistoryEntry
@@ -31,8 +31,8 @@ import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertTrue
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -87,18 +87,18 @@ class TakeBench(
         val recorder = if (perTakeMicrophones) { { Recorder { plugged.remove() } } } else { { Recorder { microphone } } }
         wiring = app.overrideWiring { it.with(engine = Engine.prepared(runtime), recorderFactory = recorder) }
         historyRoot = app.wiring.storage.historyRoot
-        HistoryIo.executor.submit { val store = HistoryIo.store(historyRoot); store.clear(store.clearableIds()) }.get(2, TimeUnit.SECONDS)
+        HistoryIo.executor.submit { val store = HistoryIo.store(historyRoot); store.clear(store.clearableIds()) }.get()
         HistoryNotice.entries.forEach { historyNotices(app).dismiss(it) }
         onPanelFrame = { frame, fresh -> lines += FrameText.line(frame, fresh, app.resources) }
     }
 
     fun plug(vararg inputs: FakeMicrophone) { inputs.forEach { plugged.add(it); microphones.add(it) } }
 
-    fun historyRows(): List<HistoryEntry> = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(historyRoot).list() }.get(2, TimeUnit.SECONDS)
+    fun historyRows(): List<HistoryEntry> = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(historyRoot).list() }.get()
 
     fun settleHistory() {
         pump()
-        HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
+        HistoryIo.executor.submit {}.get()
         pump()
     }
 
@@ -110,7 +110,7 @@ class TakeBench(
         lines += "> $name"
         action()
         pump()
-        HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
+        HistoryIo.executor.submit {}.get()
         pump()
     }
 
@@ -167,15 +167,18 @@ class TakeBench(
 
     fun releaseMicrophone() {
         microphone.releaseGate!!.countDown()
-        microphone.awaitReleaseCallbacks()
-        pump()
+        settleCaptures()
+        assertTrue("the microphone was not released", microphone.releases.get() > 0)
     }
+
+    private fun settleCaptures() = owner.settleCaptures(microphones, ::pump)
 
     fun finish() {
         repeat(3) {
+            settleCaptures()
             decode.drain()
             pump()
-            HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
+            HistoryIo.executor.submit {}.get()
             pump()
         }
     }
@@ -248,7 +251,7 @@ class TakeBench(
     fun pump() { shadowOf(Looper.getMainLooper()).idle() }
 
     fun await(condition: () -> Boolean) {
-        if (!condition()) awaitTake(seconds = 3, step = ::pump, condition = condition)
+        awaitUntil(step = ::settleCaptures, condition = condition)
         pump()
     }
 

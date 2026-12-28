@@ -1,6 +1,7 @@
 package ch.og.dictation.history
 
 import ch.og.dictation.storage.lastCopy
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import android.app.Application
@@ -56,16 +57,7 @@ class HistoryScreenTest {
 
     @After fun clean() { root.deleteRecursively() }
 
-    private fun settle(done: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000
-        do {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (done()) return
-            Thread.sleep(10)
-        } while (System.nanoTime() < deadline)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(done())
-    }
+    private fun settle(done: () -> Boolean) = awaitUntil(step = { shadowOf(Looper.getMainLooper()).idle() }, condition = done)
 
     private fun texts(view: View, out: MutableList<TextView> = mutableListOf()): List<TextView> {
         if (view is TextView && view.isShown) out.add(view)

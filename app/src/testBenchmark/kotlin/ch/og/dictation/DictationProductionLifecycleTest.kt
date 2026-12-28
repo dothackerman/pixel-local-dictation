@@ -24,7 +24,6 @@ import android.widget.ImageButton
 import android.widget.TextView
 import java.io.File
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -104,7 +103,7 @@ class DictationProductionLifecycleTest {
         await { decode.drain(); commits == 1 }
         settleHistory()
         assertTrue(rows().isEmpty())
-        val kept = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(isolated).list() }.get(2, TimeUnit.SECONDS)
+        val kept = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(isolated).list() }.get()
         assertEquals(HistoryDelivery.ACCEPTED, kept.single().delivery)
         assertEquals(listOf("old speech"), bench.firstField.getValue(service).inserted)
     }

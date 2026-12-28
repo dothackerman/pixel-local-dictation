@@ -7,6 +7,7 @@ import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.collectedtake.CollectionGroup
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.overrideWiring
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import android.content.DialogInterface
 import android.os.Looper
@@ -17,7 +18,6 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -89,11 +89,7 @@ class ReleaseExportTest {
     }
 
     private fun Page.outcome(): String {
-        val deadline = System.nanoTime() + 10_000_000_000
-        do {
-            Thread.sleep(5)
-            idle()
-        } while (text(R.id.export_status) == app.getString(R.string.export_running) && System.nanoTime() < deadline)
+        awaitUntil(step = ::idle) { text(R.id.export_status) != app.getString(R.string.export_running) }
         return text(R.id.export_status)
     }
 
@@ -180,7 +176,7 @@ class ReleaseExportTest {
 
     private fun duringAnExport(page: Page, action: () -> Unit) {
         val busy = CountDownLatch(1)
-        HistoryIo.executor.execute { busy.await(10, TimeUnit.SECONDS) }
+        HistoryIo.executor.execute { busy.await() }
         try {
             page.findViewById<View>(R.id.export_button).performClick()
             idle()

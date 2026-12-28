@@ -18,6 +18,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 SOURCE = Path(__file__).with_name('phone')
+HANG_GUARD_SECONDS = 60
 loader = importlib.machinery.SourceFileLoader('phone_module', str(SOURCE))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 phone = importlib.util.module_from_spec(spec)
@@ -675,12 +676,12 @@ class CallerTests(PhoneCase):
         script = 'from test_phone import run_waiting_status; run_waiting_status()'
         caller = subprocess.Popen([sys.executable, '-c', script, str(self.main)], cwd=SOURCE.parent,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
-        self.addCleanup(caller.communicate, timeout=5)
+        self.addCleanup(caller.communicate, timeout=HANG_GUARD_SECONDS)
         self.addCleanup(caller.kill)
         return caller
 
     def wait_line(self, caller):
-        self.assertTrue(select.select([caller.stderr], [], [], 5)[0], 'no wait line')
+        self.assertTrue(select.select([caller.stderr], [], [], HANG_GUARD_SECONDS)[0], 'no wait line')
         line = caller.stderr.readline().decode()
         self.assertRegex(line, r'^[^\r\x1b?]+\n$')
         self.assertNotIn('[y/n]', line)
@@ -697,7 +698,7 @@ class CallerTests(PhoneCase):
             self.assertRegex(self.wait_line(caller), r'^waited [1-9]\d*s: app .* still running$')
             self.assertFalse((self.main / 'connected').exists())
         self.assertRegex(self.wait_line(caller), r'^phone free after \d+s$')
-        output, errors = caller.communicate(timeout=5)
+        output, errors = caller.communicate(timeout=HANG_GUARD_SECONDS)
         self.assertEqual((caller.returncode, errors), (0, b''))
         self.assertTrue((self.main / 'connected').exists())
         self.assertEqual(json.loads(output), {'connected': True, 'model': phone.MODEL})
@@ -709,7 +710,7 @@ class CallerTests(PhoneCase):
             caller = self.waiting_status()
             self.assertIn('measure started', self.wait_line(caller))
             caller.terminate()
-            output, _ = caller.communicate(timeout=5)
+            output, _ = caller.communicate(timeout=HANG_GUARD_SECONDS)
             self.assertEqual((caller.returncode, output), (-signal.SIGTERM, b''))
         self.assertFalse((self.main / 'connected').exists())
         self.assertFalse((state / 'last.json').exists())

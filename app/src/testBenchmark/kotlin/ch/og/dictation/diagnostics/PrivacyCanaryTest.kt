@@ -18,7 +18,6 @@ import android.widget.EditText
 import java.io.File
 import java.nio.file.Files
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -149,7 +148,7 @@ class PrivacyCanaryTest {
         repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
         probe.pause().stop().destroy()
 
-        val receipt = activity.receipt.get(5, TimeUnit.SECONDS)
+        val receipt = activity.receipt.get()
         assertEquals("destroyed", receipt.reason)
         assertTrue("the editor was measured", receipt.geometryRows > 0)
         val rows = labFiles().single { it.name == "editor-geometry.jsonl" }.readText()

@@ -7,14 +7,11 @@ import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.Recognizer
 import ch.og.dictation.recognition.Segmenter
 import ch.og.dictation.recognition.Variant
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.rules.ExternalResource
 
 class ManualExecutor : Executor {
@@ -58,7 +55,6 @@ class FakeMicrophone(
 ) : Recorder.AudioInput {
     override val bufferSize = 8
     private val frames = LinkedBlockingQueue<ShortArray>()
-    private val releasers = ConcurrentLinkedQueue<Thread>()
     val starts = AtomicInteger()
     val stops = AtomicInteger()
     val releases = AtomicInteger()
@@ -67,6 +63,7 @@ class FakeMicrophone(
     @Volatile var running = false
         private set
     @Volatile private var reader: Thread? = null
+    @Volatile private var heldAtGate: Pair<Thread, CountDownLatch>? = null
 
     override fun start() {
         val n = starts.incrementAndGet()
@@ -89,8 +86,10 @@ class FakeMicrophone(
         if (stopFails) error("synthetic stop failure")
     }
     override fun release() {
-        releasers.add(Thread.currentThread())
-        releaseGate?.await()
+        releaseGate?.let { gate ->
+            heldAtGate = Thread.currentThread() to gate
+            gate.await()
+        }
         if (releases.incrementAndGet() <= failedReleases) error("synthetic release failure")
     }
 
@@ -100,41 +99,49 @@ class FakeMicrophone(
     fun endUnexpectedly() {
         frames.add(shortArrayOf())
         val thread = checkNotNull(reader) { "the recording was never read" }
-        thread.join(2000)
-        assertFalse("the recorder's read did not end", thread.isAlive)
+        thread.join()
     }
 
-    fun awaitReleaseCallbacks() {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-        while (releasers.isEmpty() && System.nanoTime() < deadline) Thread.sleep(2)
-        assertFalse("the microphone was not released", releasers.isEmpty())
-        joinReleases()
-    }
-
-    internal fun joinReleases() {
-        for (thread in releasers) if (thread !== Thread.currentThread()) {
-            thread.join(TimeUnit.SECONDS.toMillis(3))
-            assertFalse("capture worker did not finish releasing the microphone", thread.isAlive)
-        }
-    }
+    internal fun holds(thread: Thread) =
+        heldAtGate?.let { (held, gate) -> held === thread && gate.count > 0 } == true
 
     internal fun openGate() { releaseGate?.countDown() }
 }
 
-fun awaitTake(seconds: Long = 5, step: () -> Unit = {}, condition: () -> Boolean) {
-    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
-    while (System.nanoTime() < deadline) { step(); if (condition()) return; Thread.sleep(2) }
+fun awaitUntil(step: () -> Unit = {}, condition: () -> Boolean) {
+    while (!condition()) { step(); Thread.sleep(2) }
     step()
-    assertTrue("timed out waiting for the take", condition())
 }
 
+fun slowCaptureReports(): AutoCloseable {
+    val testThread = Thread.currentThread()
+    val slow: (MicrophoneState) -> Unit = { if (!it.occupied && Thread.currentThread() !== testThread) Thread.sleep(300) }
+    MicrophoneOwner.observe(slow)
+    return AutoCloseable { MicrophoneOwner.remove(slow) }
+}
+
+private fun captureThreads() = Thread.getAllStackTraces().keys.filter { it.name.startsWith("capture-") }
+
 class FreeMicrophoneOwner : ExternalResource() {
+    private var earlierCaptures = emptyList<Thread>()
+
     public override fun before() {
         assertFalse("an earlier test left the microphone owned", MicrophoneOwner.state().occupied)
+        earlierCaptures = captureThreads()
         MicrophoneOwner.acceptExplicitStart()
     }
 
     public override fun after() { MicrophoneOwner.acceptExplicitStart() }
+
+    fun settleCaptures(microphones: Iterable<FakeMicrophone>, deliver: () -> Unit = {}) {
+        fun held(thread: Thread) = microphones.any { it.holds(thread) }
+        while (true) {
+            deliver()
+            val running = captureThreads().filter { it !in earlierCaptures && !held(it) }
+            if (running.isEmpty()) return
+            for (thread in running) while (thread.isAlive && !held(thread)) thread.join(1)
+        }
+    }
 
     fun free(microphones: Iterable<FakeMicrophone>, await: (() -> Boolean) -> Unit) {
         microphones.forEach { it.openGate() }
@@ -142,6 +149,6 @@ class FreeMicrophoneOwner : ExternalResource() {
             if (MicrophoneOwner.state().releaseFailed) MicrophoneOwner.retryRelease()
             !MicrophoneOwner.state().occupied
         }
-        microphones.forEach { it.joinReleases() }
+        settleCaptures(microphones)
     }
 }

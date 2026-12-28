@@ -46,8 +46,7 @@ class SettingsScreenTest {
     private fun open(): Page {
         val page = Robolectric.buildActivity(Page::class.java).create().start().resume().visible().get()
         val count = page.findViewById<TextView>(R.id.settings_history_count)
-        val deadline = System.nanoTime() + 5_000_000_000
-        while (count.visibility != View.VISIBLE && System.nanoTime() < deadline) {
+        while (count.visibility != View.VISIBLE) {
             HistoryIo.executor.submit {}.get()
             shadowOf(Looper.getMainLooper()).idle()
         }

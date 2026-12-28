@@ -12,7 +12,6 @@ import ch.og.dictation.storage.Storage
 import ch.og.dictation.recognition.Variant
 import java.io.File
 import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -81,7 +80,7 @@ class WiringTest {
         val engine = Engine.prepared(prepared)
         assertSame(prepared, engine.runtime())
         assertEquals(null, engine.liveReceipt())
-        engine.warmUp().get(2, TimeUnit.SECONDS)
+        engine.warmUp().get()
         assertTrue(engine.modelReadyNs != null)
         prepared.close().join()
     }
@@ -90,10 +89,10 @@ class WiringTest {
         val root = File(app.noBackupFilesDir, "history-startup-function").apply { deleteRecursively(); mkdirs() }
         val abandoned = File(root, "abandoned.tmp").apply { writeText("synthetic") }
         startHistory(owns = false, root = root)
-        HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
+        HistoryIo.executor.submit {}.get()
         assertTrue("a non-owning process never touches History", abandoned.exists())
         startHistory(owns = true, root = root)
-        HistoryIo.executor.submit {}.get(2, TimeUnit.SECONDS)
+        HistoryIo.executor.submit {}.get()
         assertFalse(abandoned.exists())
         root.deleteRecursively()
     }

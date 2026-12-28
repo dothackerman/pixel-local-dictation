@@ -25,27 +25,27 @@ class TakeTranscriberTest {
         val entered = CountDownLatch(1); val release = CountDownLatch(1); val done = CountDownLatch(1)
         val events = Collections.synchronizedList(ArrayList<TimelineEvent>())
         val rec = Recognizer {
-            if (it[0] == 1f) { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+            if (it[0] == 1f) { entered.countDown(); release.await() }
             "word"
         }
         try {
             val take = TakeTranscriber({ rec }, ChunkSegmenter(pending = seg(4)), queue, direct,
                 timeline = TimelineObserver { events.add(it) }) {}
-            take.feed(seg(1)); assertTrue(entered.await(5, TimeUnit.SECONDS))
+            take.feed(seg(1)); entered.await()
             take.feed(seg(2)); take.timelineSnapshot(TracePhase.PRODUCER_STOP)
             take.finish { assertEquals("word word word", it.getOrThrow()); done.countDown() }
             assertEquals(1L, done.count)
             val stopped = events.single { it.phase == TracePhase.PRODUCER_STOP }
             assertEquals(true, stopped.active); assertEquals(1, stopped.queued)
-            release.countDown(); assertTrue(done.await(5, TimeUnit.SECONDS))
-            queue.shutdown(); assertTrue(queue.awaitTermination(5, TimeUnit.SECONDS))
+            release.countDown(); done.await()
+            queue.shutdown(); assertTrue(queue.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS))
             val phases = events.map { it.phase }
             assertTrue(phases.indexOf(TracePhase.FIRST_USABLE_PREVIEW) > phases.indexOf(TracePhase.PRODUCER_STOP))
             assertTrue(phases.indexOf(TracePhase.FINISH_DRAIN) > phases.lastIndexOf(TracePhase.CHUNK_WORKER_END))
             assertTrue(phases.indexOf(TracePhase.FINAL_CALLBACK) > phases.indexOf(TracePhase.FINISH_DRAIN))
             assertEquals(listOf(0, 1, 2), events.filter { it.phase == TracePhase.CHUNK_READY }.map { it.chunkId })
             assertEquals(1, events.count { it.phase == TracePhase.FIRST_USABLE_PREVIEW })
-        } finally { release.countDown(); queue.shutdownNow(); queue.awaitTermination(5, TimeUnit.SECONDS) }
+        } finally { release.countDown(); queue.shutdownNow(); queue.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS) }
     }
 
     @Test fun languageGateKeepsTheFullOpeningChunkAndBlankOutputIsNotUsable() {

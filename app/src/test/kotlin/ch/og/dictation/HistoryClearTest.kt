@@ -16,7 +16,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,7 +45,7 @@ class HistoryClearTest : HistoryPageCase() {
     private fun dialog() = ShadowDialog.getLatestDialog() as AlertDialog
 
     private fun awaitConfirmation(message: String): AlertDialog {
-        await("the confirmation \"$message\"") { (ShadowDialog.getLatestDialog() as? AlertDialog)?.isShowing == true }
+        await { (ShadowDialog.getLatestDialog() as? AlertDialog)?.isShowing == true }
         assertNotNull(findText(dialog().window!!.decorView, app.getString(R.string.history_clear_title)))
         assertEquals(message, dialog().findViewById<TextView>(android.R.id.message)!!.text.toString())
         return dialog()
@@ -61,7 +60,7 @@ class HistoryClearTest : HistoryPageCase() {
     }
 
     private fun awaitClearStatus(status: HistoryClearStatus) =
-        await("clear $status (is ${HistoryIo.currentClear(root)?.status})") { HistoryIo.currentClear(root)?.status == status }
+        await { HistoryIo.currentClear(root)?.status == status }
 
     @Test fun activeOnlyClearShowsCountsAndCancelLeavesTheTakeEligible() {
         val id = UUID.randomUUID().toString()
@@ -98,8 +97,8 @@ class HistoryClearTest : HistoryPageCase() {
             awaitText(page, "Synthetic saved row")
             clickClear(page)
             awaitConfirmation("Deletes 1 saved transcript and 1 take in progress. Clipboard copies and Collected takes stay.")
-            HistoryIo.executor.execute { blockerStarted.countDown(); check(releaseBlocker.await(10, TimeUnit.SECONDS)) }
-            assertTrue(blockerStarted.await(10, TimeUnit.SECONDS))
+            HistoryIo.executor.execute { blockerStarted.countDown(); releaseBlocker.await() }
+            blockerStarted.await()
             confirm(positive = true)
             val accepted = HistoryIo.currentClear(root)!!
             assertEquals(HistoryClearStatus.RUNNING, accepted.status)

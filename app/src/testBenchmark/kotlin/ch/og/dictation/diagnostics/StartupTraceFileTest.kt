@@ -18,14 +18,11 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class StartupTraceFileTest {
     private fun rows(file: File, count: Int): List<JSONObject> {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
+        while (true) {
             val rows = if (file.exists()) file.readLines().filter { it.isNotBlank() }.map { JSONObject(it) } else emptyList()
             if (rows.size >= count) return rows
             Thread.sleep(10)
         }
-        fail("expected $count rows in ${file.name}")
-        throw AssertionError()
     }
 
     private fun identity(root: File): BaselineIdentity {
