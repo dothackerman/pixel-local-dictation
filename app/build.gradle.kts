@@ -109,7 +109,7 @@ val checkReleaseSigning by tasks.registering {
     val problem = signingProblem
     doLast {
         if (problem != null) {
-            throw GradleException("Release signing not configured: $problem. Run app/set-signing-password.sh.")
+            throw GradleException("Release signing not configured: $problem. Run tools/signing/set-signing-password.sh.")
         }
     }
 }

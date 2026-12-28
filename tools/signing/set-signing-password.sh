@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then
+  cat <<'EOF'
+usage: set-signing-password.sh
+
+Asks twice for the password of the release keystore and writes the signing values to this
+checkout's local.properties, mode 600. To change the password: rotate_signing_password.py.
+
+Exit status: 0 written; 1 no keystore, or an empty or differing password.
+EOF
+  exit 0
+fi
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 FILE="$ROOT/local.properties"
 KEYSTORE="$HOME/.keys/pixel-dictation/release.jks"
 [ -f "$KEYSTORE" ] || { echo "keystore not found at $KEYSTORE" >&2; exit 1; }
