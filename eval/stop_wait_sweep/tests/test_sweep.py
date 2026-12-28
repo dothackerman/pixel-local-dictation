@@ -280,6 +280,12 @@ class SweepTest(unittest.TestCase):
         self.assertNotIn('pause-bounded', comment)
         self.assertIn('are the same in all three Feed sizes', comment)
 
+    def test_the_end_of_a_take_is_not_counted_among_the_stops_inside_it(self):
+        with mock.patch('stop_wait_sweep.tests.fixtures.PAUSE', 0.2):
+            results = self.run_sweep()
+        wait = self.row(results, 'parakeet-v3-fp32-beam8-dict-chunk20-t4')['stop_wait']
+        self.assertEqual((2, 3), (wait['whole']['stops'], wait['inside']['stops']))
+
     def test_the_cache_keys_of_the_decodes_do_not_change(self):
         self.run_sweep()
         self.assertEqual(['b46ee286b2ca3df3e2b437be704501b005cbdd4eb2942b706840da36b7c1f051.jsonl',
