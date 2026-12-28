@@ -108,25 +108,31 @@ def make_vad(v, vad_model):
 
 
 def chunks(v, vad_model, x, feed):
+    return [(start, chunk, speech) for _, start, chunk, speech in cut(v, vad_model, x, feed)[0]]
+
+
+def cut(v, vad_model, x, feed):
     c = v["cutting"]
     ch = Chunker(int(c["min_chunk_s"] * RATE), int(c["pad_s"] * RATE), int(c["max_chunk_s"] * RATE))
     vad = make_vad(v, vad_model)
-    out = []
+    out, speech_ends = [], []
     for i in range(0, len(x), feed):
         piece = x[i:i + feed]
+        closed = i + len(piece)
         vad.accept_waveform(piece)
         forced = ch.append(piece, vad.is_speech_detected())
         if forced:
-            out.append(forced)
+            out.append((closed, *forced))
         while not vad.empty():
             seg = vad.front; vad.pop()
-            got = ch.on_speech_end(seg.start + len(seg.samples))
+            speech_ends.append(seg.start + len(seg.samples))
+            got = ch.on_speech_end(speech_ends[-1])
             if got:
-                out.append(got)
+                out.append((closed, *got))
     rest = ch.rest(vad.is_speech_detected())
     if rest:
-        out.append(rest)
-    return out
+        out.append((None, *rest))
+    return out, speech_ends
 
 
 def post_join(v, texts):
