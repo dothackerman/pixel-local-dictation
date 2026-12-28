@@ -49,7 +49,7 @@ class Export(private val storage: Storage, private val recordThread: ExecutorSer
             pending.mkdirs()
             move(file, File(pending, "${file.nameWithoutExtension}-${UUID.randomUUID()}.jsonl"))
         }
-        return pending.listFiles().orEmpty().sumOf { collected.unlessDeleted { moveRecordFile(it, to) } ?: 0 }
+        return pending.listFiles().orEmpty().sumOf { moveRecordFile(it, to) }
     }
 
     private fun moveRecordFile(file: File, to: File): Int {

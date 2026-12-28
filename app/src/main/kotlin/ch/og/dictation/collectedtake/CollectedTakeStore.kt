@@ -164,9 +164,9 @@ class CollectedTakeStore(
         files(folder).count { it.extension == "wav" && File(folder, "${it.nameWithoutExtension}.json").isFile }
     }
 
-    fun deleteAll(): Boolean = synchronized(lock) {
+    fun deleteCollectedTakes(): Boolean = synchronized(lock) {
         deletions.incrementAndGet()
-        val gone = (folders() + exportRoot()).map { it != null && (!it.exists() || it.deleteRecursively()) }.all { it }
+        val gone = (folders() + exportRoot()?.let(::exportedCollectedTakes)).map { it != null && (!it.exists() || it.deleteRecursively()) }.all { it }
         gone && state.discardUnreadable() && CollectionGroup.entries.map { storeFill(it, 0) }.all { it }
     }
 }

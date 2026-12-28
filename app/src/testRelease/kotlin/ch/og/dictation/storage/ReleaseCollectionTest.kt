@@ -190,7 +190,7 @@ class ReleaseCollectionTest {
                 assertEquals(case, emptyList<File>(), files())
                 assertFalse(case, store().optedIn)
                 assertTrue(case, store().full())
-                assertTrue(case, store().deleteAll())
+                assertTrue(case, store().deleteCollectedTakes())
             }
             assertTrue(case, stateFile.isFile)
             assertFalse("$case: a delete never turns collection on", store().optedIn)
@@ -203,7 +203,7 @@ class ReleaseCollectionTest {
         with(bench) {
             step("open on a text field") { open() }
             step("speech") { speak() }
-            assertTrue(store().deleteAll())
+            assertTrue(store().deleteCollectedTakes())
             step("Stop") { press(R.id.microphone) }
             step("microphone released") { releaseMicrophone() }
             step("text prepared") { finish() }

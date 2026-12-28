@@ -112,7 +112,7 @@ open class SettingsActivity : AppCompatActivity() {
             .setMessage(message)
             .setNegativeButton(refuse, null)
             .setPositiveButton(R.string.benchmark_delete) { _, _ ->
-                val deleted = store.deleteAll()
+                val deleted = store.deleteCollectedTakes()
                 exportRun.forget()
                 showExport()
                 showStored()

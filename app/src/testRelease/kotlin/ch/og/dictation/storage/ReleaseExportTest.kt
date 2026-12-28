@@ -155,12 +155,19 @@ class ReleaseExportTest {
         assertEquals("Moved 1 Take record and 1 Collected take to the export folder", controller.get().outcome())
     }
 
-    @Test fun deletingCollectedTakesAlsoEmptiesTheExportFolder() {
+    private fun exportedRecords() = files(File(exportFolder, "take-records")).associate { it.name to it.readText() }
+
+    private fun exportedTakes() = files(File(exportFolder, "collected-takes"))
+
+    @Test fun deletingCollectedTakesRemovesTheExportedOnesAndNoTakeRecord() {
         dictate()
         val page = open()
         page.export()
+        val exported = exportedRecords()
+        assertEquals(1, exported.size)
         page.confirmDelete()
-        assertEquals(emptyList<File>(), files(exportFolder))
+        assertEquals(emptyList<File>(), exportedTakes())
+        assertEquals(exported, exportedRecords())
         assertEquals(View.GONE, page.findViewById<View>(R.id.export_status).visibility)
         assertEquals(0, store().fill(CollectionGroup.UNCLEAR))
     }
@@ -208,9 +215,12 @@ class ReleaseExportTest {
         }
         controller.get().outcome()
         assertEquals("Keep", offer()!!.getButton(DialogInterface.BUTTON_NEGATIVE).text.toString())
+        val exported = exportedRecords()
         offer()!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         idle()
-        assertEquals(emptyList<File>(), files(exportFolder))
+        assertEquals(emptyList<File>(), exportedTakes())
+        assertEquals(exported, exportedRecords())
+        assertEquals(1, exported.size)
     }
 
     @Test fun collectionSwitchedOnAgainDuringAnExportIsOfferedNoDelete() {

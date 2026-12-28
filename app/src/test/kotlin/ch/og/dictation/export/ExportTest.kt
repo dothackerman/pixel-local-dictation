@@ -189,14 +189,34 @@ class ExportTest {
         }
     }
 
-    @Test fun deletingCollectedTakesEmptiesTheExportFolder() {
+    @Test fun aDeleteAfterAnExportRemovesTheExportedTakesAndTouchesNoTakeRecord() {
         take("a")
         recordFile("2026-12", "{\"a\":1}\n")
         export()
+        recordFile("2026-12", "{\"a\":2}\n")
+        File(records, "exporting").mkdirs()
+        File(records, "exporting/take-records-2026-11-8f14e45f-ceea-467a-9a36-dedd4bea2543.jsonl").writeText("{\"a\":3}\n")
+        File(exportedRecords, "take-records-2026-10-aside.jsonl.part").writeText("{\"a\"")
+        val private = contents(records)
+        val exported = contents(exportedRecords)
         assertTrue("exported takes are still on the phone", collected.keepsFiles())
-        assertTrue(collected.deleteAll())
-        assertEquals(emptyList<File>(), filesUnder(storage.exportRoot!!))
+        assertTrue(collected.deleteCollectedTakes())
+        assertEquals(exported, contents(exportedRecords))
+        assertEquals(private, contents(records))
+        assertEquals(emptyList<File>(), filesUnder(exportedTakes) + filesUnder(recordings))
         assertFalse(collected.keepsFiles())
+    }
+
+    @Test fun aDeleteRemovesEveryCollectedTakeABrokenExportLeft() {
+        take("a")
+        val sidecar = File(recordings, "a.json").readBytes()
+        export()
+        File(recordings, "a.json").writeBytes(sidecar)
+        take("b")
+        File(exportedTakes, "b.part").mkdirs()
+        File(exportedTakes, "b.part/b.wav").writeText("audio")
+        assertTrue(collected.deleteCollectedTakes())
+        assertEquals(emptyList<File>(), filesUnder(exportedTakes) + filesUnder(recordings))
     }
 
     @Test fun exportedTakeRecordsAloneAreNoCollectedTakeToDelete() {
@@ -205,18 +225,19 @@ class ExportTest {
         assertFalse(collected.keepsFiles())
     }
 
-    @Test fun aDeleteDuringAnExportLeavesTheExportFolderEmpty() {
+    @Test fun aDeleteBeforeARunningExportReachesTheTakesLeavesNoneAndTheRecordsStillMove() {
         take("a")
         recordFile("2026-12", "{\"a\":1}\n")
         val running = Export(storage)
-        assertTrue(collected.deleteAll())
-        assertEquals(ExportOutcome.Empty, running.run())
-        assertEquals(emptyList<File>(), filesUnder(storage.exportRoot!!))
+        assertTrue(collected.deleteCollectedTakes())
+        assertEquals(ExportOutcome.Moved(records = 1, takes = 0), running.run())
+        assertEquals(listOf("{\"a\":1}\n"), exportedRecordTexts())
+        assertEquals(emptyList<File>(), filesUnder(exportedTakes) + filesUnder(recordings))
     }
 
     @Test fun aDeleteThatCannotReachTheExportFolderFails() {
         take("a")
-        assertFalse(CollectedTakeStore.of(Storage.under(base) { null }).deleteAll())
+        assertFalse(CollectedTakeStore.of(Storage.under(base) { null }).deleteCollectedTakes())
         assertEquals(emptyList<File>(), filesUnder(recordings))
     }
 

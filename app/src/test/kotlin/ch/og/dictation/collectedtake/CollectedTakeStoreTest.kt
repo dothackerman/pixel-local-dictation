@@ -39,7 +39,7 @@ class CollectedTakeStoreTest {
 
     @Test fun saveCountDelete() {
         val dir = File(Files.createTempDirectory("collected").toFile(), "benchmark")
-        assertTrue(store(dir).deleteAll())
+        assertTrue(store(dir).deleteCollectedTakes())
         val store = store(dir)
         assertEquals(0, store.takeCount())
         store.save(ByteArray(4), "one", record, "a")
@@ -50,7 +50,7 @@ class CollectedTakeStoreTest {
         assertEquals("one", sidecar.getString("text"))
         assertTrue("no configuration is unknown, never a guess", sidecar.isNull("configuration"))
         assertEquals("stop", sidecar.getJSONObject("takeRecord").getString("take.outcome"))
-        assertTrue(store.deleteAll())
+        assertTrue(store.deleteCollectedTakes())
         assertFalse(dir.exists()); assertEquals(0, store.takeCount())
         dir.parentFile?.deleteRecursively()
     }
@@ -58,7 +58,7 @@ class CollectedTakeStoreTest {
     @Test fun aTakeThatStartedBeforeADeleteIsNotSavedAfterIt() {
         val dir = folder()
         val running = store(dir)
-        assertTrue(store(dir).deleteAll())
+        assertTrue(store(dir).deleteCollectedTakes())
         assertNull(running.save(ByteArray(4), "one", spoken("de"), "a"))
         assertEquals(emptyList<String>(), names(dir))
         assertEquals(listOf(0, 0, 0), running.fills())
@@ -75,7 +75,7 @@ class CollectedTakeStoreTest {
         }
         store(dir, counts).save(ByteArray(4), "one", spoken("de"), "a")
         writable = false
-        assertFalse(store(dir, counts).deleteAll())
+        assertFalse(store(dir, counts).deleteCollectedTakes())
         assertFalse(dir.exists())
         assertEquals(listOf(1, 0, 0), store(dir, counts).fills())
         dir.parentFile?.deleteRecursively()
@@ -138,7 +138,7 @@ class CollectedTakeStoreTest {
         store.save(ByteArray(4), "one", record, "a")
         assertEquals("audio of an earlier build", File(dir, "earlier.wav").readText())
         assertEquals(1, store.takeCount())
-        assertTrue(store.deleteAll())
+        assertTrue(store.deleteCollectedTakes())
         assertFalse(dir.exists())
         dir.parentFile?.deleteRecursively()
     }
@@ -183,7 +183,7 @@ class CollectedTakeStoreTest {
         File(dir, "a.wav").delete()
         File(dir, "a.json").delete()
         assertEquals(listOf(1, 0, 0), store.fills())
-        assertTrue(store.deleteAll())
+        assertTrue(store.deleteCollectedTakes())
         assertEquals(listOf(0, 0, 0), store.fills())
         dir.parentFile?.deleteRecursively()
     }

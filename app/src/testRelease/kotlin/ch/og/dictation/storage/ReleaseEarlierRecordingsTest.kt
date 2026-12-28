@@ -67,7 +67,7 @@ class ReleaseEarlierRecordingsTest {
         assertEquals(mapOf("a.json" to "newer text", "b.wav" to "earlier audio", "b.json" to "earlier text"), contents(folder))
         assertTrue(failureLogged())
         assertEquals(2, store().takeCount())
-        assertTrue(store().deleteAll())
+        assertTrue(store().deleteCollectedTakes())
         assertFalse(earlier.exists())
         assertFalse(folder.exists())
     }
@@ -79,10 +79,10 @@ class ReleaseEarlierRecordingsTest {
         assertEquals(2, contents(earlier).size)
         assertEquals(emptyMap<String, String>(), contents(folder))
         assertTrue(failureLogged())
-        assertFalse(store().deleteAll())
+        assertFalse(store().deleteCollectedTakes())
         assertEquals(2, contents(earlier).size)
         assertTrue(earlier.setWritable(true))
-        assertTrue(store().deleteAll())
+        assertTrue(store().deleteCollectedTakes())
         assertFalse(earlier.exists())
     }
 }
