@@ -471,6 +471,18 @@ class RunTests(CorpusWorkspace):
         summary = run.run_corpus(self.corpus, lambda pcm: [], self.open(send))
         self.assertEqual((send.requests, summary.transcribed, summary.failed), ([], 1, ()))
 
+    def test_no_audio_is_sent_to_find_a_language_and_a_found_one_is_sent_along(self):
+        self.add_takes('unnamed', record=None)
+        send = Transport(reply(), reply())
+        waited = run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(send))
+        self.assertEqual((waited.waiting, len(send.requests)), (('unnamed',), 2))
+        local = ReplayModel([], [], [], [])
+        local.detect_language = lambda audio: 'en'
+        run.run_corpus(self.corpus, lambda pcm: HALVES, local)
+        send = Transport(reply(), reply())
+        run.run_corpus(self.corpus, unused_segmenter, self.open(send))
+        self.assertEqual([fields(headers, body)[1][2] for _, headers, body in send.requests], [b'en', b'en'])
+
     def test_a_rerun_sends_nothing_again(self):
         run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(Transport(reply(), reply())))
         send = Transport()

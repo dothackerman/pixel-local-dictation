@@ -16,6 +16,10 @@ _Avoid_: ground truth, gold, label
 A speech model outside the app whose vote can propose a **Reference transcript**; three of them vote on a take.
 _Avoid_: judge, oracle
 
+**Found language**:
+The language the laptop heard in a **Collected take** whose **Take record** names none; the take runs in it and always goes to review.
+_Avoid_: guessed language
+
 **Voter slot**:
 One of the three votes on a **Collected take**, held by its first **Reference model** or one of that model's fallbacks.
 _Avoid_: seat, position

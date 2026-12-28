@@ -16,7 +16,8 @@ DASHES = ('-', '–', '—')
 NUMBER_PART = re.compile(r'\d+|[^\W\d_]+(-[^\W\d_]+)*')
 DESCRIPTION = ('The vote aligns the stored Reference model outputs of every Collected take of corpus/owner/. A take '
                'on which three models agree everywhere gets its Reference transcript, unless it holds a number, date, '
-               'unit, name or Listed term, or a model reports another language than its Take record. Every other '
+               'unit, name or Listed term, or a model reports another language than its Take record, or its language '
+               'was found by the reference run because its Take record names none. Every other '
                'transcribed take goes to the Review queue with its reasons. Settled takes are left alone. Counts only '
                'the Reference models it knows by name; other stored outputs are kept, ignored and named. Calls no '
                'model. Takes --dictionary FILE or --no-dictionary. '
@@ -124,6 +125,8 @@ def _reasons(take, parts, dictionary):
     stated = take.required_language()
     if any(output.get('reported_language', stated).lower() != stated for output in outputs):
         found.add(Reason.LANGUAGE_MISMATCH)
+    if take.language_found:
+        found.add(Reason.LANGUAGE_FOUND)
     for output in outputs:
         text = ' '.join(word['text'] for word in output['raw'])
         found |= triggers.content_reasons(text, output['language'], dictionary)

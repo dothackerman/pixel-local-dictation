@@ -87,6 +87,19 @@ class DetectedLanguageVoteTests(VoteWorkspace):
         self.assertEqual(self.settled(), 'all clear')
 
 
+class FoundLanguageVoteTests(VoteWorkspace):
+    def test_a_unanimous_take_with_a_found_language_is_still_put_to_review_and_says_why(self):
+        self.add_takes('one', record=None)
+        finder = DetectingModel('en', timed('all clear'), [])
+        finder.name = FIRST
+        run.run_corpus(self.corpus, lambda pcm: HALVES, finder)
+        self.heard(SECOND, timed('all clear'), [])
+        self.heard(THIRD, timed('all clear'), [])
+        vote.vote_corpus(self.corpus)
+        [take] = self.corpus.takes()
+        self.assertEqual((reasons(take), take.state.reference_transcript), ([Reason.LANGUAGE_FOUND], None))
+
+
 class VoteTests(VoteWorkspace):
     def review(self):
         [take] = self.corpus.review_queue()

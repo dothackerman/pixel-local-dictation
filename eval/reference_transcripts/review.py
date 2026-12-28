@@ -13,6 +13,7 @@ class Reason(StrEnum):
     NAME = 'name'
     DICTIONARY = 'dictionary'
     LANGUAGE_MISMATCH = 'language-mismatch'
+    LANGUAGE_FOUND = 'language-found'
 
 
 @dataclass(frozen=True)

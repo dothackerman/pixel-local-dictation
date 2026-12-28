@@ -49,6 +49,7 @@ class TakeState:
     hosted_costs: list = field(default_factory=list)
     owner_reviews: list = field(default_factory=list)
     voters: list | None = None
+    found_language: str | None = None
 
     def encode(self):
         return _encode(asdict(self))
@@ -71,8 +72,24 @@ class CollectedTake:
 
     @property
     def language(self):
-        language = (self.take_record or {}).get('language')
+        language = self._named_language or self.state.found_language
         return language if language in LANGUAGES else None
+
+    @property
+    def language_found(self):
+        return self.language is not None and not self._named_language
+
+    @property
+    def wants_language(self):
+        return not self._named_language and self.state.found_language is None
+
+    @property
+    def unfound_language(self):
+        return None if self._named_language or self.language else self.state.found_language
+
+    @property
+    def _named_language(self):
+        return (self.take_record or {}).get('language')
 
     def required_language(self):
         if self.language is None:
@@ -259,6 +276,12 @@ class OwnerCorpus:
         if reported_language is not None:
             output = {**output, 'reported_language': reported_language}
         self._change(take_id, lambda state: replace(state, model_outputs={**state.model_outputs, model: output}))
+
+    def save_found_language(self, take_id, language):
+        with self.locked():
+            if not self.take(take_id).wants_language:
+                raise CorpusError(take_id + ': already has a language')
+            self._change(take_id, lambda state: replace(state, found_language=language))
 
     def accept_reference_transcript(self, take_id, text, voters=None):
         if not isinstance(text, str):
