@@ -443,6 +443,14 @@ class SweepTest(unittest.TestCase):
             first = next(csv.DictReader(source))
         self.assertEqual(('5', '2'), (first['inside_stops'], first['whole_takes']))
 
+    def test_a_setting_with_the_same_dictionary_and_boost_supplies_the_ratio_before_another(self):
+        self.fixture.phone(rates={'var-A-enc8': 0.2}, name='same')
+        self.fixture.phone(rates={'var-A-enc8': 0.9}, name='other',
+                           hotwords={'file': 'issue11-dictionary.txt', 'score': 9.0})
+        results = self.run_sweep('--models', 'var-A-enc8', '--beams', '4', '8', timed=True)
+        self.assertAlmostEqual(0.2 * 1.25 / 1.5,
+                               self.row(results, 'var-A-enc8-beam4-dict-chunk20-t4')['stop_wait']['rate'])
+
     def test_a_phone_only_model_folder_that_cannot_be_read_does_not_stop_the_sweep(self):
         self.fixture.phone(rates={'odd': 0.3})
         results = self.run_sweep(broken={'odd'})

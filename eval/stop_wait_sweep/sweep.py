@@ -131,7 +131,7 @@ def encoder_of(artifacts):
 def nearest(entry, other):
     return (other.group.dictionary != entry.group.dictionary, (other.group.paths == 0) != (entry.group.paths == 0),
             abs(other.group.paths - entry.group.paths), abs(other.group.threads - entry.group.threads),
-            other.variant['name'])
+            other.phone_key[3] != entry.phone_key[3], other.variant['name'])
 
 
 def scaled(entry, known, present, measured, timing):
