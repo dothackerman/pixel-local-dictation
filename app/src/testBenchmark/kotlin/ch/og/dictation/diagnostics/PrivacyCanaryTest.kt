@@ -1,5 +1,6 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.R
 import ch.og.dictation.TakeBench
 import ch.og.dictation.dictionary.DictionarySnapshot
@@ -148,7 +149,7 @@ class PrivacyCanaryTest {
         repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
         probe.pause().stop().destroy()
 
-        val receipt = activity.receipt.get()
+        val receipt = activity.receipt.getOrHang("the editor probe completed its receipt")
         assertEquals("destroyed", receipt.reason)
         assertTrue("the editor was measured", receipt.geometryRows > 0)
         val rows = labFiles().single { it.name == "editor-geometry.jsonl" }.readText()

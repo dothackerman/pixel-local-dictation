@@ -1,5 +1,7 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.getOrHang
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.R
 import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
@@ -51,18 +53,18 @@ abstract class HistoryPageCase {
         root.deleteRecursively()
     }
 
-    protected fun <T> onHistoryThread(work: () -> T): T = HistoryIo.executor.submit(work).get()
+    protected fun <T> onHistoryThread(work: () -> T): T = HistoryIo.executor.submit(work).getOrHang("the History thread ran the test's work")
 
     protected fun save(vararg entries: HistoryEntry) = onHistoryThread { entries.forEach(HistoryIo.store(root)::save) }
 
     protected fun open(): ActivityController<Page> =
         Robolectric.buildActivity(Page::class.java).create().start().resume().visible().also { controllers += it }
 
-    protected fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    protected fun idle() = idleMain()
 
     protected fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
-    protected fun await(done: () -> Boolean) = awaitUntil(step = ::idle, condition = done)
+    protected fun await(what: String, done: () -> Boolean) = awaitUntil(what, ::idle, done)
 
     protected fun label(view: TextView): String =
         if (view is ActionMenuItemView || view.text.isNullOrEmpty()) view.contentDescription?.toString().orEmpty() else view.text.toString()
@@ -79,11 +81,11 @@ abstract class HistoryPageCase {
     protected fun shows(page: Page, value: String, exact: Boolean = false) = findText(page.window.decorView, value, exact) != null
 
     protected fun awaitText(page: Page, value: String, exact: Boolean = false): TextView {
-        await { shows(page, value, exact) }
+        await("showing \"$value\"") { shows(page, value, exact) }
         return findText(page.window.decorView, value, exact)!!
     }
 
-    protected fun awaitGone(page: Page, value: String) = await { !shows(page, value) }
+    protected fun awaitGone(page: Page, value: String) = await("no longer showing \"$value\"") { !shows(page, value) }
 
     protected fun target(view: View): View = generateSequence(view) { it.parent as? View }.first { it.isClickable }
 

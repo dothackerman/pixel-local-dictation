@@ -204,14 +204,14 @@ class TakeControllerTest {
         runHeldDecodes()
         runHeldHistory()
         controllers.keys.toList().forEach { destroy(it) }
-        owner.free(listOf(input), ::await)
+        owner.free(listOf(input)) { await("the microphone was free", it) }
         scheduler.drain()
-        runtime.close().join()
+        runtime.close().getOrHang("the runtime closed")
         folder.deleteRecursively()
     }
 
-    private fun await(condition: () -> Boolean) =
-        awaitUntil(step = { owner.settleCaptures(listOf(input), scheduler::drain) }, condition = condition)
+    private fun await(what: String = "the take reached the awaited state", condition: () -> Boolean) =
+        awaitUntil(what, { owner.settleCaptures(listOf(input), scheduler::drain) }, condition)
 
     private fun openPanel() {
         controller.inputStart(EditorRetention.ELIGIBLE, FIELD_PACKAGE, FIELD)
@@ -311,7 +311,7 @@ class TakeControllerTest {
         await { heard == "word" }
     }
 
-    private fun awaitTakeEnded() = await { !controller.takeActive && !MicrophoneOwner.state().occupied }
+    private fun awaitTakeEnded() = await("the take ended and freed the microphone") { !controller.takeActive && !MicrophoneOwner.state().occupied }
 
     private fun rotateAndSettle() {
         rotations.changes++
@@ -765,7 +765,7 @@ class TakeControllerTest {
         recordingWithSpeech()
         scheduler.holdForeignPosts = true
         input.endUnexpectedly()
-        val earlierEnd = scheduler.heldPosts.take()
+        val earlierEnd = scheduler.heldPosts.takeOrHang("the earlier take posted its end")
         scheduler.holdForeignPosts = false
         assertTrue(scheduler.heldPosts.isEmpty())
         controller.cancelAndReturn()

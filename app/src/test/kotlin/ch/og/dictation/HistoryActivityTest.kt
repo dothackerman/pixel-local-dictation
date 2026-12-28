@@ -33,7 +33,7 @@ class HistoryActivityTest : HistoryPageCase() {
         ?.findViewById<TextView>(R.id.history_detail_marker_text)?.text?.toString()
     private fun awaitDetailLine(page: Page, sentence: Int?) {
         val expected = sentence?.let(app::getString)
-        await { page.findViewById<View>(R.id.history_detail_text)?.isShown == true && detailLine(page) == expected }
+        await("detail line $expected") { page.findViewById<View>(R.id.history_detail_text)?.isShown == true && detailLine(page) == expected }
     }
 
     @Test fun completionAndDeliveryAppearSeparatelyInDetails() {
@@ -83,11 +83,11 @@ class HistoryActivityTest : HistoryPageCase() {
         val controller = open()
         click(awaitRow(controller.get(), "Synthetic row"))
         fun detailText() = controller.get().findViewById<TextView>(R.id.history_detail_text)?.takeIf { it.isShown }?.text?.toString()
-        await { detailText() == full }
+        await("the full text in the detail") { detailText() == full }
         assertEquals(HistoryRows.dayText(123), toolbar(controller.get()).title.toString())
         controller.recreate()
         val page = controller.get()
-        await { detailText() == full }
+        await("the full text after recreation") { detailText() == full }
         val back = find(page.window.decorView) { it.contentDescription == app.getString(R.string.history_back) }!!
         back.performClick()
         awaitText(page, "Synthetic row")
@@ -112,7 +112,7 @@ class HistoryActivityTest : HistoryPageCase() {
         idle()
         assertTrue("stored while Undo is open", stored(id))
         advance(60_000)
-        await { !stored(id) }
+        await("the transcript removed when the window ends") { !stored(id) }
         assertNull(onHistoryThread { store.get(id) })
     }
 }

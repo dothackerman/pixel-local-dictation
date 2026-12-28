@@ -1,5 +1,6 @@
 package ch.og.dictation.storage
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.R
 import ch.og.dictation.TakeBench
 import ch.og.dictation.history.HistoryCompletion
@@ -51,7 +52,7 @@ class ReleaseTakeTest {
         assertFalse(File(app.filesDir, "test").exists())
         val root = File(app.noBackupFilesDir, "history")
         val saved = HistoryIo.executor.submit<List<ch.og.dictation.history.HistoryEntry>> { HistoryIo.store(root).list() }
-            .get().single()
+            .getOrHang("the History thread listed the rows").single()
         assertEquals("first words", saved.text)
         assertEquals(HistoryDelivery.ACCEPTED, saved.delivery)
         assertEquals(HistoryCompletion.COMPLETE, saved.completion)

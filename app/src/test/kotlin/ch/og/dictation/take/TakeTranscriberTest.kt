@@ -11,7 +11,6 @@ import ch.og.dictation.recognition.WrittenForm
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.Collections
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -31,21 +30,21 @@ class TakeTranscriberTest {
         try {
             val take = TakeTranscriber({ rec }, ChunkSegmenter(pending = seg(4)), queue, direct,
                 timeline = TimelineObserver { events.add(it) }) {}
-            take.feed(seg(1)); entered.await()
+            take.feed(seg(1)); entered.awaitOrHang("transcription began")
             take.feed(seg(2)); take.timelineSnapshot(TracePhase.PRODUCER_STOP)
             take.finish { assertEquals("word word word", it.getOrThrow()); done.countDown() }
             assertEquals(1L, done.count)
             val stopped = events.single { it.phase == TracePhase.PRODUCER_STOP }
             assertEquals(true, stopped.active); assertEquals(1, stopped.queued)
-            release.countDown(); done.await()
-            queue.shutdown(); assertTrue(queue.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS))
+            release.countDown(); done.awaitOrHang("the take delivered its text")
+            queue.shutdown(); queue.awaitTerminationOrHang("the decode thread ended")
             val phases = events.map { it.phase }
             assertTrue(phases.indexOf(TracePhase.FIRST_USABLE_PREVIEW) > phases.indexOf(TracePhase.PRODUCER_STOP))
             assertTrue(phases.indexOf(TracePhase.FINISH_DRAIN) > phases.lastIndexOf(TracePhase.CHUNK_WORKER_END))
             assertTrue(phases.indexOf(TracePhase.FINAL_CALLBACK) > phases.indexOf(TracePhase.FINISH_DRAIN))
             assertEquals(listOf(0, 1, 2), events.filter { it.phase == TracePhase.CHUNK_READY }.map { it.chunkId })
             assertEquals(1, events.count { it.phase == TracePhase.FIRST_USABLE_PREVIEW })
-        } finally { release.countDown(); queue.shutdownNow(); queue.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS) }
+        } finally { release.countDown(); queue.shutdownNow(); queue.awaitTerminationOrHang("the decode thread ended") }
     }
 
     @Test fun languageGateKeepsTheFullOpeningChunkAndBlankOutputIsNotUsable() {

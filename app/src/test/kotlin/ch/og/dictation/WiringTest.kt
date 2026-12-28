@@ -1,8 +1,9 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.awaitHistoryThread
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.dictionary.DictionaryStore
 import ch.og.dictation.history.startHistory
-import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.recognition.Chunk
 import ch.og.dictation.recognition.DictationRuntime
 import ch.og.dictation.recognition.Engine
@@ -80,19 +81,19 @@ class WiringTest {
         val engine = Engine.prepared(prepared)
         assertSame(prepared, engine.runtime())
         assertEquals(null, engine.liveReceipt())
-        engine.warmUp().get()
+        engine.warmUp().getOrHang("the engine warmed up")
         assertTrue(engine.modelReadyNs != null)
-        prepared.close().join()
+        prepared.close().getOrHang("the runtime closed")
     }
 
     @Test fun historyStartsOnlyInTheOwningProcess() {
         val root = File(app.noBackupFilesDir, "history-startup-function").apply { deleteRecursively(); mkdirs() }
         val abandoned = File(root, "abandoned.tmp").apply { writeText("synthetic") }
         startHistory(owns = false, root = root)
-        HistoryIo.executor.submit {}.get()
+        awaitHistoryThread()
         assertTrue("a non-owning process never touches History", abandoned.exists())
         startHistory(owns = true, root = root)
-        HistoryIo.executor.submit {}.get()
+        awaitHistoryThread()
         assertFalse(abandoned.exists())
         root.deleteRecursively()
     }

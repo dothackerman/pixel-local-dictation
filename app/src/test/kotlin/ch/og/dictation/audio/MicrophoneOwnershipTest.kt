@@ -1,5 +1,6 @@
 package ch.og.dictation.audio
 
+import ch.og.dictation.take.awaitOrHang
 import ch.og.dictation.take.FakeMicrophone
 import ch.og.dictation.take.FreeMicrophoneOwner
 import ch.og.dictation.take.MicrophoneState
@@ -37,17 +38,17 @@ class MicrophoneOwnershipTest {
         take.start()
         original.setReleaseRetry { take.retryCaptureRelease() }
         take.interrupt()
-        failed.await()
+        failed.awaitOrHang("the release failed")
         assertTrue(take.active)
         assertTrue(runCatching { replacement.start {} }.isFailure)
         assertEquals(1, starts())
         val deniedCleanup = CountDownLatch(1)
         replacement.cancelWithResult { deniedCleanup.countDown() }
-        deniedCleanup.await()
+        deniedCleanup.awaitOrHang("the refused capture reported its cleanup")
         assertTrue(MicrophoneOwner.state().occupied)
         assertThrows(IllegalStateException::class.java) { runtime.close() }
         MicrophoneOwner.retryRelease()
-        finished.await()
+        finished.awaitOrHang("the take finished after the retried release")
         assertFalse(take.active)
         assertFalse(MicrophoneOwner.state().occupied)
         assertEquals(1, starts())
@@ -55,7 +56,7 @@ class MicrophoneOwnershipTest {
         assertEquals(2, starts())
         val cleanup = CountDownLatch(1)
         replacement.cancelWithResult { cleanup.countDown() }
-        cleanup.await()
+        cleanup.awaitOrHang("the replacement reported its cancel")
         MicrophoneOwner.remove(listener)
         runtime.close()
     }

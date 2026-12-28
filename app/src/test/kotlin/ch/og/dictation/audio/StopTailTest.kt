@@ -1,5 +1,8 @@
 package ch.og.dictation.audio
 
+import ch.og.dictation.take.joinOrHang
+import ch.og.dictation.take.awaitOrHang
+import ch.og.dictation.take.returnedOrHang
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.*
 import org.junit.Test
@@ -7,7 +10,6 @@ import org.junit.Test
 class StopTailTest {
     private val rate = 16_000
 
-    private val caller = Thread.currentThread()
     @Volatile private var now = 0L
     private val clock = { now }
 
@@ -19,13 +21,14 @@ class StopTailTest {
             private set
         @Volatile private var stopped = false
         private var position = 0
+        private val tailOrStop = CountDownLatch(1)
 
-        fun awaitTailOrStop() {
-            while (!stopped && !tailAwaited) {
-                tailAwaited = caller.state == Thread.State.TIMED_WAITING
-                Thread.sleep(1)
-            }
+        fun awaitReader(reader: Thread, ms: Long) {
+            tailAwaited = true
+            tailOrStop.countDown()
+            reader.joinOrHang("the reader finished the tail")
         }
+        fun awaitTailOrStop() = tailOrStop.await()
         override fun start() {}
         override fun read(buffer: ShortArray): Int {
             if (position >= beforeStop) { drained.countDown(); awaitTailOrStop() }
@@ -38,7 +41,10 @@ class StopTailTest {
             position += n
             return n
         }
-        override fun stop() { stopped = true }
+        override fun stop() {
+            stopped = true
+            tailOrStop.countDown()
+        }
         override fun release() {}
     }
 
@@ -54,10 +60,10 @@ class StopTailTest {
     @Test fun stopRightAfterTheLastWordKeepsItThroughDeviceLatency() {
         val words = rate * 2
         val mic = LaggingMicrophone(words, beforeStop = words - rate * 120 / 1000)
-        val recorder = Recorder(STOP_TAIL_MS, clock) { mic }
+        val recorder = Recorder(STOP_TAIL_MS, clock, mic::awaitReader) { mic }
         recorder.start()
-        mic.drained.await()
-        val pcm = recorder.stop()
+        mic.drained.awaitOrHang("the reader drained the device")
+        val pcm = returnedOrHang("stop returned") { recorder.stop() }
         assertEquals("every spoken sample must be in the take", words, spoken(pcm))
     }
 
@@ -66,7 +72,7 @@ class StopTailTest {
         val mic = LaggingMicrophone(words, beforeStop = words)
         val stalled = CountDownLatch(1)
         var stall = true
-        val recorder = Recorder(STOP_TAIL_MS, clock) { mic }
+        val recorder = Recorder(STOP_TAIL_MS, clock, mic::awaitReader) { mic }
         val fed = IntArray(1)
         recorder.start({ samples ->
             fed[0] += samples.count { it > 0f }
@@ -77,17 +83,17 @@ class StopTailTest {
                 now += 700_000_000
             }
         })
-        stalled.await()
-        val pcm = recorder.stop()
+        stalled.awaitOrHang("the reader stalled")
+        val pcm = returnedOrHang("stop returned") { recorder.stop() }
         assertEquals("unread device buffer must be drained", words, spoken(pcm))
         assertEquals("callbacks must see the same samples", words, fed[0])
     }
 
     @Test fun cancelDoesNotWaitForTheTail() {
         val mic = LaggingMicrophone(0, beforeStop = 0)
-        val recorder = Recorder(2_000, clock) { mic }
+        val recorder = Recorder(2_000, clock, mic::awaitReader) { mic }
         recorder.start()
-        mic.drained.await()
+        mic.drained.awaitOrHang("the reader drained the device")
         recorder.cancel()
         assertFalse("cancel waited for the tail", mic.tailAwaited)
         assertFalse(recorder.isRunning)
@@ -105,7 +111,7 @@ class StopTailTest {
         var ended = 0
         val recorder = Recorder(50) { mic }
         recorder.start(onEnded = { ended++ })
-        recorder.stop()
+        returnedOrHang("stop returned") { recorder.stop() }
         assertFalse(recorder.isRunning)
         assertEquals(0, ended)
     }

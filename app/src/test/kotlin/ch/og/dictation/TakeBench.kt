@@ -1,5 +1,8 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.awaitHistoryThread
+import ch.og.dictation.take.getOrHang
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.history.HistoryNotice
@@ -87,18 +90,18 @@ class TakeBench(
         val recorder = if (perTakeMicrophones) { { Recorder { plugged.remove() } } } else { { Recorder { microphone } } }
         wiring = app.overrideWiring { it.with(engine = Engine.prepared(runtime), recorderFactory = recorder) }
         historyRoot = app.wiring.storage.historyRoot
-        HistoryIo.executor.submit { val store = HistoryIo.store(historyRoot); store.clear(store.clearableIds()) }.get()
+        HistoryIo.executor.submit { val store = HistoryIo.store(historyRoot); store.clear(store.clearableIds()) }.getOrHang("the History thread cleared the store")
         HistoryNotice.entries.forEach { historyNotices(app).dismiss(it) }
         onPanelFrame = { frame, fresh -> lines += FrameText.line(frame, fresh, app.resources) }
     }
 
     fun plug(vararg inputs: FakeMicrophone) { inputs.forEach { plugged.add(it); microphones.add(it) } }
 
-    fun historyRows(): List<HistoryEntry> = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(historyRoot).list() }.get()
+    fun historyRows(): List<HistoryEntry> = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(historyRoot).list() }.getOrHang("the History thread listed the rows")
 
     fun settleHistory() {
         pump()
-        HistoryIo.executor.submit {}.get()
+        awaitHistoryThread()
         pump()
     }
 
@@ -110,7 +113,7 @@ class TakeBench(
         lines += "> $name"
         action()
         pump()
-        HistoryIo.executor.submit {}.get()
+        awaitHistoryThread()
         pump()
     }
 
@@ -178,7 +181,7 @@ class TakeBench(
             settleCaptures()
             decode.drain()
             pump()
-            HistoryIo.executor.submit {}.get()
+            awaitHistoryThread()
             pump()
         }
     }
@@ -248,10 +251,10 @@ class TakeBench(
         pump()
     }
 
-    fun pump() { shadowOf(Looper.getMainLooper()).idle() }
+    fun pump() { idleMain() }
 
-    fun await(condition: () -> Boolean) {
-        awaitUntil(step = ::settleCaptures, condition = condition)
+    fun await(what: String = "the take reached the awaited state", condition: () -> Boolean) {
+        awaitUntil(what, ::settleCaptures, condition)
         pump()
     }
 
@@ -262,7 +265,7 @@ class TakeBench(
         try {
             microphones.forEach { it.releaseGate?.countDown() }
             services.asReversed().forEach { runCatching { it.destroy() } }
-            owner.free(microphones, ::await)
+            owner.free(microphones) { await("the microphone was free", it) }
             decode.drain()
             settleHistory()
             runtime.close()

@@ -236,7 +236,7 @@ class TakeSessionTest {
         val output = Output()
         runtime.open(FakeCapture(), output, direct).cancel()
         assertEquals(TakeOutcome.CANCELLED, output.results.single().outcome)
-        runtime.close().join()
+        runtime.close().getOrHang("the runtime closed")
     }
     @Test fun interruptionFreezesAudioAndReleasesBeforeQueuedDecode() {
         val queue = ManualExecutor()

@@ -1,5 +1,6 @@
 package ch.og.dictation.storage
 
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.R
 import ch.og.dictation.SettingsActivity
 import ch.og.dictation.TakeBench
@@ -10,7 +11,6 @@ import ch.og.dictation.overrideWiring
 import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import android.content.DialogInterface
-import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -29,7 +29,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -76,7 +75,7 @@ class ReleaseExportTest {
 
     private fun files(folder: File) = folder.walkTopDown().filter { it.isFile }.toList()
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    private fun idle() = idleMain()
 
     private fun controller() = Robolectric.buildActivity(Page::class.java).create().start().resume().visible()
 
@@ -90,7 +89,7 @@ class ReleaseExportTest {
     }
 
     private fun Page.outcome(): String {
-        awaitUntil(step = ::idle) { text(R.id.export_status) != app.getString(R.string.export_running) }
+        awaitUntil("the Export reported its outcome", { idle() }) { text(R.id.export_status) != app.getString(R.string.export_running) }
         return text(R.id.export_status)
     }
 

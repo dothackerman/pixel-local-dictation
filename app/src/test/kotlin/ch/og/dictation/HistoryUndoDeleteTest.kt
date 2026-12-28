@@ -38,7 +38,7 @@ class HistoryUndoDeleteTest : HistoryPageCase() {
         assertTrue("not removed before the window ends", stored(id))
         assertFalse(File(root, "$id.deleted").exists())
         advance(10_000)
-        await { !stored(id) }
+        await("the transcript removed when the window ends") { !stored(id) }
         assertTrue(stored(other))
         idle()
         assertFalse(shows(page, "Synthetic row to delete"))

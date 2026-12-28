@@ -99,18 +99,13 @@ class FakeMicrophone(
     fun endUnexpectedly() {
         frames.add(shortArrayOf())
         val thread = checkNotNull(reader) { "the recording was never read" }
-        thread.join()
+        thread.joinOrHang("the recorder's read ended")
     }
 
     internal fun holds(thread: Thread) =
         heldAtGate?.let { (held, gate) -> held === thread && gate.count > 0 } == true
 
     internal fun openGate() { releaseGate?.countDown() }
-}
-
-fun awaitUntil(step: () -> Unit = {}, condition: () -> Boolean) {
-    while (!condition()) { step(); Thread.sleep(2) }
-    step()
 }
 
 fun slowCaptureReports(): AutoCloseable {
@@ -124,22 +119,35 @@ private fun captureThreads() = Thread.getAllStackTraces().keys.filter { it.name.
 
 class FreeMicrophoneOwner : ExternalResource() {
     private var earlierCaptures = emptyList<Thread>()
+    private val captureReports = AtomicInteger()
+    private var countReport: (MicrophoneState) -> Unit = {}
 
     public override fun before() {
         assertFalse("an earlier test left the microphone owned", MicrophoneOwner.state().occupied)
         earlierCaptures = captureThreads()
+        val testThread = Thread.currentThread()
+        countReport = { if (Thread.currentThread() !== testThread) captureReports.incrementAndGet() }
+        MicrophoneOwner.observe(countReport)
         MicrophoneOwner.acceptExplicitStart()
     }
 
-    public override fun after() { MicrophoneOwner.acceptExplicitStart() }
+    public override fun after() {
+        MicrophoneOwner.remove(countReport)
+        MicrophoneOwner.acceptExplicitStart()
+    }
 
     fun settleCaptures(microphones: Iterable<FakeMicrophone>, deliver: () -> Unit = {}) {
         fun held(thread: Thread) = microphones.any { it.holds(thread) }
+        fun running() = captureThreads().filter { it !in earlierCaptures && !held(it) }
+        val guard = HangGuard("the capture threads finished and reported")
         while (true) {
+            guard.check()
+            val reportsBefore = captureReports.get()
+            val running = running()
             deliver()
-            val running = captureThreads().filter { it !in earlierCaptures && !held(it) }
-            if (running.isEmpty()) return
-            for (thread in running) while (thread.isAlive && !held(thread)) thread.join(1)
+            val started = running()
+            if (running.isEmpty() && started.isEmpty() && captureReports.get() == reportsBefore) return
+            for (thread in running + started) while (thread.isAlive && !held(thread)) { thread.join(1); guard.check() }
         }
     }
 

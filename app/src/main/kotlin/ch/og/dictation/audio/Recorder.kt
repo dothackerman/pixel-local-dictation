@@ -13,6 +13,7 @@ private const val STOP_GRACE_MS = 500L
 class Recorder internal constructor(
     private val stopTailMs: Long = 0,
     private val nanoTime: () -> Long = System::nanoTime,
+    private val awaitReader: (Thread, Long) -> Unit = Thread::join,
     private val createInput: () -> AudioInput,
 ) {
     constructor() : this(STOP_TAIL_MS, createInput = { androidInput() })
@@ -139,7 +140,7 @@ class Recorder internal constructor(
         if (tailMs > 0 && capturing && reader != null) {
             stopping = true
             finishAtNs = nanoTime() + tailMs * 1_000_000
-            reader.join(tailMs + STOP_GRACE_MS)
+            awaitReader(reader, tailMs + STOP_GRACE_MS)
         }
         capturing = false
         val rec = record

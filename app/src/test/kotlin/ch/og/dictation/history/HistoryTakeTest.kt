@@ -1,5 +1,6 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.diagnostics.TracePhase
 import ch.og.dictation.take.FakeCapture
 import ch.og.dictation.take.ManualExecutor
@@ -86,7 +87,7 @@ class HistoryTakeTest {
             val take = runtime.open(capture, HistoryTakeOutput(editor, { HistoryStore(dir) }, direct, { fail("save failed") }), direct)
             take.start(); capture.feed(floatArrayOf(1f)); take.stop()
             assertTrue(observed)
-            runtime.close().join()
+            runtime.close().getOrHang("the runtime closed")
         } finally { dir.deleteRecursively() }
     }
     @Test fun safeStopCompletesWithTheTextPrivateHistoryHolds() {
@@ -111,7 +112,7 @@ class HistoryTakeTest {
             val saved = requireNotNull(HistoryStore(dir).get(id)) { "final transcript was not saved" }
             assertEquals("synthetic words", completed.text)
             assertEquals(completed.text, saved.text)
-            runtime.close().join()
+            runtime.close().getOrHang("the runtime closed")
         } finally { dir.deleteRecursively() }
     }
 
@@ -133,7 +134,7 @@ class HistoryTakeTest {
             assertEquals(HistoryCompletion.RECORDING, HistoryStore(dir).list().single().completion)
             take.cancel()
             assertTrue(HistoryStore(dir).list().isEmpty())
-            runtime.close().join()
+            runtime.close().getOrHang("the runtime closed")
         } finally { dir.deleteRecursively() }
     }
     @Test fun deletingCheckpointSuppressesLaterSnapshots() {
@@ -189,7 +190,7 @@ class HistoryTakeTest {
                 val take = runtime.open(capture, output, direct, retentionEligible = eligible)
                 take.start(); capture.feed(floatArrayOf(0.25f)); take.stop()
                 assertEquals(if (!attempted) TakeOutcome.INPUT_CHANGED else if (accepted) TakeOutcome.COMPLETED else TakeOutcome.COMMIT_REJECTED, outcome)
-                runtime.close().join()
+                runtime.close().getOrHang("the runtime closed")
             }
             val entries = HistoryStore(dir).list()
             assertEquals(3, entries.size)

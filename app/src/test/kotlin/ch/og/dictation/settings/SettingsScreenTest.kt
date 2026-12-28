@@ -1,10 +1,12 @@
 package ch.og.dictation.settings
 
+import ch.og.dictation.take.awaitHistoryThread
+import ch.og.dictation.take.awaitUntil
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.R
 import ch.og.dictation.SettingsActivity
 import ch.og.dictation.history.HistoryDelivery
 import ch.og.dictation.history.HistoryEntry
-import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.history.HistoryStore
 import android.os.Looper
 import android.view.View
@@ -46,10 +48,7 @@ class SettingsScreenTest {
     private fun open(): Page {
         val page = Robolectric.buildActivity(Page::class.java).create().start().resume().visible().get()
         val count = page.findViewById<TextView>(R.id.settings_history_count)
-        while (count.visibility != View.VISIBLE) {
-            HistoryIo.executor.submit {}.get()
-            shadowOf(Looper.getMainLooper()).idle()
-        }
+        awaitUntil("Settings shows the History count", { awaitHistoryThread(); idleMain() }) { count.visibility == View.VISIBLE }
         return page
     }
 

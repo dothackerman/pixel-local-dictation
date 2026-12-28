@@ -1,5 +1,6 @@
 package ch.og.dictation.storage
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.R
 import ch.og.dictation.TakeBench
 import ch.og.dictation.collectedtake.CollectedTakeStore
@@ -275,7 +276,7 @@ class ReleaseCollectionTest {
         HistoryIo.executor.submit {
             val history = HistoryIo.store(bench.historyRoot)
             history.clear(history.clearableIds())
-        }.get()
+        }.getOrHang("the History thread ran the test's work")
         assertEquals(emptyList<Any>(), bench.historyRows())
         assertEquals(2, before.size)
         assertEquals(before, contents())

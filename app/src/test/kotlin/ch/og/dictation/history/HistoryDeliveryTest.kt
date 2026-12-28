@@ -1,5 +1,6 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.take.FakeCapture
 import ch.og.dictation.take.ManualExecutor
 import ch.og.dictation.take.syntheticRuntime
@@ -46,7 +47,7 @@ class HistoryDeliveryTest {
             onTakeFailure = { if (it) decodeWarnings++ }), direct, retentionEligible = eligible)
         fun stop() { take.start(); capture.feed(floatArrayOf(1f)); take.stop(); take.stop() }
         fun entries() = HistoryStore(root).list()
-        fun close() { io.drain(); delivery.drain(); runtime.close().join(); root.deleteRecursively() }
+        fun close() { io.drain(); delivery.drain(); runtime.close().getOrHang("the runtime closed"); root.deleteRecursively() }
     }
 
     @Test fun cumulativeSnapshotsCoalesceAndColdOwnerSeesInterruptedPrefix() {

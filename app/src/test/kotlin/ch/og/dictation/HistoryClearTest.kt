@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.awaitOrHang
 import ch.og.dictation.history.HistoryClearStatus
 import ch.og.dictation.history.HistoryCompletion
 import ch.og.dictation.history.HistoryEntry
@@ -45,7 +46,7 @@ class HistoryClearTest : HistoryPageCase() {
     private fun dialog() = ShadowDialog.getLatestDialog() as AlertDialog
 
     private fun awaitConfirmation(message: String): AlertDialog {
-        await { (ShadowDialog.getLatestDialog() as? AlertDialog)?.isShowing == true }
+        await("the confirmation \"$message\"") { (ShadowDialog.getLatestDialog() as? AlertDialog)?.isShowing == true }
         assertNotNull(findText(dialog().window!!.decorView, app.getString(R.string.history_clear_title)))
         assertEquals(message, dialog().findViewById<TextView>(android.R.id.message)!!.text.toString())
         return dialog()
@@ -60,7 +61,7 @@ class HistoryClearTest : HistoryPageCase() {
     }
 
     private fun awaitClearStatus(status: HistoryClearStatus) =
-        await { HistoryIo.currentClear(root)?.status == status }
+        await("clear $status (is ${HistoryIo.currentClear(root)?.status})") { HistoryIo.currentClear(root)?.status == status }
 
     @Test fun activeOnlyClearShowsCountsAndCancelLeavesTheTakeEligible() {
         val id = UUID.randomUUID().toString()
@@ -98,7 +99,7 @@ class HistoryClearTest : HistoryPageCase() {
             clickClear(page)
             awaitConfirmation("Deletes 1 saved transcript and 1 take in progress. Clipboard copies and Collected takes stay.")
             HistoryIo.executor.execute { blockerStarted.countDown(); releaseBlocker.await() }
-            blockerStarted.await()
+            blockerStarted.awaitOrHang("the History thread took the blocker")
             confirm(positive = true)
             val accepted = HistoryIo.currentClear(root)!!
             assertEquals(HistoryClearStatus.RUNNING, accepted.status)

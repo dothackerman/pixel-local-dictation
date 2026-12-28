@@ -1,5 +1,7 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.awaitOrHang
+import ch.og.dictation.take.getOrHang
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
@@ -131,7 +133,7 @@ class HistoryStoreTest {
             owner.register(active)
 
             HistoryIo.executor.execute { started.countDown(); unblock.await() }
-            started.await()
+            started.awaitOrHang("the History thread took the blocker")
             val operation = HistoryIo.acceptClear(root, owner.clearSnapshot())!!
             owner.register(later)
             HistoryIo.executor.execute {
@@ -140,7 +142,7 @@ class HistoryStoreTest {
                 cleared.countDown()
             }
             unblock.countDown()
-            cleared.await()
+            cleared.awaitOrHang("the accepted clear ran")
 
             assertEquals(setOf(saved, active), operation.ids)
             assertNull(store.get(saved))
@@ -172,16 +174,16 @@ class HistoryStoreTest {
             val entry = HistoryEntry("b3de7a72-84ce-4721-8412-497b90c09315", 123, "synthetic existing data")
             HistoryStore(root).save(entry)
             val obstruction = root.resolve("abandoned.tmp").apply { mkdir(); resolve("partial").writeText("synthetic") }
-            HistoryIo.start(root).get()
+            HistoryIo.start(root).getOrHang("History started")
             try {
-                HistoryIo.executor.submit<HistoryStore> { HistoryIo.store(root) }.get()
+                HistoryIo.executor.submit<HistoryStore> { HistoryIo.store(root) }.getOrHang("the History thread opened the store")
                 fail("expected read error")
             } catch (expected: java.util.concurrent.ExecutionException) {
                 assertTrue(expected.cause is IllegalStateException)
             }
             assertEquals(entry, HistoryStore(root).get(entry.id))
             obstruction.deleteRecursively()
-            val reopened = HistoryIo.executor.submit<HistoryStore> { HistoryIo.store(root) }.get()
+            val reopened = HistoryIo.executor.submit<HistoryStore> { HistoryIo.store(root) }.getOrHang("the History thread opened the store")
             assertEquals(entry, reopened.get(entry.id))
         } finally { root.deleteRecursively() }
     }
@@ -267,7 +269,7 @@ class HistoryStoreTest {
             root.resolve("$id.tmp").apply { mkdir(); resolve("partial").writeText("synthetic") }
 
             val clearable = HistoryIo.executor.submit<Set<String>> { HistoryIo.store(root).clearableIds() }
-                .get()
+                .getOrHang("the History thread listed what Clear can delete")
 
             assertEquals(setOf(id), clearable)
             assertTrue(root.resolve("$id.tmp/partial").exists())

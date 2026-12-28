@@ -1,5 +1,6 @@
 package ch.og.dictation.recognition
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import ch.og.dictation.dictionary.DictionaryModelUnavailable
@@ -26,7 +27,7 @@ class ColdDictionarySaveTest {
         assertNull(ProvisionalBaseline.load(lab, manifest, original))
 
         assertThrows(ExecutionException::class.java) {
-            app.wiring.engine.saveDictionary(original, listOf("Bärlauch")).get()
+            app.wiring.engine.saveDictionary(original, listOf("Bärlauch")).getOrHang("the Dictionary was saved")
         }
 
         assertEquals(original, store.read())
@@ -50,15 +51,15 @@ class ColdDictionarySaveTest {
             val bytes = artifact.readBytes()
             artifact.delete()
             val failure = assertThrows(ExecutionException::class.java) {
-                app.wiring.engine.saveDictionary(original, listOf("New term")).get()
+                app.wiring.engine.saveDictionary(original, listOf("New term")).getOrHang("the Dictionary was saved")
             }
             assertTrue(failure.cause is DictionaryModelUnavailable)
             assertFalse(File(app.wiring.storage.dictionaryRoot, "current.json").exists())
             artifact.writeBytes(bytes)
         }
-        val saved = app.wiring.engine.saveDictionary(original, listOf("New term")).get()
+        val saved = app.wiring.engine.saveDictionary(original, listOf("New term")).getOrHang("the Dictionary was saved")
         assertEquals(saved, store.read())
-        val empty = app.wiring.engine.saveDictionary(saved, emptyList()).get()
+        val empty = app.wiring.engine.saveDictionary(saved, emptyList()).getOrHang("the Dictionary was saved")
         assertTrue(empty.edited)
         assertTrue(store.read().entries.isEmpty())
         assertNotNull(ProvisionalBaseline.load(File(app.filesDir, "lab"), manifest, empty))

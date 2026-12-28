@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.dictionary.DictionaryActivity
 import ch.og.dictation.dictionary.DictionaryModel
 import ch.og.dictation.dictionary.DictionarySnapshot
@@ -57,7 +58,7 @@ class DictionarySettingsTest {
             val page = controller.get()
             look(page)
             val model = ViewModelProvider(page)[DictionaryModel::class.java]
-            awaitUntil(step = { shadowOf(Looper.getMainLooper()).idle() }) { model.state.value?.busy == false }
+            awaitUntil("the Dictionary loads", ::idleMain) { model.state.value?.busy == false }
             val file = File(app.cacheDir, "dictionary-ui-synthetic.txt").apply { writeText("Bärlauch\nGrapheneOS\nMatterhorn\nSBB Mobile\nZürich HB\n") }
             val snapshot = DictionarySnapshot(file, ArtifactFiles.hash(file), file.readLines(), true)
             model.state.value = DictionaryModel.State(snapshot, busy = false)

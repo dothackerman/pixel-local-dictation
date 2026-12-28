@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.audio.Recorder
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.diagnostics.LiveReceipt
@@ -41,7 +42,7 @@ class TakeRecognizerTest {
     private val microphones = mutableListOf<FakeMicrophone>()
     private val direct = Executor { it.run() }
 
-    @After fun freeMicrophone() = owner.free(microphones) { done -> awaitUntil(condition = done) }
+    @After fun freeMicrophone() = owner.free(microphones) { done -> awaitUntil("the microphone was free", condition = done) }
 
     private fun runtime(variant: Variant) = DictationRuntime(variant, direct, { Recognizer { "" } }, passThroughSegments())
 
@@ -83,7 +84,7 @@ class TakeRecognizerTest {
         val engine = Engine({ store }, { true }, runtimes)
 
         val started = open(engine)
-        engine.saveDictionary(store.read(), listOf("Changed")).get()
+        engine.saveDictionary(store.read(), listOf("Changed")).getOrHang("the Dictionary was saved")
         started.session.cancel()
         owner.settleCaptures(microphones)
 
