@@ -30,6 +30,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
@@ -230,6 +231,115 @@ class ReleaseExportTest {
         page.outcome()
         assertTrue(store().optedIn)
         assertNull(offer())
+    }
+
+    private fun ActivityController<Page>.hide() = pause().stop()
+
+    private fun ActivityController<Page>.leave() {
+        get().finish()
+        hide().destroy()
+    }
+
+    private val moved = "Moved 1 Take record and 1 Collected take to the export folder"
+
+    @Test fun aPageShowsTheOutcomeOfItsExportAfterAnotherPageOpenedAndClosed() {
+        dictate()
+        val first = controller()
+        duringAnExport(first.get()) {
+            first.hide()
+            val second = controller()
+            assertFalse(second.get().findViewById<View>(R.id.export_button).isEnabled)
+            second.leave()
+            first.restart().start().resume()
+        }
+        assertEquals(moved, first.get().outcome())
+        assertTrue(first.get().findViewById<View>(R.id.export_button).isEnabled)
+        assertTrue(first.get().delete().isEnabled)
+    }
+
+    @Test fun everyOpenPageShowsTheOutcomeUntilTheLastOneCloses() {
+        dictate()
+        val pages = List(3) { controller() }
+        assertEquals(moved, pages[0].get().export())
+        for (page in pages) assertEquals(moved, page.get().text(R.id.export_status))
+        pages[2].leave()
+        pages[0].hide().restart().start().resume()
+        assertEquals(moved, pages[0].get().text(R.id.export_status))
+        pages[0].leave()
+        pages[1].leave()
+        assertEquals(View.GONE, open().findViewById<View>(R.id.export_status).visibility)
+    }
+
+    @Test fun aDeleteAndASwitchOnOnePageShowOnTheOther() {
+        dictate()
+        val first = open()
+        first.export()
+        dictate()
+        val second = open()
+        second.switch().performClick()
+        idle()
+        assertFalse(first.switch().isChecked)
+        assertEquals("Unclear language: 2 of 300", second.text(R.id.collect_fill_unclear))
+        offer()!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        idle()
+        assertEquals("0 recordings saved", first.text(R.id.benchmark_stored))
+        assertEquals("Unclear language: 0 of 300", first.text(R.id.collect_fill_unclear))
+        assertEquals(View.GONE, first.findViewById<View>(R.id.export_status).visibility)
+    }
+
+    private fun shownDialogs() = ShadowDialog.getShownDialogs().filter { it.isShowing }
+
+    @Test fun aHiddenPageOffersNoDeleteAndThePageInFrontDoes() {
+        dictate()
+        val first = controller()
+        duringAnExport(first.get()) {
+            first.get().switch().performClick()
+            first.hide()
+        }
+        first.get().outcome()
+        assertEquals(0, shownDialogs().size)
+        val second = controller()
+        idle()
+        assertEquals("Keep", offer()!!.getButton(DialogInterface.BUTTON_NEGATIVE).text.toString())
+        offer()!!.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        idle()
+        second.leave()
+        first.restart().start().resume()
+        idle()
+        assertEquals("the offer was answered", 0, shownDialogs().size)
+    }
+
+    @Test fun anOfferStaysUntilItIsAnsweredOnWhicheverPage() {
+        dictate()
+        val first = controller()
+        first.get().switch().performClick()
+        idle()
+        val asked = offer()!!
+        first.recreate()
+        idle()
+        assertFalse("the page that asked is gone", asked.isShowing)
+        assertEquals("a rebuilt page asks again, once", 1, shownDialogs().size)
+        first.hide()
+        val second = controller()
+        idle()
+        offer()!!.cancel()
+        idle()
+        assertEquals("answered on one page, gone from both", 0, shownDialogs().size)
+        second.recreate()
+        idle()
+        assertEquals(0, shownDialogs().size)
+        assertTrue(store().keepsFiles())
+    }
+
+    @Test fun anExportStartedOnAnotherPageTakesTheDeleteConfirmationAway() {
+        dictate()
+        val first = open()
+        val second = open()
+        first.delete().performClick()
+        idle()
+        assertEquals(1, shownDialogs().size)
+        duringAnExport(second) { assertEquals(0, shownDialogs().size) }
+        assertEquals(moved, second.outcome())
     }
 
     @Test fun theExportFolderLiesInADomainThatIsNeitherBackedUpNorTransferred() {

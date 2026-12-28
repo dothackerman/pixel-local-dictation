@@ -1,6 +1,8 @@
 package ch.og.dictation.storage
 
 import ch.og.dictation.collectedtake.CollectedTakeStore
+import ch.og.dictation.export.Export
+import ch.og.dictation.export.ExportOutcome
 import ch.og.dictation.wiring
 import java.io.File
 import org.junit.After
@@ -70,6 +72,52 @@ class ReleaseEarlierRecordingsTest {
         assertTrue(store().deleteCollectedTakes())
         assertFalse(earlier.exists())
         assertFalse(folder.exists())
+    }
+
+    @Test fun aMoveCutOffAfterAnyFileIsFinishedAtTheNextStart() {
+        val files = listOf("a.wav", "a.json", "b.wav", "b.json")
+        for (cut in 0..files.size) {
+            files.forEachIndexed { i, name -> leave(if (i < cut) folder else earlier, name, name) }
+            startTheProcess()
+            assertEquals("cut after $cut files", files.associateWith { it }, contents(folder))
+            assertFalse("cut after $cut files", earlier.exists())
+            assertEquals("cut after $cut files", 2, store().takeCount())
+            folder.deleteRecursively()
+        }
+        assertFalse(failureLogged())
+    }
+
+    @Test fun onlyADescriptionWhoseAudioAloneMovedJoinsATakenName() {
+        val cases = listOf(
+            listOf("a.json") to listOf("a.wav", "a.json"),
+            listOf("a.wav", "a.json") to listOf("a.wav"),
+            listOf("a.wav") to listOf("a.json"),
+            listOf("a.json") to listOf("a.wav", "a.json.part"),
+        )
+        for ((left, here) in cases) {
+            left.forEach { leave(earlier, it, "earlier") }
+            here.forEach { leave(folder, it, "newer") }
+            ShadowLog.reset()
+            startTheProcess()
+            assertEquals("$left $here", left.associateWith { "earlier" }, contents(earlier))
+            assertEquals("$left $here", here.associateWith { "newer" }, contents(folder))
+            assertTrue("$left $here", failureLogged())
+            earlier.deleteRecursively()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun halfARecordingIsNeitherCountedNorExportedButKeptUntilADelete() {
+        for (half in listOf("a.wav", "a.json")) for (dir in listOf(earlier, folder)) {
+            leave(dir, half, "half")
+            startTheProcess()
+            assertEquals(half, 0, store().takeCount())
+            assertEquals(half, ExportOutcome.Empty, Export(app.wiring.storage).run())
+            assertEquals(half, mapOf(half to "half"), contents(folder))
+            assertTrue(half, store().keepsFiles())
+            assertTrue(half, store().deleteCollectedTakes())
+            assertFalse(half, store().keepsFiles())
+        }
     }
 
     @Test fun aRecordingThatCannotBeMovedStaysAndADeleteSucceedsOnlyOnceItIsGone() {
