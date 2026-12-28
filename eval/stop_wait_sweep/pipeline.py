@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-import argparse, glob, json, os, sys, time, wave
+import argparse, glob, hashlib, json, os, sys, time, wave
+from pathlib import Path
 import numpy as np
 import sherpa_onnx
 
@@ -7,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from stop_wait_sweep.runtime_config import provider
 from stop_wait_sweep import variant as variant_mod
 from stop_wait_sweep.variant import FEEDS
+from owner_corpus import store
 
 RATE = 16000
 
@@ -144,15 +146,16 @@ def post_join(v, texts):
     return " ".join(out)
 
 
-def run(v, models_root, take_files, guard_dir, vad_model, hotwords_path=""):
+def run(v, models_root, named_takes, guard_dir, vad_model, hotwords_path=""):
     t0 = time.perf_counter()
     rec = recognizer(v, models_root, hotwords_path)
     gate = v["post"]["skip_silent_chunks"]
     report = {"variant": v, "side": "laptop", "loadSeconds": time.perf_counter() - t0,
               "runtime": "sherpa-onnx " + sherpa_onnx.__version__, "takes": [], "guard": []}
     rec.transcribe(np.zeros(RATE, dtype=np.float32))
-    for path in take_files:
-        x = read_wav(path)
+    for name, path in named_takes:
+        digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        x = read_wav(str(path))
         runs = []
         for feed in FEEDS:
             parts, texts, lid, begun = [], [], "", False
@@ -169,9 +172,9 @@ def run(v, models_root, take_files, guard_dir, vad_model, hotwords_path=""):
                 texts.append(text)
             runs.append({"feed": feed, "lid": lid, "chunks": parts, "text": post_join(v, texts)})
         primary = runs[0]
-        report["takes"].append({"file": os.path.basename(path), "audioSeconds": len(x) / RATE, "lid": primary["lid"],
+        report["takes"].append({"file": name, "audioSha256": digest, "audioSeconds": len(x) / RATE, "lid": primary["lid"],
                                 "chunks": primary["chunks"], "text": primary["text"], "jitter": runs[1:]})
-        print(f"{os.path.basename(path)}: {len(primary['chunks'])} chunks, "
+        print(f"{name}: {len(primary['chunks'])} chunks, "
               f"{sum(p['decodeSeconds'] for p in primary['chunks']):.1f} s decode, {len(runs)} feeds", file=sys.stderr)
     if guard_dir:
         with open(os.path.join(guard_dir, "refs.tsv"), encoding="utf-8") as f:
@@ -198,23 +201,32 @@ def run(v, models_root, take_files, guard_dir, vad_model, hotwords_path=""):
     return report
 
 
-def main():
+def main(argv=None, corpus=store.CORPUS):
     p = argparse.ArgumentParser()
     p.add_argument("variant"); p.add_argument("out")
-    p.add_argument("--takes", default="corpus/files/benchmark", help="directory of 16 kHz mono WAV takes")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--takes", default="corpus/files/benchmark", help="directory of 16 kHz mono WAV takes")
+    source.add_argument("--owner-corpus", action="store_true",
+                        help="decode every Collected take of corpus/owner/ under its id; out must be inside corpus/")
     p.add_argument("--guard", default=None, help="models/guard to also decode the public clips")
     p.add_argument("--models", default="models")
     p.add_argument("--only", default=None, help="substring of take file names to decode (smoke tests)")
     p.add_argument("--hotwords-dir", default="corpus/lab", help="where hotwords.file is read from")
-    a = p.parse_args()
+    a = p.parse_args(argv)
+    if a.owner_corpus and not Path(a.out).resolve().is_relative_to(Path(corpus).resolve()):
+        p.error("--owner-corpus writes what the owner said: name an out file inside corpus/")
     v = variant_mod.load(a.variant)
     from stop_wait_sweep.runtime_config import set_profile_directory
     set_profile_directory(os.path.abspath(a.out) + ".profiles")
     hot = os.path.join(a.hotwords_dir, v["hotwords"]["file"]) if v["hotwords"]["file"] else ""
     if hot:
         assert os.path.isfile(hot), hot
-    takes = sorted(f for f in glob.glob(os.path.join(a.takes, "*.wav")) if not a.only or a.only in os.path.basename(f))
-    assert takes, a.takes
+    if a.owner_corpus:
+        found = [(take.id, take.audio) for take in store.OwnerCorpus(corpus).takes()]
+    else:
+        found = [(os.path.basename(f), f) for f in sorted(glob.glob(os.path.join(a.takes, "*.wav")))]
+    takes = [(name, path) for name, path in found if not a.only or a.only in name]
+    assert takes, "no takes to decode"
     report = run(v, a.models, takes, a.guard, os.path.join(a.models, "silero_vad.onnx"), hot)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1)

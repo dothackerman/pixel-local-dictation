@@ -108,6 +108,10 @@ def _years(words, lang):
     return out
 
 
+FILLERS = {"de": re.compile(r"ä+h+m*|ö+h+m*|h+m+|m+h+m+"),
+           "en": re.compile(r"u+h+m*|u+m+|e+r+m+|h+m+|m+h+m+")}
+
+
 def _spelled(text, lang):
     t = _accents(text.lower()).replace("ß", "ss")
     t = t.replace("&", " and " if lang == "en" else " und ")
@@ -123,8 +127,14 @@ def _spelled(text, lang):
     return [UNITS.get(w, w) for w in words]
 
 
-def normalise(text, lang):
+def without_fillers(words, lang):
+    return [w for w in words if not FILLERS[lang].fullmatch(w)]
+
+
+def normalise(text, lang, drop_fillers=False):
     words = _spelled(text, lang)
+    if drop_fillers:
+        words = without_fillers(words, lang)
     if lang == "en":
         words = _english_numbers(words)
     else:
@@ -165,8 +175,8 @@ def spelled_words(text, language):
     return _keeping_decimals(text, lambda kept: _spelled(kept, language))
 
 
-def transcript_words(text, language):
-    words = _keeping_decimals(text, lambda kept: normalise(kept, language))
+def transcript_words(text, language, drop_fillers=False):
+    words = _keeping_decimals(text, lambda kept: normalise(kept, language, drop_fillers))
     result, i = [], 0
     while i < len(words):
         if (i + 2 < len(words) and words[i].isdecimal() and words[i + 1] in CURRENCIES

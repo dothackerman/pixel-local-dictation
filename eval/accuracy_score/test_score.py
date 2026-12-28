@@ -551,5 +551,11 @@ class DictionaryScoringTests(unittest.TestCase):
             ('en', 'pages 5 - 10', 'pages 5 10', 0),
         ])
 
+
+class FillerTests(unittest.TestCase):
+    def test_the_scorer_still_keeps_fillers(self):
+        self.assertEqual(dictionary_score.transcript_words('twenty um five', 'en'), ['20', 'um', '5'])
+
+
 if __name__ == '__main__':
     unittest.main()
