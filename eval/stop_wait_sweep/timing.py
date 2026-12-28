@@ -1,5 +1,6 @@
 import json
 import os
+import statistics
 
 REPEATS = 3
 SPREAD_LIMIT = 0.1
@@ -13,19 +14,21 @@ def chosen(pool, count):
     return [ordered[round(index * step)] for index in range(count)]
 
 
-def measure(engine, settings, chunks, load=os.getloadavg, report=lambda done: None):
+def measure(engine, settings, chunks, report=lambda done: None):
     record = {'chunks': [[key, seconds] for key, (_, seconds) in chunks],
-              'settings': {recognizer: {'name': variant['name'], 'seconds': [], 'load': []}
+              'settings': {recognizer: {'name': variant['name'], 'seconds': [], 'first_to_second': [], 'load': []}
                            for recognizer, variant in settings.items()}}
     for repeat in range(REPEATS):
         order = list(settings) if repeat % 2 == 0 else list(reversed(settings))
         for number, recognizer in enumerate(order, 1):
             decode = engine.decoder(settings[recognizer])
             found = record['settings'][recognizer]
-            before = load()[0]
-            found['seconds'].append([decode(audio)[1] for _, (audio, _) in chunks])
+            before = os.getloadavg()[0]
+            twice = [(decode(audio)[1], decode(audio)[1]) for _, (audio, _) in chunks]
+            found['seconds'].append([min(pair) for pair in twice])
+            found['first_to_second'].append([first / second for first, second in twice if second])
             del decode
-            found['load'].append(max(before, load()[0]))
+            found['load'].append(max(before, os.getloadavg()[0]))
             report(f'timing repeat {repeat + 1}/{REPEATS}, setting {number}/{len(order)}')
     return record
 
@@ -55,3 +58,8 @@ class Timing:
 
     def loads(self):
         return [load for found in self.settings.values() for load in found['load']]
+
+    def first_to_second(self):
+        ratios = [ratio for found in self.settings.values() for repeat in found.get('first_to_second', [])
+                  for ratio in repeat]
+        return statistics.median(ratios) if ratios else None

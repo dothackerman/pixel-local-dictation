@@ -7,30 +7,40 @@ from stop_wait_sweep.stop_wait import Chunk, Cuts, Take
 
 RATE = 16000
 MODEL_SUFFIXES = ('.onnx', '.weights', 'tokens.txt')
-Run = namedtuple('Run', 'key chunks overheads takes unreplayable')
+Run = namedtuple('Run', 'key variant chunks overheads takes unreplayable')
+
+
+def beam_paths(decoding):
+    return decoding['max_active_paths'] if decoding['method'] == 'modified_beam_search' else 0
 
 
 def key(variant, artifacts):
     decoding, hotwords = variant['decoding'], variant['hotwords']
     used = MODEL_SUFFIXES + (('.vocab',) if hotwords['file'] else ())
     files = frozenset(digest for name, digest in artifacts.items() if name.endswith(used))
-    paths = decoding['max_active_paths'] if decoding['method'] == 'modified_beam_search' else 0
     dictionary = (artifacts.get(hotwords['file']), hotwords['score']) if hotwords['file'] else None
-    return files, decoding['method'], paths, dictionary, variant['threads']
+    return files, decoding['method'], beam_paths(decoding), dictionary, variant['threads']
+
+
+def median_overhead(runs):
+    overheads = [overhead for run in runs for overhead in run.overheads]
+    return statistics.median(overheads) if overheads else None
+
+
+def pooled(runs):
+    return [chunk for run in runs for chunk in run.chunks]
 
 
 class PhoneResults:
     def __init__(self, folder, validate):
-        self.runs = list(runs(folder, validate))
-        overheads = [overhead for run in self.runs for overhead in run.overheads]
-        self.overhead = statistics.median(overheads) if overheads else None
+        self.configurations = {}
+        found = list(runs(folder, validate))
+        for run in found:
+            self.configurations.setdefault(run.key, []).append(run)
+        self.overhead = median_overhead(found)
 
     def chunks(self, wanted):
-        return [chunk for run in self.runs if run.key == wanted for chunk in run.chunks]
-
-    def takes(self, wanted):
-        matching = [run for run in self.runs if run.key == wanted]
-        return [take for run in matching for take in run.takes], sum(run.unreplayable for run in matching)
+        return pooled(self.configurations.get(wanted, []))
 
 
 def runs(folder, validate):
@@ -52,7 +62,7 @@ def runs(folder, validate):
                 events = report.get('timeline', {}).get('events', [])
                 closed = sorted(event['ns'] for event in events if event['phase'] == 'chunkReady')
                 replayed = [replayable(take, closed) for take in takes]
-            found = Run(key(variant, report['verifiedArtifacts']), chunks, overheads,
+            found = Run(key(variant, report['verifiedArtifacts']), variant, chunks, overheads,
                         [take for take in replayed if take], len(takes) - sum(map(bool, replayed)))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue

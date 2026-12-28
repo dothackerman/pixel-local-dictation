@@ -51,7 +51,9 @@ def phone_take(number, chunks, fixed, rate, overhead, late, events):
 
 class Fake:
     def __init__(self, absent=(), jitter=False, held=HELD, per_chunk=0.0, fail_after=None, dictionary='sha-dictionary',
-                 encoder='encoder.onnx', version='fake 1', noisy_feeds=(), slow_loads=(), mistakes=None, rates=None):
+                 encoder='encoder.onnx', version='fake 1', noisy_feeds=(), slow_loads=(), mistakes=None, rates=None,
+                 first_use=1.0, broken=()):
+        self.first_use, self.broken = first_use, set(broken)
         self.noisy_feeds, self.slow_loads = set(noisy_feeds), set(slow_loads)
         self.mistakes, self.rates = mistakes or {}, dict(RATES, **(rates or {}))
         self.absent, self.jitter, self.held = set(absent), jitter, set(held)
@@ -69,6 +71,8 @@ class Fake:
         return [name for name in names if name in self.absent]
 
     def artifacts(self, variant):
+        if variant['model'] in self.broken:
+            raise FileNotFoundError(variant['model'])
         return artifacts(variant['model'], variant['hotwords']['file'] and self.dictionary, self.encoder)
 
     def version(self):
@@ -101,7 +105,7 @@ class Fake:
         model, beam = variant['model'], variant['decoding']['method'] == 'modified_beam_search'
         rate = self.rates[model] * (1 + variant['decoding']['max_active_paths'] / 16 * beam) * 4 / variant['threads']
         self.loaded += 1
-        load = self.loaded
+        load, seen = self.loaded, []
 
         def decode(audio):
             if len(self.decoded) == self.fail_after:
@@ -120,6 +124,9 @@ class Fake:
             seconds = sum(len(part.split()) for part in words) * rate + self.per_chunk
             if load in self.slow_loads:
                 seconds *= 2
+            if audio not in seen:
+                seen.append(audio)
+                seconds *= self.first_use
             return text, seconds * (self.random.uniform(0.5, 1.5) if self.jitter else 1)
 
         return decode

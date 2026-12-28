@@ -26,13 +26,15 @@ LANGUAGES = ('de', 'en')
 SETS = {'whole': 'whole takes', 'inside': 'Stops inside a take'}
 PHONE, EXTRAPOLATED, WITHOUT = 'phone-measured', 'extrapolated', 'without phone basis'
 THREADS = (2, 4, 6, 8)
+TARGETS = ('median_target', 'p95_target', 'max_take_seconds', 'max_word_rise')
 DESCRIPTION = ('Stop-wait sweep on the laptop: a grid of minimum chunk length, beam width, encoder quantisation and\n'
                'threads, with and without the dictionary, each scored by the accuracy guard against Candidate A on\n'
                'the same audio, with an estimated Stop wait. Writes runs/, results.json, ranking.csv and comment.md\n'
                'into the gitignored corpus; no transcript text in the last three. A restart reuses the decodes in\n'
                'cache/; native.log holds what sherpa-onnx prints. Laptop ratios come from timing.json only: --time\n'
                'writes it, decodes no text and ranks nothing; run it on an idle laptop. Needs sherpa-onnx: run it with\n'
-               'models/venv/bin/python. Thresholds have no default; @FILE reads arguments, one per line.')
+               'models/venv/bin/python. Thresholds have no default and --time needs none; @FILE reads arguments, one per\n'
+               'line.')
 EXIT_STATUS = 'Exit status: 0 the files are written; 1 a needed input is missing or invalid; 2 wrong usage.'
 
 Group = namedtuple('Group', 'model paths dictionary threads')
@@ -119,8 +121,7 @@ def grid(control, options):
 
 
 def group(v):
-    paths = 0 if v['decoding']['method'] == 'greedy_search' else v['decoding']['max_active_paths']
-    return Group(v['model'], paths, bool(v['hotwords']['file']), v['threads'])
+    return Group(v['model'], phone_runs.beam_paths(v['decoding']), bool(v['hotwords']['file']), v['threads'])
 
 
 def encoder_of(artifacts):
@@ -133,26 +134,37 @@ def nearest(entry, other):
             other.variant['name'])
 
 
-def decode_times(entries, phone, timing):
-    present = {name: entry for name, entry in entries.items() if not entry.absent}
-    measured = {name: stop_wait.fit(phone.chunks(entry.phone_key))
-                for name, entry in present.items() if phone.chunks(entry.phone_key)}
+def scaled(entry, known, present, measured, timing):
+    reference = min(known, key=lambda other: nearest(entry, present[other]))
+    ratio = timing.total(entry.recognizer) / timing.total(present[reference].recognizer)
+    return measured[reference].scaled(ratio), reference
+
+
+def phone_fits(present, phone):
+    return {name: stop_wait.fit(phone.chunks(entry.phone_key))
+            for name, entry in present.items() if phone.chunks(entry.phone_key)}
+
+
+def same_encoder(entry, names, present):
+    return [name for name in names if entry.encoder and present[name].encoder == entry.encoder]
+
+
+def decode_times(present, phone, timing):
+    measured = phone_fits(present, phone)
     result = {}
     for name, entry in present.items():
         timed = entry.recognizer in timing
-        same = [other for other in measured if entry.encoder and entries[other].encoder == entry.encoder]
+        same = same_encoder(entry, measured, present)
+        decode_time, basis, reference = None, EXTRAPOLATED, None
         if name in measured:
-            result[name] = measured[name], PHONE
+            decode_time, basis = measured[name], PHONE
         elif not same:
-            result[name] = stop_wait.fit(timing.pairs(entry.recognizer)) if timed else None, WITHOUT
+            decode_time, basis = stop_wait.fit(timing.pairs(entry.recognizer)) if timed else None, WITHOUT
         else:
-            known = [other for other in same if entries[other].recognizer in timing]
-            decode = None
+            known = [other for other in same if present[other].recognizer in timing]
             if timed and known:
-                reference = min(known, key=lambda other: nearest(entry, entries[other]))
-                ratio = timing.total(entry.recognizer) / timing.total(entries[reference].recognizer)
-                decode = measured[reference].scaled(ratio)
-            result[name] = decode, EXTRAPOLATED
+                decode_time, reference = scaled(entry, known, present, measured, timing)
+        result[name] = decode_time, basis, reference
     return result
 
 
@@ -195,39 +207,66 @@ def spoken(engine, variant, audio, feed):
     return [chunk for chunk in kept if chunk is not None]
 
 
+def chunk_pool(engine, variant, sources):
+    return {engine.key(chunk.audio).hex(): (chunk.audio, chunk.end - chunk.start)
+            for audio, feed in sources for chunk in spoken(engine, variant, audio, feed)}
+
+
 def needed(loaded, variant):
     takes = [(audio, feed) for audio in loaded.takes.values() for feed in FEEDS]
     clips = [(audio, FEEDS[0]) for _, audio in loaded.clips.values()]
+    return chunk_pool(loaded.engine, variant, takes), chunk_pool(loaded.engine, variant, clips)
 
-    def chunks(sources):
-        return {loaded.engine.key(chunk.audio).hex(): (chunk.audio, chunk.end - chunk.start)
-                for audio, feed in sources for chunk in spoken(loaded.engine, variant, audio, feed)}
 
-    return chunks(takes), chunks(clips)
+def entry_of(engine, v):
+    absent = engine.missing(v)
+    artifacts = {} if absent else engine.artifacts(v)
+    return Entry(v, group(v), absent, artifacts, None if absent else phone_runs.key(v, artifacts),
+                 encoder_of(artifacts), None if absent else recognizer_key(engine, v, artifacts))
+
+
+def outside_grid(loaded, entries):
+    held = {entry.phone_key for entry in entries.values()}
+    encoders = {entry.encoder for entry in entries.values() if entry.encoder}
+    models = [entry.variant['model'] for entry in entries.values()]
+    found = {}
+    for key, runs in loaded.phone.configurations.items():
+        if key in held:
+            continue
+        for model in dict.fromkeys([runs[0].variant['model'], *models]):
+            name = f'phone-{len(found) + 1}-{model}'
+            try:
+                made = entry_of(loaded.engine, dict(runs[0].variant, model=model, name=name))
+            except (OSError, AssertionError):
+                continue
+            if made.phone_key == key and made.encoder in encoders:
+                found[name] = made
+                break
+    return found
+
+
+def usable(entries, extras):
+    return {**{name: entry for name, entry in entries.items() if not entry.absent}, **extras}
 
 
 def plan(loaded):
-    entries = {}
-    for v in [loaded.control, *grid(loaded.control, loaded.options)]:
-        absent = loaded.engine.missing(v)
-        artifacts = {} if absent else loaded.engine.artifacts(v)
-        entries[v['name']] = Entry(v, group(v), absent, artifacts,
-                                   None if absent else phone_runs.key(v, artifacts), encoder_of(artifacts),
-                                   None if absent else recognizer_key(loaded.engine, v, artifacts))
-    check(loaded, entries)
-    return entries
+    entries = {v['name']: entry_of(loaded.engine, v)
+               for v in [loaded.control, *grid(loaded.control, loaded.options)]}
+    extras = outside_grid(loaded, entries)
+    check(loaded, usable(entries, extras))
+    return entries, extras
 
 
-def check(loaded, entries):
+def check(loaded, present):
     for language, reference in [*loaded.references.values(), *loaded.clip_references.values()]:
         score.score_text(reference, reference, language, loaded.terms)
-    if not any(loaded.phone.chunks(entry.phone_key) for entry in entries.values() if not entry.absent):
+    if not any(loaded.phone.chunks(entry.phone_key) for entry in present.values()):
         raise Stopped('no phone-measured decode cost for any configuration in this run')
     v, takes = loaded.control, loaded.takes.values()
     longest = loaded.options.max_take_seconds
     cuts = [loaded.engine.cuts(v, audio, FEEDS[0]) for audio in takes]
-    if not any(stop_wait.inside_stops(found, v['cutting']['pad_s'], longest)
-               or stop_wait.whole_stops(found, longest) for found in cuts):
+    if not loaded.options.time and not any(stop_wait.inside_stops(found, v['cutting']['pad_s'], longest)
+                                           or stop_wait.whole_stops(found, longest) for found in cuts):
         raise Stopped('no Stop lies within the take limit')
     if not any(spoken(loaded.engine, v, audio, FEEDS[0]) for audio in takes):
         raise Stopped('the takes hold no speech')
@@ -293,7 +332,24 @@ def label(group):
     return f"{group.model}, {decoding}, dictionary {'on' if group.dictionary else 'off'}, {group.threads} threads"
 
 
-def run(loaded, entries):
+def fit_fields(decode_time):
+    names = ('fixed_s', 'rate', 'fit', 'fit_chunks', 'fit_shortest_s', 'fit_longest_s')
+    return dict(zip(names, decode_time or [None] * len(names)))
+
+
+def estimated(loaded, v, decode_time):
+    model = decode_time and stop_wait.WaitModel(decode_time, loaded.overhead, v['post']['skip_silent_chunks'])
+    recorded = [loaded.engine.cuts(v, audio, FEEDS[0]) for audio in loaded.takes.values()]
+    figures, lengths = stop_wait.estimate(recorded, v['cutting']['pad_s'], loaded.options.max_take_seconds, model)
+    shortest, longest = lengths or (None, None)
+    outside = None
+    if lengths:
+        outside = shortest < decode_time.shortest - 1e-6 or longest > decode_time.longest + 1e-6
+    return dict(figures, **fit_fields(decode_time), estimated_shortest_s=shortest, estimated_longest_s=longest,
+                outside_fit=outside)
+
+
+def run(loaded, entries, extras):
     options, engine = loaded.options, loaded.engine
     chunks, results = decode(loaded, entries)
     (loaded.out / 'runs').mkdir(parents=True, exist_ok=True)
@@ -306,7 +362,8 @@ def run(loaded, entries):
 
     control, *members = entries.values()
     control_report = report(control)
-    times = decode_times(entries, loaded.phone, loaded.timing)
+    present = usable(entries, extras)
+    times = decode_times(present, loaded.phone, loaded.timing)
     rows, totals = [], {}
     for entry in members:
         v, key = entry.variant, entry.group
@@ -328,27 +385,67 @@ def run(loaded, entries):
         row['near_miss'] = score.near_miss(totals[name], options.max_word_rise) if judged else []
         row['release_lacks'] = sorted(path for path, digest in entry.artifacts.items()
                                       if path != v['hotwords']['file'] and digest not in engine.release_holds())
-        decode_time, basis = times[name]
-        model = decode_time and stop_wait.WaitModel(decode_time, loaded.overhead, v['post']['skip_silent_chunks'])
-        recorded = [engine.cuts(v, audio, FEEDS[0]) for audio in loaded.takes.values()]
-        row['stop_wait'] = dict(stop_wait.estimate(recorded, v['cutting']['pad_s'], options.max_take_seconds, model),
-                                basis=basis, fixed_s=decode_time and decode_time.fixed,
-                                rate=decode_time and decode_time.rate)
-        row['timing_unsteady'] = entry.recognizer in loaded.timing and loaded.timing.unsteady(entry.recognizer)
+        decode_time, basis, reference = times[name]
+        row['stop_wait'] = dict(estimated(loaded, v, decode_time), basis=basis)
+        rests_on = [entry.recognizer, *([present[reference].recognizer] if reference else [])]
+        row['timing_unsteady'] = any(found in loaded.timing and loaded.timing.unsteady(found) for found in rests_on)
     dictionary_effects(entries, rows, totals)
-    return rows, back_tests(loaded, entries, times)
+    return rows, phone_checks(loaded, present)
 
 
-def back_tests(loaded, entries, times):
+def phone_labels(loaded):
+    control = phone_runs.key(loaded.control, loaded.engine.artifacts(loaded.control))
     found = {}
-    for name, entry in entries.items():
-        if entry.absent or entry.phone_key in found or times[name][1] != PHONE:
+    for key, runs in loaded.phone.configurations.items():
+        name = label(group(runs[0].variant))
+        if key[3] and key[3] != control[3]:
+            name += ' (another Dictionary or boost than Candidate A)'
+        used = sum(other.split(' #')[0] == name for other in found.values())
+        found[key] = f'{name} #{used + 1}' if used else name
+    return found
+
+
+def back_test(loaded, runs):
+    if len(runs) < 2:
+        return {'note': 'one run, not back-tested out of sample'}
+    found, without_overhead = [], 0
+    for run_left_out in runs:
+        others = [other for other in runs if other is not run_left_out]
+        overhead = loaded.options.overhead_seconds
+        if overhead is None:
+            overhead = phone_runs.median_overhead(others)
+        if overhead is None:
+            without_overhead += len(run_left_out.takes)
             continue
-        takes, not_replayed = loaded.phone.takes(entry.phone_key)
-        model = stop_wait.WaitModel(times[name][0], loaded.overhead, True)
-        found[entry.phone_key] = dict(stop_wait.back_test(takes, model, loaded.options.max_take_seconds),
-                                      configuration=label(entry.group), not_replayed=not_replayed)
-    return list(found.values())
+        model = stop_wait.WaitModel(stop_wait.fit(phone_runs.pooled(others)), overhead, True)
+        found += stop_wait.errors(run_left_out.takes, model)
+    return dict(stop_wait.compared(found, loaded.options.max_take_seconds), without_overhead=without_overhead)
+
+
+def as_unmeasured(loaded, key, present, labels):
+    if not loaded.timing.settings:
+        return {'note': 'no timing pass, not checked'}
+    entry = next((found for found in present.values() if found.phone_key == key), None)
+    if entry is None:
+        return {'note': 'no setting of this sweep has its model files and Dictionary, not checked'}
+    measured = {name: fitted for name, fitted in phone_fits(present, loaded.phone).items()
+                if present[name].phone_key != key}
+    same = same_encoder(entry, measured, present)
+    if not same:
+        return {'note': 'no other phone-measured configuration with its encoder'}
+    known = [name for name in same if present[name].recognizer in loaded.timing]
+    if entry.recognizer not in loaded.timing or not known:
+        return {'note': 'not in the timing pass, not checked'}
+    decode_time, reference = scaled(entry, known, present, measured, loaded.timing)
+    return dict(fit_fields(decode_time), **{'from': labels[present[reference].phone_key]})
+
+
+def phone_checks(loaded, present):
+    labels = phone_labels(loaded)
+    return [dict(fit_fields(stop_wait.fit(phone_runs.pooled(runs))), **back_test(loaded, runs),
+                 configuration=labels[key], runs=len(runs), not_replayed=sum(run.unreplayable for run in runs),
+                 as_unmeasured=as_unmeasured(loaded, key, present, labels))
+            for key, runs in loaded.phone.configurations.items()]
 
 
 def dictionary_effects(entries, rows, totals):
@@ -409,6 +506,14 @@ def times_of(row, name):
     return f"median {found['median_s']:.2f} s, p95 {found['p95_s']:.2f} s"
 
 
+def parts_of(found):
+    return f"{found['fixed_s']:.2f} s per Chunk + {found['rate']:.3f} s per audio second"
+
+
+def chunks_of(found):
+    return f"{found['fit_chunks']} Chunks of {found['fit_shortest_s']:.1f} to {found['fit_longest_s']:.1f} s"
+
+
 def described(row, options):
     settings = row['settings']
     wait = row['stop_wait']
@@ -430,6 +535,12 @@ def described(row, options):
         changes = ', '.join(f"{field.replace('_', ' ')} {language['without'][field]} -> {language['with'][field]}"
                             for field in score.GUARD_COUNTS)
         lines.append(f"- dictionary off -> on at Feed size {effect['feed']}, {language['language']}: {changes}")
+    if wait['fit']:
+        source = {PHONE: '', EXTRAPOLATED: ' of the configuration it is scaled from',
+                  WITHOUT: ' of the laptop timing pass'}[wait['basis']]
+        outside = (f"; estimates Chunks of {wait['estimated_shortest_s']:.1f} to {wait['estimated_longest_s']:.1f} s,"
+                   ' outside the fitted range' if wait['outside_fit'] else '')
+        lines.append(f"- decode time: {parts_of(wait)} ({wait['fit']}), fitted on {chunks_of(wait)}{source}{outside}")
     lacking = ', '.join(row['release_lacks'])
     lines.append(f'- needs model files the release app does not hold: {lacking}' if lacking
                  else '- needs no model file the release app does not hold')
@@ -448,27 +559,47 @@ def near_misses(rows):
     return lines + ([] if len(lines) > 1 else ['- none']) + ['']
 
 
-def back_test_lines(found, options):
-    lines = ['Back-test, estimate minus measured Stop wait (the phone takes replayed through the wait model, decode'
-             ' time fitted on the same runs):']
-    for test in found:
-        parts = []
-        for name, title in (('all', 'all takes'), ('within_limit', f'takes up to {options.max_take_seconds:g} s')):
-            part = test[name]
-            figures = (f"median {part['median_s']:+.2f} s, smallest {part['smallest_s']:+.2f} s,"
-                       f" largest {part['largest_s']:+.2f} s" if part['count'] else 'nothing to compare')
-            parts.append(f"{title} ({part['count']}): {figures}")
-        left = f"; {test['not_replayed']} takes without a replayable timeline" if test['not_replayed'] else ''
-        lines.append(f"- {test['configuration']}: {'; '.join(parts)}{left}")
-    return lines + ([] if found else ['- no phone-measured configuration in this run']) + ['']
+def back_test_line(found, options):
+    if 'note' in found:
+        return found['note']
+    parts = []
+    for name, title in (('all', 'all takes'), ('within_limit', f'takes up to {options.max_take_seconds:g} s')):
+        part = found[name]
+        figures = (f"median {part['median_s']:+.2f} s, smallest {part['smallest_s']:+.2f} s,"
+                   f" largest {part['largest_s']:+.2f} s" if part['count'] else 'nothing to compare')
+        parts.append(f"{title} ({part['count']}): {figures}")
+    if found['not_replayed']:
+        parts.append(f"{found['not_replayed']} takes without a replayable timeline")
+    if found['without_overhead']:
+        parts.append(f"{found['without_overhead']} takes with no overhead from the other runs")
+    return f"back-test over {found['runs']} runs: {'; '.join(parts)}"
+
+
+def phone_lines(checks, options):
+    lines = ["Phone-measured configurations. Decode time: fitted on all their phone Chunks. Back-test: estimate minus"
+             " the phone's Stop to final text, each run estimated with decode time and overhead fitted on the"
+             " configuration's other runs. The phone figure ends when the final text is ready: inserting it is not in"
+             ' it. As if unmeasured: both parts scaled by the laptop ratio from another phone-measured configuration'
+             ' with the same encoder.']
+    for found in checks:
+        other = found['as_unmeasured']
+        unmeasured = other.get('note') or (f"scaled from {other['from']} by the laptop ratio {parts_of(other)},"
+                                           f' phone {parts_of(found)}')
+        lines += [f"- {found['configuration']}: {parts_of(found)} ({found['fit']}), {chunks_of(found)}",
+                  f'  - {back_test_line(found, options)}', f'  - as if unmeasured: {unmeasured}']
+    return lines + ([] if checks else ['- none']) + ['']
 
 
 def timing_lines(rows, timing):
     if not timing.settings:
         return ['No timing pass yet (--time): a configuration the phone did not measure has no estimate.']
     loads = timing.loads()
-    lines = [f'Laptop ratios: timing pass over {len(timing.chunks)} Chunks, {laptop_timing.REPEATS} repeats, smallest'
-             f' time per Chunk, load average {min(loads):.1f} to {max(loads):.1f}.']
+    lines = [f'Laptop ratios: timing pass over {len(timing.chunks)} Chunks, {laptop_timing.REPEATS} repeats, each Chunk'
+             f' twice in a row, smallest time per Chunk; load average {min(loads):.1f} to {max(loads):.1f}, including the'
+             ' pass itself.']
+    ratio = timing.first_to_second()
+    if ratio:
+        lines.append(f'Of the two decodes of a Chunk the first decode takes {ratio:.2f} times the second (median).')
     unsteady = [row['name'] for row in rows if row.get('timing_unsteady')]
     if unsteady:
         lines.append(f'Repeats differ by more than {laptop_timing.SPREAD_LIMIT:.0%} for: {", ".join(unsteady)}.')
@@ -486,7 +617,7 @@ def threads_line(rows):
             f" {', '.join(map(str, missing)) if missing else 'none'}.")
 
 
-def comment(loaded, rows, ranking, named, back_test):
+def comment(loaded, rows, ranking, named, checks):
     options = loaded.options
     target = (f'median <= {options.median_target:g} s, p95 <= {options.p95_target:g} s,'
               f' takes up to {options.max_take_seconds:g} s')
@@ -500,7 +631,12 @@ def comment(loaded, rows, ranking, named, back_test):
     if skipped:
         reasons = sorted({row['status'] for row in skipped})
         lines.append(f'The grid was incomplete, {len(skipped)} configurations: ' + '; '.join(reasons) + '.')
-    lines += [*timing_lines(rows, loaded.timing), '']
+    lines += timing_lines(rows, loaded.timing)
+    estimates = [row['stop_wait']['outside_fit'] for row in rows if row['status'] == 'ran']
+    if any(estimates):
+        lines.append(f'{sum(map(bool, estimates))} of {len(estimates)} configurations estimate Chunks outside the'
+                     ' range their decode time was fitted on (outside_fit in ranking.csv).')
+    lines.append('')
     for name in named:
         lines += described(by_name[name], options)
     if not named and ranking:
@@ -512,12 +648,13 @@ def comment(loaded, rows, ranking, named, back_test):
         if row['control'] and row['status'] == 'ran':
             lines += ['Control (Candidate A), not ranked:', '', *described(row, options)]
     lines += near_misses(rows)
-    lines += back_test_lines(back_test, options)
+    lines += phone_lines(checks, options)
     speech_limit = loaded.control['cutting']['vad_max_speech_s']
     lines.append(f'Stop wait: {loaded.overhead:.2f} s fixed overhead (phone) + decode time of the audio not decoded at'
-                 ' Stop; decode time is a fixed part per Chunk + a part per audio second, fitted on the phone Chunks.'
-                 ' Extrapolated: both parts scaled by the laptop ratio from a phone-measured configuration with the'
-                 ' same encoder. The target must hold on both sets, reported apart: the whole takes within the limit,'
+                 ' Stop; it ends when the final text is ready, so inserting the text is not in it. Decode time is a'
+                 ' fixed part per Chunk + a part per audio second, fitted on the phone Chunks. Extrapolated: both parts'
+                 ' scaled by the laptop ratio from a phone-measured configuration with the same encoder. The target must'
+                 ' hold on both sets, reported apart: the whole takes within the limit,'
                  ' and the Stops inside a take, at the end of a speech segment (a pause, or a forced cut at the speech'
                  f' limit of {speech_limit:g} s) plus the pad. p95 is nearest-rank. Below 20 Stops the p95 is the'
                  ' maximum; Stops within one take are not independent. Accuracy counts are per Feed size; the public'
@@ -531,7 +668,8 @@ def table(path, ranking, rows):
     with open(path, 'w', newline='', encoding='utf-8') as destination:
         writer = csv.writer(destination)
         writer.writerow(['rank', 'name', 'status', 'admissible', 'reference_only', 'control', 'near_miss',
-                         'meets_target', 'basis', 'timing_unsteady', 'fixed_s', 'rate',
+                         'meets_target', 'basis', 'timing_unsteady', 'fixed_s', 'rate', 'fit', 'fit_chunks',
+                         'fit_shortest_s', 'fit_longest_s', 'outside_fit',
                          'inside_stops', 'inside_median_s', 'inside_p95_s',
                          'whole_takes', 'whole_median_s', 'whole_p95_s', 'release_lacks'])
         for row in ordered:
@@ -541,31 +679,29 @@ def table(path, ranking, rows):
             writer.writerow([ranking.index(row) + 1 if row in ranking else '', row['name'], row['status'],
                              row.get('admissible', ''), row['reference_only'], row['control'],
                              bool(row.get('near_miss')), row['meets_target'], wait.get('basis', ''),
-                             row.get('timing_unsteady', ''), wait.get('fixed_s', ''), wait.get('rate', ''),
+                             row.get('timing_unsteady', ''),
+                             *(wait.get(field, '') for field in (*fit_fields(None), 'outside_fit')),
                              *figures, ' '.join(row.get('release_lacks', []))])
 
 
-def write(loaded, rows, back_test):
+def write(loaded, rows, checks):
     ranking = rank(rows, loaded.options)
     named = [row['name'] for row in ranking if row['meets_target']][:2]
     results = {'overhead_s': loaded.overhead, 'incomplete': any(row['status'] != 'ran' for row in rows),
-               'named': named, 'ranking': [row['name'] for row in ranking], 'back_test': back_test,
+               'named': named, 'ranking': [row['name'] for row in ranking], 'back_test': checks,
                'configurations': rows}
     (loaded.out / 'results.json').write_text(json.dumps(results, indent=1), encoding='utf-8')
     table(loaded.out / 'ranking.csv', ranking, rows)
-    (loaded.out / 'comment.md').write_text(comment(loaded, rows, ranking, named, back_test), encoding='utf-8')
+    (loaded.out / 'comment.md').write_text(comment(loaded, rows, ranking, named, checks), encoding='utf-8')
     print(f'sweep: results.json, ranking.csv and comment.md are in {loaded.out}', file=sys.stderr)
 
 
-def time_settings(loaded, entries):
+def time_settings(loaded, entries, extras):
     settings, pool = {}, {}
-    for entry in entries.values():
-        if entry.absent:
-            continue
+    for entry in usable(entries, extras).values():
         settings.setdefault(entry.recognizer, entry.variant)
-        for audio in loaded.takes.values():
-            for chunk in spoken(loaded.engine, entry.variant, audio, FEEDS[0]):
-                pool[loaded.engine.key(chunk.audio).hex()] = chunk.audio, chunk.end - chunk.start
+    for entry in usable(entries, {}).values():
+        pool.update(chunk_pool(loaded.engine, entry.variant, [(audio, FEEDS[0]) for audio in loaded.takes.values()]))
     started = time.monotonic()
     record = laptop_timing.measure(loaded.engine, settings, laptop_timing.chosen(pool, loaded.options.timing_chunks),
                                    report=lambda done: progress(done, started))
@@ -591,25 +727,35 @@ def parser():
     p.add_argument('--beams', nargs='+', type=int, default=[2, 4, 8], help='greedy also runs, at one thread count, as a reference')
     p.add_argument('--threads', nargs='+', type=int, default=list(THREADS))
     p.add_argument('--time', action='store_true', help='timing pass only: writes timing.json')
-    p.add_argument('--timing-chunks', type=int, default=12, help='Chunks every decode setting is timed on')
+    p.add_argument('--timing-chunks', type=int, default=6,
+                   help='Chunks every decode setting is timed on, each twice in a row per repeat')
     p.add_argument('--overhead-seconds', type=float, help='default: median of the phone results')
-    p.add_argument('--median-target', type=float, required=True, help='Stop wait, seconds')
-    p.add_argument('--p95-target', type=float, required=True, help='Stop wait, seconds')
-    p.add_argument('--max-take-seconds', type=float, required=True, help='longest take the target covers')
-    p.add_argument('--max-word-rise', type=score.margin, required=True, help='accuracy guard margin, percent')
+    p.add_argument('--median-target', type=float, help='Stop wait, seconds; needed without --time')
+    p.add_argument('--p95-target', type=float, help='Stop wait, seconds; needed without --time')
+    p.add_argument('--max-take-seconds', type=float, help='longest take the target covers; needed without --time')
+    p.add_argument('--max-word-rise', type=score.margin, help='accuracy guard margin, percent; needed without --time')
     return p
+
+
+def arguments(argv):
+    p = parser()
+    options = p.parse_args(argv)
+    missing = ['--' + name.replace('_', '-') for name in TARGETS if getattr(options, name) is None]
+    if missing and not options.time:
+        p.error('the following arguments are required: ' + ', '.join(missing))
+    return options
 
 
 def main(argv=None, *, backend=None, manifest=MANIFEST, repository=REPOSITORY):
     try:
-        options = parser().parse_args(argv)
+        options = arguments(argv)
         if backend is None:
             from stop_wait_sweep.replay import SherpaReplay as backend
         loaded = load(options, backend, manifest, repository)
         if options.time:
-            time_settings(loaded, plan(loaded))
+            time_settings(loaded, *plan(loaded))
         else:
-            write(loaded, *run(loaded, plan(loaded)))
+            write(loaded, *run(loaded, *plan(loaded)))
     except Stopped as stopped:
         raise SystemExit(f'Sweep failed: {stopped}.') from None
     except ImportError:
