@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import com.google.android.material.R as MaterialR
@@ -51,8 +52,8 @@ class RecordingRingView @JvmOverloads constructor(context: Context, attrs: Attri
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val now = System.nanoTime()
-        val dt = if (lastFrame == 0L) 0.016 else ((now - lastFrame) / 1e9).coerceIn(0.0, 0.08)
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastFrame == 0L) 0.016 else ((now - lastFrame) / 1e3).coerceIn(0.0, 0.08)
         lastFrame = now
         val target = source?.level ?: 0f
         val animated = ValueAnimator.areAnimatorsEnabled()

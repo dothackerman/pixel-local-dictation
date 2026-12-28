@@ -149,7 +149,7 @@ class SettingsHistoryScreenshotTest : HistoryPageCase() {
         page.onBackPressedDispatcher.onBackPressed()
         awaitText(page, entries.first().text)
 
-        assertTrue(toolbar(page).menu.findItem(R.id.history_clear_item).isEnabled)
+        await("History has loaded again and offers Clear") { toolbar(page).menu.findItem(R.id.history_clear_item).isEnabled }
         toolbar(page).menu.performIdentifierAction(R.id.history_clear_item, 0)
         idle()
         val dialog = WindowInspector.getGlobalWindowViews().last { it.findViewById<View>(android.R.id.message) != null }

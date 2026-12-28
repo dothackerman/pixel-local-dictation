@@ -1,6 +1,9 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.getOrHang
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.R
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import android.app.Application
 import android.os.Bundle
@@ -12,9 +15,7 @@ import androidx.appcompat.view.menu.ActionMenuItemView
 import com.google.android.material.appbar.MaterialToolbar
 import java.io.File
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 import org.junit.After
-import org.junit.Assert.fail
 import org.junit.Before
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
@@ -52,26 +53,18 @@ abstract class HistoryPageCase {
         root.deleteRecursively()
     }
 
-    protected fun <T> onHistoryThread(work: () -> T): T = HistoryIo.executor.submit(work).get(10, TimeUnit.SECONDS)
+    protected fun <T> onHistoryThread(work: () -> T): T = HistoryIo.executor.submit(work).getOrHang("the History thread ran the test's work")
 
     protected fun save(vararg entries: HistoryEntry) = onHistoryThread { entries.forEach(HistoryIo.store(root)::save) }
 
     protected fun open(): ActivityController<Page> =
         Robolectric.buildActivity(Page::class.java).create().start().resume().visible().also { controllers += it }
 
-    protected fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    protected fun idle() = idleMain()
 
     protected fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
-    protected fun await(what: String, done: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000
-        do {
-            idle()
-            if (done()) return
-            Thread.sleep(10)
-        } while (System.nanoTime() < deadline)
-        fail("never: $what")
-    }
+    protected fun await(what: String, done: () -> Boolean) = awaitUntil(what, ::idle, done)
 
     protected fun label(view: TextView): String =
         if (view is ActionMenuItemView || view.text.isNullOrEmpty()) view.contentDescription?.toString().orEmpty() else view.text.toString()

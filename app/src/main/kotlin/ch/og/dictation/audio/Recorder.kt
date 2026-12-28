@@ -10,8 +10,13 @@ import java.io.ByteArrayOutputStream
 internal const val STOP_TAIL_MS = 300L
 private const val STOP_GRACE_MS = 500L
 
-class Recorder internal constructor(private val stopTailMs: Long = 0, private val createInput: () -> AudioInput) {
-    constructor() : this(STOP_TAIL_MS, { androidInput() })
+class Recorder internal constructor(
+    private val stopTailMs: Long = 0,
+    private val nanoTime: () -> Long = System::nanoTime,
+    private val awaitReader: (Thread, Long) -> Unit = Thread::join,
+    private val createInput: () -> AudioInput,
+) {
+    constructor() : this(STOP_TAIL_MS, createInput = { androidInput() })
 
     internal interface AudioInput {
         val bufferSize: Int
@@ -87,7 +92,7 @@ class Recorder internal constructor(private val stopTailMs: Long = 0, private va
         }
         try {
             while (capturing) {
-                if (System.nanoTime() >= finishAtNs) {
+                if (nanoTime() >= finishAtNs) {
 
                     repeat(rec.capacityBytes / bytes.size + 1) {
                         val n = rec.readAvailable(chunk)
@@ -134,8 +139,8 @@ class Recorder internal constructor(private val stopTailMs: Long = 0, private va
         val reader = thread
         if (tailMs > 0 && capturing && reader != null) {
             stopping = true
-            finishAtNs = System.nanoTime() + tailMs * 1_000_000
-            reader.join(tailMs + STOP_GRACE_MS)
+            finishAtNs = nanoTime() + tailMs * 1_000_000
+            awaitReader(reader, tailMs + STOP_GRACE_MS)
         }
         capturing = false
         val rec = record

@@ -1,10 +1,12 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.dictionary.DictionaryActivity
 import ch.og.dictation.dictionary.DictionaryModel
 import ch.og.dictation.dictionary.DictionarySnapshot
 import ch.og.dictation.probe.DictionaryLargeTextPreviewActivity
 import ch.og.dictation.recognition.ArtifactFiles
+import ch.og.dictation.take.awaitUntil
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Looper
@@ -56,11 +58,7 @@ class DictionarySettingsTest {
             val page = controller.get()
             look(page)
             val model = ViewModelProvider(page)[DictionaryModel::class.java]
-            val deadline = System.nanoTime() + 5_000_000_000
-            while (model.state.value?.busy != false) {
-                assertTrue("the Dictionary loads", System.nanoTime() < deadline)
-                shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5)
-            }
+            awaitUntil("the Dictionary loads", ::idleMain) { model.state.value?.busy == false }
             val file = File(app.cacheDir, "dictionary-ui-synthetic.txt").apply { writeText("Bärlauch\nGrapheneOS\nMatterhorn\nSBB Mobile\nZürich HB\n") }
             val snapshot = DictionarySnapshot(file, ArtifactFiles.hash(file), file.readLines(), true)
             model.state.value = DictionaryModel.State(snapshot, busy = false)

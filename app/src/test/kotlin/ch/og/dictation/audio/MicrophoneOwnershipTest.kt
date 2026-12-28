@@ -1,5 +1,6 @@
 package ch.og.dictation.audio
 
+import ch.og.dictation.take.awaitOrHang
 import ch.og.dictation.take.FakeMicrophone
 import ch.og.dictation.take.FreeMicrophoneOwner
 import ch.og.dictation.take.MicrophoneState
@@ -8,7 +9,6 @@ import ch.og.dictation.take.TakeResult
 import ch.og.dictation.take.syntheticRuntime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -38,17 +38,17 @@ class MicrophoneOwnershipTest {
         take.start()
         original.setReleaseRetry { take.retryCaptureRelease() }
         take.interrupt()
-        assertTrue(failed.await(2, TimeUnit.SECONDS))
+        failed.awaitOrHang("the release failed")
         assertTrue(take.active)
         assertTrue(runCatching { replacement.start {} }.isFailure)
         assertEquals(1, starts())
         val deniedCleanup = CountDownLatch(1)
         replacement.cancelWithResult { deniedCleanup.countDown() }
-        assertTrue(deniedCleanup.await(2, TimeUnit.SECONDS))
+        deniedCleanup.awaitOrHang("the refused capture reported its cleanup")
         assertTrue(MicrophoneOwner.state().occupied)
         assertThrows(IllegalStateException::class.java) { runtime.close() }
         MicrophoneOwner.retryRelease()
-        assertTrue(finished.await(2, TimeUnit.SECONDS))
+        finished.awaitOrHang("the take finished after the retried release")
         assertFalse(take.active)
         assertFalse(MicrophoneOwner.state().occupied)
         assertEquals(1, starts())
@@ -56,7 +56,7 @@ class MicrophoneOwnershipTest {
         assertEquals(2, starts())
         val cleanup = CountDownLatch(1)
         replacement.cancelWithResult { cleanup.countDown() }
-        assertTrue(cleanup.await(2, TimeUnit.SECONDS))
+        cleanup.awaitOrHang("the replacement reported its cancel")
         MicrophoneOwner.remove(listener)
         runtime.close()
     }

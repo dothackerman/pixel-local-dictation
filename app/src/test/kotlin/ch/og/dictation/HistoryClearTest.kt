@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.awaitOrHang
 import ch.og.dictation.history.HistoryClearStatus
 import ch.og.dictation.history.HistoryCompletion
 import ch.og.dictation.history.HistoryEntry
@@ -16,7 +17,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,8 +98,8 @@ class HistoryClearTest : HistoryPageCase() {
             awaitText(page, "Synthetic saved row")
             clickClear(page)
             awaitConfirmation("Deletes 1 saved transcript and 1 take in progress. Clipboard copies and Collected takes stay.")
-            HistoryIo.executor.execute { blockerStarted.countDown(); check(releaseBlocker.await(10, TimeUnit.SECONDS)) }
-            assertTrue(blockerStarted.await(10, TimeUnit.SECONDS))
+            HistoryIo.executor.execute { blockerStarted.countDown(); releaseBlocker.await() }
+            blockerStarted.awaitOrHang("the History thread took the blocker")
             confirm(positive = true)
             val accepted = HistoryIo.currentClear(root)!!
             assertEquals(HistoryClearStatus.RUNNING, accepted.status)

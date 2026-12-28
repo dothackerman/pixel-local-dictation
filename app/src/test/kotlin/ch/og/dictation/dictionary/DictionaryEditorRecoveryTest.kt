@@ -1,5 +1,7 @@
 package ch.og.dictation.dictionary
 
+import ch.og.dictation.take.idleMain
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import ch.og.dictation.recognition.Engine
@@ -62,15 +64,8 @@ class DictionaryEditorRecoveryTest {
         return ViewModelProvider(owner, ViewModelProvider.AndroidViewModelFactory(app))[DictionaryModel::class.java].also { idle(it) }
     }
 
-    private fun idle(model: DictionaryModel) {
-        val deadline = System.nanoTime() + 5_000_000_000
-        do {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (model.state.value?.busy == false) return
-            Thread.sleep(5)
-        } while (System.nanoTime() < deadline)
-        fail("Dictionary operation did not complete")
-    }
+    private fun idle(model: DictionaryModel) =
+        awaitUntil("the Dictionary operation completed", ::idleMain) { model.state.value?.busy == false }
 
     @After fun clearModels() { owners.forEach { it.clear() } }
 
@@ -299,7 +294,7 @@ class DictionaryEditorRecoveryTest {
         try {
             val page = controller.get()
             idle(ViewModelProvider(page)[DictionaryModel::class.java])
-            shadowOf(Looper.getMainLooper()).idle()
+            idleMain()
             for (id in intArrayOf(R.id.dictionary_explanation, R.id.dictionary_search_layout, R.id.dictionary_summary)) {
                 val params = page.findViewById<android.view.View>(id).layoutParams as com.google.android.material.appbar.AppBarLayout.LayoutParams
                 assertTrue("scrolls away", params.scrollFlags and com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL != 0)
@@ -312,7 +307,7 @@ class DictionaryEditorRecoveryTest {
             val ink = com.google.android.material.color.MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface)
             assertEquals(ink, androidx.core.view.MenuItemCompat.getIconTintList(item)?.defaultColor)
             toolbar.menu.performIdentifierAction(R.id.dictionary_add_item, 0)
-            shadowOf(Looper.getMainLooper()).idle()
+            idleMain()
             assertNotNull(ShadowDialog.getLatestDialog().findViewById<android.view.View>(R.id.dictionary_entry))
         } finally { controller.pause().stop().destroy() }
     }
@@ -346,7 +341,7 @@ class DictionaryEditorRecoveryTest {
                 page.findViewById<MaterialToolbar>(R.id.dictionary_toolbar).menu
                     .performIdentifierAction(R.id.dictionary_add_item, 0)
             } else page.findViewById<View>(R.id.dictionary_add).performClick()
-            shadowOf(Looper.getMainLooper()).idle()
+            idleMain()
             val entry = ShadowDialog.getLatestDialog().findViewById<TextInputEditText>(R.id.dictionary_entry)
             entry.setText("first draft")
             entry.setSelection(6, 11)

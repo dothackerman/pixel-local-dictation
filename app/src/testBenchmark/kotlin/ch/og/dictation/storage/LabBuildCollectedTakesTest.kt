@@ -1,5 +1,6 @@
 package ch.og.dictation.storage
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.R
 import ch.og.dictation.SettingsActivity
 import ch.og.dictation.collectedtake.CollectedTakeStore
@@ -218,7 +219,7 @@ class LabBuildCollectedTakesTest {
             val history = HistoryIo.store(bench.historyRoot)
             history.delete(history.list().single().id)
             history.clear(history.clearableIds())
-        }.get()
+        }.getOrHang("the History thread ran the test's work")
         assertEquals(emptyList<Any>(), bench.historyRows())
         assertEquals(before, contents())
     }

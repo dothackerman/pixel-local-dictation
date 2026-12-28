@@ -1,4 +1,5 @@
 import java.io.StringReader
+import java.time.Duration
 import java.util.Properties
 
 plugins {
@@ -93,6 +94,7 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 
 tasks.withType<Test>().configureEach {
     jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+    timeout.set(Duration.ofMinutes(30))
 }
 tasks.withType<Test>().matching { it.name == "testBenchmarkUnitTest" }.configureEach {
     inputs.dir("src/test/golden").withPathSensitivity(PathSensitivity.RELATIVE)

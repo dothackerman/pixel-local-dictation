@@ -1,5 +1,6 @@
 package ch.og.dictation.diagnostics
 
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.take.TakeOutcome
 import ch.og.dictation.take.TakeResult
 import ch.og.dictation.recognition.BaselineIdentity
@@ -18,14 +19,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class StartupTraceFileTest {
     private fun rows(file: File, count: Int): List<JSONObject> {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
-            val rows = if (file.exists()) file.readLines().filter { it.isNotBlank() }.map { JSONObject(it) } else emptyList()
-            if (rows.size >= count) return rows
-            Thread.sleep(10)
+        var rows = emptyList<JSONObject>()
+        awaitUntil("expected $count rows in ${file.name}") {
+            rows = if (file.exists()) file.readLines().filter { it.isNotBlank() }.map { JSONObject(it) } else emptyList()
+            rows.size >= count
         }
-        fail("expected $count rows in ${file.name}")
-        throw AssertionError()
+        return rows
     }
 
     private fun identity(root: File): BaselineIdentity {

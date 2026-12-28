@@ -27,7 +27,6 @@ import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.After
@@ -205,13 +204,14 @@ class TakeControllerTest {
         runHeldDecodes()
         runHeldHistory()
         controllers.keys.toList().forEach { destroy(it) }
-        owner.free(listOf(input), ::await)
+        owner.free(listOf(input)) { await("the microphone was free", it) }
         scheduler.drain()
-        runtime.close().join()
+        runtime.close().getOrHang("the runtime closed")
         folder.deleteRecursively()
     }
 
-    private fun await(condition: () -> Boolean) = awaitTake(step = scheduler::drain, condition = condition)
+    private fun await(what: String = "the take reached the awaited state", condition: () -> Boolean) =
+        awaitUntil(what, { owner.settleCaptures(listOf(input), scheduler::drain) }, condition)
 
     private fun openPanel() {
         controller.inputStart(EditorRetention.ELIGIBLE, FIELD_PACKAGE, FIELD)
@@ -311,7 +311,7 @@ class TakeControllerTest {
         await { heard == "word" }
     }
 
-    private fun awaitTakeEnded() = await { !controller.takeActive && !MicrophoneOwner.state().occupied }
+    private fun awaitTakeEnded() = await("the take ended and freed the microphone") { !controller.takeActive && !MicrophoneOwner.state().occupied }
 
     private fun rotateAndSettle() {
         rotations.changes++
@@ -765,8 +765,7 @@ class TakeControllerTest {
         recordingWithSpeech()
         scheduler.holdForeignPosts = true
         input.endUnexpectedly()
-        val earlierEnd = scheduler.heldPosts.poll(2, TimeUnit.SECONDS)
-        assertTrue("the capture end is delivered through the take scheduler", earlierEnd != null)
+        val earlierEnd = scheduler.heldPosts.takeOrHang("the earlier take posted its end")
         scheduler.holdForeignPosts = false
         assertTrue(scheduler.heldPosts.isEmpty())
         controller.cancelAndReturn()
@@ -778,7 +777,7 @@ class TakeControllerTest {
         assertEquals("an explicit start is required: the panel shown again starts nothing", 1, opened)
         controller.microphonePressed()
         assertEquals(2, opened)
-        earlierEnd!!.run()
+        earlierEnd.run()
         scheduler.drain()
         input.say()
         await { heard == "word" }
@@ -2773,6 +2772,9 @@ class TakeControllerTest {
         assertEquals(1, input.starts.get())
         assertNothingWritten()
     }
+
+    @Test fun destructionEndsTheTakeWhenTheCaptureReportsAfterItFreedTheMicrophone() =
+        slowCaptureReports().use { destructionKeepsTheCaptureUntilItsReleaseIsAcknowledged() }
 
     @Test fun eachTakeReadsAtItsStartWhetherItIsCollected() {
         recordings = true

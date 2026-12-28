@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import java.time.Duration
 import ch.og.dictation.audio.RecordingFeedback
 import ch.og.dictation.panel.PanelChoice
 import ch.og.dictation.panel.PanelFrame
@@ -23,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
@@ -198,7 +200,7 @@ class RecordingPanelTest {
             feedback.accept(FloatArray(256) { amplitude })
             image.eraseColor(Color.TRANSPARENT)
             ring.draw(Canvas(image))
-            Thread.sleep(40)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(40))
         }
         return image
     }

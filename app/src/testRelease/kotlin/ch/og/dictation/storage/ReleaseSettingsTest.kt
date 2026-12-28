@@ -1,5 +1,6 @@
 package ch.og.dictation.storage
 
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.R
 import ch.og.dictation.SettingsActivity
 import ch.og.dictation.collectedtake.CollectedTakeStore
@@ -65,7 +66,7 @@ class ReleaseSettingsTest {
 
     private fun Page.fills() = listOf(text(R.id.collect_fill_german), text(R.id.collect_fill_english), text(R.id.collect_fill_unclear))
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    private fun idle() = idleMain()
 
     private fun store() = CollectedTakeStore.of(app.wiring.storage)
 

@@ -1,5 +1,6 @@
 package ch.og.dictation.storage
 
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.R
 import ch.og.dictation.SettingsActivity
 import ch.og.dictation.TakeBench
@@ -7,9 +8,9 @@ import ch.og.dictation.collectedtake.CollectedTakeStore
 import ch.og.dictation.collectedtake.CollectionGroup
 import ch.og.dictation.history.HistoryIo
 import ch.og.dictation.overrideWiring
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import android.content.DialogInterface
-import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -17,7 +18,6 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,7 +29,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -76,7 +75,7 @@ class ReleaseExportTest {
 
     private fun files(folder: File) = folder.walkTopDown().filter { it.isFile }.toList()
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    private fun idle() = idleMain()
 
     private fun controller() = Robolectric.buildActivity(Page::class.java).create().start().resume().visible()
 
@@ -90,11 +89,7 @@ class ReleaseExportTest {
     }
 
     private fun Page.outcome(): String {
-        val deadline = System.nanoTime() + 10_000_000_000
-        do {
-            Thread.sleep(5)
-            idle()
-        } while (text(R.id.export_status) == app.getString(R.string.export_running) && System.nanoTime() < deadline)
+        awaitUntil("the Export reported its outcome", { idle() }) { text(R.id.export_status) != app.getString(R.string.export_running) }
         return text(R.id.export_status)
     }
 
@@ -181,7 +176,7 @@ class ReleaseExportTest {
 
     private fun duringAnExport(page: Page, action: () -> Unit) {
         val busy = CountDownLatch(1)
-        HistoryIo.executor.execute { busy.await(10, TimeUnit.SECONDS) }
+        HistoryIo.executor.execute { busy.await() }
         try {
             page.findViewById<View>(R.id.export_button).performClick()
             idle()

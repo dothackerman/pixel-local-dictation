@@ -1,6 +1,9 @@
 package ch.og.dictation.history
 
+import ch.og.dictation.take.awaitHistoryThread
+import ch.og.dictation.take.idleMain
 import ch.og.dictation.storage.lastCopy
+import ch.og.dictation.take.awaitUntil
 import ch.og.dictation.wiring
 import ch.og.dictation.R
 import android.app.Application
@@ -56,16 +59,7 @@ class HistoryScreenTest {
 
     @After fun clean() { root.deleteRecursively() }
 
-    private fun settle(done: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000
-        do {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (done()) return
-            Thread.sleep(10)
-        } while (System.nanoTime() < deadline)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(done())
-    }
+    private fun settle(what: String = "the History page reached the awaited state", done: () -> Boolean) = awaitUntil(what, ::idleMain, done)
 
     private fun texts(view: View, out: MutableList<TextView> = mutableListOf()): List<TextView> {
         if (view is TextView && view.isShown) out.add(view)
@@ -115,7 +109,7 @@ class HistoryScreenTest {
         assertTrue(shown(page, "First synthetic transcript"))
         assertTrue(File(root, "$a.history").exists())
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(120))
-        HistoryIo.executor.submit {}.get()
+        awaitHistoryThread()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(File(root, "$a.history").exists())
         assertTrue(shown(page, "First synthetic transcript"))

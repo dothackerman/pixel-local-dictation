@@ -1,5 +1,6 @@
 package ch.og.dictation
 
+import ch.og.dictation.take.getOrHang
 import ch.og.dictation.audio.MicrophoneOwner
 import ch.og.dictation.diagnostics.RotationEvent
 import ch.og.dictation.diagnostics.RotationTrace
@@ -24,7 +25,6 @@ import android.widget.ImageButton
 import android.widget.TextView
 import java.io.File
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -53,7 +53,7 @@ class DictationProductionLifecycleTest {
     @After fun tearDown() = bench.close()
 
     private fun pump() = bench.pump()
-    private fun await(condition: () -> Boolean) = bench.await(condition)
+    private fun await(condition: () -> Boolean) = bench.await(condition = condition)
     private fun rows() = bench.historyRows()
     private fun settleHistory() = bench.settleHistory()
     private fun service(info: EditorInfo) = bench.service(info)
@@ -104,7 +104,7 @@ class DictationProductionLifecycleTest {
         await { decode.drain(); commits == 1 }
         settleHistory()
         assertTrue(rows().isEmpty())
-        val kept = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(isolated).list() }.get(2, TimeUnit.SECONDS)
+        val kept = HistoryIo.executor.submit<List<HistoryEntry>> { HistoryIo.store(isolated).list() }.getOrHang("the History thread listed the rows")
         assertEquals(HistoryDelivery.ACCEPTED, kept.single().delivery)
         assertEquals(listOf("old speech"), bench.firstField.getValue(service).inserted)
     }
