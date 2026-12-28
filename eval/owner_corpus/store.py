@@ -80,6 +80,10 @@ class CollectedTake:
         return self.language
 
     @property
+    def audio_sha256(self):
+        return _digest(self.audio.read_bytes())
+
+    @property
     def settled(self):
         return self.state.reference_transcript is not None
 

@@ -492,7 +492,7 @@ def _token_words(written, language, priced):
     return ['dollars' if word == 'dollar' else word for word in words]
 
 
-def _read(text, language, listed, names_count):
+def _read(text, language, listed, names_count, drop_fillers):
     words, named, ends, starts = [], [], set(), True
     for written in _marked(text, language).split():
         if written in (CLAUSE_END, SENTENCE_END):
@@ -501,15 +501,19 @@ def _read(text, language, listed, names_count):
             continue
         bare = written.lstrip('\'‘')
         name = names_count and language == 'en' and not starts and bare[:1].isupper() and not PRONOUN_I.match(bare)
-        for word in _token_words(written, language, bool(words) and words[-1].startswith(SIGN)):
+        heard = _token_words(written, language, bool(words) and words[-1].startswith(SIGN))
+        kept = normalization.without_fillers(heard, language) if drop_fillers else heard
+        if heard and not kept:
+            continue
+        for word in kept:
             words.append(word)
             named.append(name or word.removeprefix(SIGN) in listed)
         starts = False
     return _Text(words, named, ends, language)
 
 
-def _stream(text, language, listed, names_count):
-    text = _read(text, language, listed, names_count)
+def _stream(text, language, listed, names_count, drop_fillers=False):
+    text = _read(text, language, listed, names_count, drop_fillers)
     negations = _negations(text.words, language)
     nodes, waiting = {}, [(0, START)]
     while waiting:
@@ -584,10 +588,11 @@ def _align(reference, hypothesis):
     return rows
 
 
-def changes(reference, hypothesis, language, listed):
+def changes(reference, hypothesis, language, listed, drop_fillers=False):
     if 'dollar' in listed:
         listed = {*listed, 'dollars'}
-    rows = _align(_stream(reference, language, listed, True), _stream(hypothesis, language, listed, False))
+    rows = _align(_stream(reference, language, listed, True, drop_fillers),
+                  _stream(hypothesis, language, listed, False, drop_fillers))
 
     def where(counts):
         return {number for number, row in enumerate(rows) if any(counts(token) for token in row)}

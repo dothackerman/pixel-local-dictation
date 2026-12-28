@@ -5,19 +5,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from accuracy_score import score
-from accuracy_score.normalization import without_fillers
 from owner_corpus import store
 
 APP_REPORT = 'accuracy.json'
-GUARD_VERDICT = 'accuracy_guard.json'
+GUARD_VERDICT = 'accuracy_guard-RUN-VERDICT.json'
+IDENTITY = ('revision', 'max_word_rise', 'run_sha256', 'control_sha256', 'references_sha256', 'dictionary_sha256')
 DESCRIPTION = ('Accuracy on the Owner corpus of this checkout, per language. Fillers count on neither side. A take '
                'without a settled Reference transcript, or whose Take record names no language, is left out and '
                'counted. The terminal gets counts, never transcript text.')
 REPORT_HELP = (f'Word errors and Meaning-changing errors of the app transcripts, written to '
                f'corpus/owner/reports/{APP_REPORT}. A take without an app transcript is left out and counted.')
 VERDICT_HELP = (f'Accuracy guard: a replay report against its control, written to corpus/owner/reports/{GUARD_VERDICT}. '
-                'Both are laptop pipeline reports whose take files are named TAKE-ID.wav, the names the takes had in '
-                'their Batch folder, and each covers every take with a Reference transcript at every Feed size.')
+                'Both are reports of eval/stop_wait_sweep/pipeline.py --owner-corpus, and each covers every take with '
+                'a Reference transcript at every Feed size, decoded from the audio the Owner corpus holds. RUN and '
+                'VERDICT are digests, of the run report and of all the verdict depends on: only the same verdict is '
+                'written over.')
 EXIT_STATUS = 'Exit status: 0 written; 1 refused or unreadable input, nothing written; 2 wrong usage.'
 LEFT_OUT = ('without_reference_transcript', 'without_app_transcript')
 
@@ -26,67 +28,75 @@ class Refused(ValueError):
     pass
 
 
+def _sorted_takes(corpus):
+    settled, unsettled, without_language = [], [], []
+    for take in corpus.takes():
+        language = take.language
+        if language is None:
+            without_language.append(take)
+        else:
+            (settled if take.settled else unsettled).append((language, take))
+    return settled, unsettled, without_language
+
+
 def app_report(corpus, dictionary=()):
     rows = {language: dict(language=language, reference_transcripts=0, **dict.fromkeys((*LEFT_OUT, *score.COUNTS), 0))
             for language in store.LANGUAGES}
-    without_language = 0
-    for take in corpus.takes():
-        if take.language is None:
-            without_language += 1
-            continue
-        row = rows[take.language]
-        if not take.settled:
-            row['without_reference_transcript'] += 1
-        elif take.app_transcript is None:
+    settled, unsettled, without_language = _sorted_takes(corpus)
+    for language, _ in unsettled:
+        rows[language]['without_reference_transcript'] += 1
+    for language, take in settled:
+        row = rows[language]
+        if take.app_transcript is None:
             row['without_app_transcript'] += 1
         else:
             row['reference_transcripts'] += 1
-            score.add_counts(row, score.score_text(*(without_fillers(text, take.language) for text in (
-                take.state.reference_transcript, take.app_transcript)), take.language, dictionary))
-    return dict(languages=list(rows.values()), without_language=without_language)
+            score.add_counts(row, score.score_text(take.state.reference_transcript, take.app_transcript, language,
+                                                   dictionary, drop_fillers=True))
+    return dict(languages=list(rows.values()), without_language=len(without_language))
 
 
 def replay_verdict(corpus, run, control, dictionary=(), *, max_word_rise):
-    references, unscored = {}, set()
+    dictionary = tuple(dictionary)
+    settled, unsettled, without_language = _sorted_takes(corpus)
     rows = {language: dict(language=language, admissible=None, reason='no Reference transcript',
                            reference_transcripts=0, without_reference_transcript=0) for language in store.LANGUAGES}
-    without_language = 0
-    for take in corpus.takes():
-        name = take.id + '.wav'
-        if take.language is None:
-            without_language += 1
-            unscored.add(name)
-        elif not take.settled:
-            rows[take.language]['without_reference_transcript'] += 1
-            unscored.add(name)
-        else:
-            rows[take.language]['reference_transcripts'] += 1
-            references[name] = take.language, without_fillers(take.state.reference_transcript, take.language)
+    for language, _ in unsettled:
+        rows[language]['without_reference_transcript'] += 1
+    unscored = {take.id for take in (*without_language, *(take for _, take in unsettled))}
+    references, audio = {}, {}
+    for language, take in settled:
+        rows[language]['reference_transcripts'] += 1
+        references[take.id] = language, take.state.reference_transcript
+        audio[take.id] = take.audio_sha256
     if not references:
         raise Refused('no Collected take has a Reference transcript and a language')
-    reports = [_replay(report, references, unscored) for report in (run, control)]
+    reports = [_only_takes_to_score(report, unscored) for report in (run, control)]
+    if any(take['file'] in audio and take.get('audioSha256') != audio[take['file']]
+           for report in reports for take in report['takes']):
+        raise Refused('a take of the run or the control was not decoded from the audio the Owner corpus holds; '
+                      'replay with pipeline.py --owner-corpus')
     try:
-        verdicts = score.accuracy_guard_verdict(*reports, references, dictionary, max_word_rise=max_word_rise)
+        verdicts = score.accuracy_guard_verdict(*reports, references, dictionary, max_word_rise=max_word_rise,
+                                                drop_fillers=True)
     except ValueError:
         raise Refused('the run and the control must each cover every Collected take that has a Reference transcript '
                       'at every Feed size, name no take outside the Owner corpus and hold no public clips') from None
     for verdict in verdicts:
         rows[verdict['language']].update(verdict)
-    return dict(languages=list(rows.values()), without_language=without_language)
+    return dict(revision=score.REVISION, max_word_rise=max_word_rise, run_sha256=score.digest(run),
+                control_sha256=score.digest(control), references_sha256=score.digest(references),
+                dictionary_sha256=score.digest(dictionary), languages=list(rows.values()),
+                without_language=len(without_language))
 
 
-def _replay(report, references, unscored):
-    takes = []
-    for take in report['takes']:
-        name = take['file']
-        if name in references:
-            language = references[name][0]
-            take = dict(take, text=without_fillers(take['text'], language),
-                        jitter=[dict(run, text=without_fillers(run['text'], language))
-                                for run in take.get('jitter', [])])
-        if name not in unscored:
-            takes.append(take)
-    return dict(report, takes=takes)
+def _guard_verdict_name(result):
+    identity = score.digest([result[key] for key in IDENTITY])
+    return f"accuracy_guard-{result['run_sha256'][:12]}-{identity[:12]}.json"
+
+
+def _only_takes_to_score(report, unscored):
+    return dict(report, takes=[take for take in report['takes'] if take['file'] not in unscored])
 
 
 def _counted(number, noun):
@@ -101,7 +111,7 @@ def _verdict_lines(result):
     yield f"Left out, their Take record names no language: {result['without_language']}."
 
 
-def _lines(report):
+def _report_lines(report):
     for row in report['languages']:
         yield (f"{row['language']}: {_counted(row['reference_transcripts'], 'Reference transcript')} used, "
                f"{_counted(row['without_reference_transcript'], 'take')} left out without one, "
@@ -131,11 +141,11 @@ def main(argv=None, corpus=store.CORPUS):
         owner = store.OwnerCorpus(corpus)
         if args.command == 'report':
             result = app_report(owner, dictionary)
-            name, lines = APP_REPORT, _lines(result)
+            name, lines = APP_REPORT, _report_lines(result)
         else:
             run, control = (json.loads(path.read_text(encoding='utf-8')) for path in (args.run, args.control))
             result = replay_verdict(owner, run, control, dictionary, max_word_rise=args.max_word_rise)
-            name, lines = GUARD_VERDICT, _verdict_lines(result)
+            name, lines = _guard_verdict_name(result), _verdict_lines(result)
         path = owner.save_report(name, result)
     except Refused as error:
         print(f'No {args.command}: {error}.', file=sys.stderr)

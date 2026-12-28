@@ -98,7 +98,7 @@ def vote_corpus(corpus, dictionary=()):
 
 
 def _vote_take(corpus, take, clocks, dictionary):
-    if take.state.reference_transcript is not None:
+    if take.settled:
         return 'settled'
     if not take.state.model_outputs:
         return 'unheard'

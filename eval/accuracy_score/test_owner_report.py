@@ -1,16 +1,19 @@
+import hashlib
 import json
 import subprocess
 import sys
 import unittest
 
 from accuracy_score import owner_report
+from owner_corpus.test_store import wav_bytes
 from reference_transcripts.test_run import CorpusWorkspace, captured
+from stop_wait_sweep.tests.test_pipeline import ReplayWorkspace
 from stop_wait_sweep import variant
 
 
 def replayed(**texts):
     return {'side': 'laptop', 'guard': [],
-            'takes': [{'file': name + '.wav', 'text': text,
+            'takes': [{'file': name, 'audioSha256': hashlib.sha256(wav_bytes()).hexdigest(), 'text': text,
                        'jitter': [{'feed': feed, 'text': text} for feed in variant.FEEDS[1:]]}
                       for name, text in texts.items()]}
 
@@ -57,10 +60,18 @@ class ReportTests(OwnerWorkspace):
                            rows[language]['meaning_changing_errors']) for language in ('de', 'en')],
                          [(0, 3, 0), (0, 7, 0)])
 
+    def test_fillers_joined_by_a_hyphen_go_as_in_the_vote_and_the_review_page(self):
+        self.collect('one', 'Huh, done.', 'Uh-huh, done.')
+        self.collect('drei', 'Ja, fertig.', 'Ähm-ja, fertig.', 'de')
+        rows = self.report()
+        self.assertEqual([(rows[language]['errors'], rows[language]['words']) for language in ('de', 'en')],
+                         [(0, 2), (0, 2)])
+
     def test_a_dropped_filler_leaves_the_end_of_its_sentence(self):
         self.collect('one', 'Stop. Than go.', 'Stop um. Then go.')
+        self.collect('two', 'Stop. Than go.', 'Stop. Um Then go.')
         row = self.report()['en']
-        self.assertEqual((row['errors'], row['meaning_changing_errors']), (1, 0))
+        self.assertEqual((row['errors'], row['meaning_changing_errors']), (2, 0))
 
     def test_a_listed_term_counts_as_a_name_in_both_languages(self):
         self.collect('drei', 'ruf Matthias an', 'Ruf Mathias an.', 'de')
@@ -97,6 +108,18 @@ class ReportTests(OwnerWorkspace):
         self.assertEqual(self.written()['without_language'], 1)
 
 
+class EmptyTranscriptTests(OwnerWorkspace):
+    def test_an_empty_reference_transcript_is_a_settled_one(self):
+        self.collect('one', 'hello', '')
+        row = self.report()['en']
+        self.assertEqual((row['reference_transcripts'], row['without_reference_transcript'], row['errors']), (1, 0, 1))
+
+    def test_an_empty_app_transcript_is_scored_and_not_missing(self):
+        self.collect('one', '', 'All clear.')
+        row = self.report()['en']
+        self.assertEqual((row['reference_transcripts'], row['without_app_transcript'], row['errors']), (1, 0, 2))
+
+
 class VerdictTests(OwnerWorkspace):
     def verdict(self, run, control, margin='5'):
         paths = []
@@ -105,8 +128,12 @@ class VerdictTests(OwnerWorkspace):
             paths[-1].write_text(json.dumps(report), encoding='utf-8')
         return self.command('verdict', *map(str, paths), '--max-word-rise', margin, '--no-dictionary')
 
+    def verdicts(self):
+        return [self.written(path.name) for path in (self.folder / 'owner' / 'reports').glob('accuracy_guard*.json')]
+
     def rows(self):
-        return self.written('accuracy_guard.json')['languages']
+        [written] = self.verdicts()
+        return written['languages']
 
     def test_a_replay_of_the_owner_corpus_gets_a_verdict_per_language_against_its_control(self):
         self.collect('one', None, 'We did not go home.')
@@ -130,7 +157,7 @@ class VerdictTests(OwnerWorkspace):
         self.assertEqual([(row['language'], row['admissible'], row['reference_transcripts'],
                            row['without_reference_transcript']) for row in self.rows()],
                          [('de', None, 0, 0), ('en', 'yes', 1, 1)])
-        self.assertEqual(self.written('accuracy_guard.json')['without_language'], 1)
+        self.assertEqual(self.verdicts()[0]['without_language'], 1)
         self.assertIn('de: no verdict, 0 Reference transcripts used', output)
 
     def test_a_replay_that_does_not_cover_the_owner_corpus_gets_no_verdict(self):
@@ -162,6 +189,67 @@ class VerdictTests(OwnerWorkspace):
         path.write_text(json.dumps(replay), encoding='utf-8')
         self.assert_writes_stay_in_the_corpus(lambda: self.assertEqual(self.command(
             'verdict', str(path), str(path), '--max-word-rise', '5', '--no-dictionary')[0], 0))
+
+    def test_the_stated_margin_decides_how_many_more_word_errors_pass(self):
+        self.collect('one', 'x', 'All clear now.')
+        control, run = replayed(one='all clear cow'), replayed(one='all deer cow')
+        for margin, expected in (('0', 'no'), ('100', 'yes')):
+            with self.subTest(margin):
+                self.assertEqual(self.verdict(run, control, margin)[0], 0)
+                [written] = [report for report in self.verdicts() if report['max_word_rise'] == float(margin)]
+                self.assertEqual(written['languages'][1]['admissible'], expected)
+
+    def test_a_verdict_names_its_run_and_control_and_leaves_that_of_another_run_alone(self):
+        self.collect('one', 'x', 'All clear.')
+        control, run = replayed(one='all clear'), replayed(one='all deer')
+        self.assertEqual(self.verdict(control, control)[0], 0)
+        [first] = self.verdicts()
+        status, output = self.verdict(run, control)
+        self.assertEqual(status, 0, output)
+        [second] = [report for report in self.verdicts() if report != first]
+        self.assertEqual((second['control_sha256'], second['max_word_rise']), (first['control_sha256'], 5.0))
+        self.assertEqual(first['run_sha256'], first['control_sha256'])
+        self.assertNotEqual(second['run_sha256'], first['run_sha256'])
+        self.assertIn(f"accuracy_guard-{second['run_sha256'][:12]}", output)
+        self.assertEqual(self.verdict(run, control)[0], 0)
+        self.assertEqual(len(self.verdicts()), 2)
+
+    def test_a_replay_with_public_clips_is_refused(self):
+        self.collect('one', 'x', 'All clear.')
+        clips = dict(replayed(one='all clear'), guard=[{'id': 'c', 'lang': 'en', 'text': 'public words'}])
+        for run, control in ((clips, replayed(one='all clear')), (replayed(one='all clear'), clips)):
+            status, output = self.verdict(run, control)
+            self.assertEqual(status, 1, output)
+            self.assertIn('public clips', output)
+
+
+class OwnerCorpusReplayVerdictTests(OwnerWorkspace, ReplayWorkspace):
+    verdict = VerdictTests.verdict
+    verdicts = VerdictTests.verdicts
+    rows = VerdictTests.rows
+
+    def replay(self, name):
+        out = self.folder / name
+        status, output = self.decode(out, '--owner-corpus')
+        self.assertEqual(status, None, output)
+        return json.loads(out.read_text(encoding='utf-8'))
+
+    def test_a_replay_of_the_owner_corpus_gets_its_verdict(self):
+        self.collect('one', 'x', 'All clear.')
+        status, output = self.verdict(self.replay('run.json'), self.replay('control.json'))
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.rows()[1]['admissible'], 'yes')
+
+    def test_a_replay_of_other_audio_under_the_same_name_is_refused(self):
+        self.collect('one', 'x', 'All clear.')
+        whole = self.replay('control.json')
+        other = dict(whole, takes=[dict(whole['takes'][0], audioSha256=hashlib.sha256(wav_bytes(1.0)).hexdigest())])
+        unnamed = dict(whole, takes=[{key: value for key, value in whole['takes'][0].items() if key != 'audioSha256'}])
+        for run, control in ((other, whole), (whole, other), (unnamed, whole)):
+            status, output = self.verdict(run, control)
+            self.assertEqual(status, 1, output)
+            self.assertIn('audio', output)
+            self.assertFalse((self.folder / 'owner' / 'reports').exists())
 
 
 class HelpTests(unittest.TestCase):

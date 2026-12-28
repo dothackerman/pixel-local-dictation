@@ -127,10 +127,14 @@ def _spelled(text, lang):
     return [UNITS.get(w, w) for w in words]
 
 
+def without_fillers(words, lang):
+    return [w for w in words if not FILLERS[lang].fullmatch(w)]
+
+
 def normalise(text, lang, drop_fillers=False):
     words = _spelled(text, lang)
     if drop_fillers:
-        words = [w for w in words if not FILLERS[lang].fullmatch(w)]
+        words = without_fillers(words, lang)
     if lang == "en":
         words = _english_numbers(words)
     else:
@@ -165,10 +169,6 @@ def _keeping_decimals(text, words_of):
     text = re.sub(r'\b\d+[.,]\d+\b', decimal, text)
     text = re.sub(r'([£€])\s*(zzdecimalz*q)', lambda m: m[2] + ' ' + CURRENCY[m[1]], text)
     return [protected.get(word, word) for word in words_of(text)]
-
-
-def without_fillers(text, language):
-    return re.sub(rf"(?<![\w'’-])(?:{FILLERS[language].pattern})(?![\w'’-])", '', text, flags=re.IGNORECASE)
 
 
 def spelled_words(text, language):
