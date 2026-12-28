@@ -10,6 +10,7 @@ class LocalModel:
     environment: str
     files: tuple[str, ...]
     load: Callable[[Path], object]
+    detects_language: bool = False
 
 
 def load_speech_model(folder):

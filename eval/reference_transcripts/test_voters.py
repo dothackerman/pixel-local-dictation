@@ -101,7 +101,7 @@ class ConfigTests(VoterSlotWorkspace):
 
     def test_help_names_the_voter_slots_their_fallbacks_and_the_config(self):
         result = subprocess.run([sys.executable, vote.__file__, '--help'], capture_output=True, text=True,
-                                env={**os.environ, 'COLUMNS': '1000'})
+                                env={**os.environ, 'COLUMNS': '10000'})
         text = ' '.join(result.stdout.split())
         for stated in ('mistral (mistralai/voxtral-small-transcribe-3-1, falling back to voxtral-mini or whisper)',
                        'cohere (cohere-transcribe-2.0, no fallback)', 'qwen (Qwen3-ASR-1.7B, no fallback)',

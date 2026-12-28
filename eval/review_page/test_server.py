@@ -10,8 +10,9 @@ from datetime import datetime
 from unittest import mock
 
 from owner_corpus.test_store import recorded_writes, wav_bytes
-from reference_transcripts.test_run import captured
-from reference_transcripts.test_vote import FIRST
+from reference_transcripts import run, vote
+from reference_transcripts.test_run import HALVES, DetectingModel, captured
+from reference_transcripts.test_vote import FIRST, untimed
 from review_page import server
 from review_page.test_page import PageWorkspace
 
@@ -49,6 +50,20 @@ class ServerWorkspace(PageWorkspace):
     def disputed(self, *names, said='Open the blue door.', third='open the new door'):
         for name in names:
             self.said(name, said, third=third)
+
+
+class FoundLanguagePageTests(ServerWorkspace):
+    def test_a_take_with_a_found_language_is_shown_in_it_and_says_it_was_found(self):
+        self.add_takes('one', record=None)
+        finder = DetectingModel('de', untimed('alles klar'), [])
+        finder.name = FIRST
+        run.run_corpus(self.corpus, lambda pcm: HALVES, finder)
+        vote.vote_corpus(self.corpus)
+        page = self.page('/take/one')
+        self.assertIn('lang="de"', page.split('class="transcript"')[1][:20])
+        self.assertIn('language-found', page)
+        self.assertEqual(self.submit('/take/one'), '/stats')
+        self.assertEqual(self.corpus.take('one').state.reference_transcript, 'alles klar')
 
 
 class TakePageTests(ServerWorkspace):

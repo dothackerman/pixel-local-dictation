@@ -16,11 +16,18 @@ from reference_transcripts.segment import Segment, Word
 REPOSITORY = Path(__file__).resolve().parents[2]
 MODELS = REPOSITORY / 'models'
 UNDETECTED = 'undetected'
+DETECTORS = ' or '.join(option for option, local in voters.LOCAL_MODELS.items() if local.detects_language)
 FALLBACK = next(option for option, local in voters.LOCAL_MODELS.items() if local.name == voters.HOSTED.fallbacks[0])
 DESCRIPTION = ('The reference run cuts every Collected take of corpus/owner/ once into speech segments and '
                'transcribes them with one local Reference model, in the language of its Take record. Takes that model '
-               'has already done are skipped. A model that can detect the spoken language also reports it, heard on '
-               'the longest segment of each take; a detection that fails or cannot say queues the take in the vote. '
+               'has already done are skipped. A take whose Take record names no language waits until a model that can '
+               f'detect it (--model {DETECTORS}) has heard its longest segment: what it heard is kept beside the take, '
+               'the Take record stays as pulled, and every model, the hosted one included, then runs the take in that '
+               'language. A take in which neither German nor English is heard is left out (--ask-again asks once '
+               'more). The hosted model never detects. '
+               'On a take whose Take record names its language, a model that can detect the spoken language also '
+               'reports it, heard on the longest segment; a detection that fails or cannot say queues the take in the '
+               'vote. '
                'Start it with the Python of the environment of that model (see --model). With --openrouter the same '
                'segments also go to the hosted Reference model: that audio goes to OpenRouter (US address), then '
                'Mistral. If the hosted model cannot be reached (no connection, a read timeout or a 5xx answer) or '
@@ -35,12 +42,21 @@ EXIT_STATUS = ('Exit status: 0 no take failed, skipped takes and an unreachable 
                'unreachable and the fallback could not be loaded; 2 wrong usage.')
 
 
+ASK_AGAIN_HELP = ('forget what was heard in the named takes, or without a name in every take left out because no '
+                  f'{" or ".join(store.LANGUAGES)} was heard, so that a detecting model is asked again, in this run if '
+                  '--model names one. Use it when a take you spoke in one of those languages was left out; the same '
+                  'model on the same audio is likely to answer the same, so it mostly helps after the model changed. '
+                  'A language the Take record names and a take already transcribed are not touched.')
+
+
 @dataclass(frozen=True)
 class Summary:
     transcribed: int
     done: int
     skipped: tuple[str, ...]
     failed: tuple[tuple[str, str], ...]
+    not_found: tuple[tuple[str, str], ...] = ()
+    waiting: tuple[str, ...] = ()
     unwanted: tuple[str, ...] = ()
     unreached: tuple[str, ...] = ()
     outage: str | None = None
@@ -64,16 +80,24 @@ class LocalMeter:
         self.heard += len(audio) / 2 / store.RATE
         return words
 
-    def detected_language(self, audio):
-        if (detect := getattr(self.model, 'detect_language', None)) is None:
-            return None
+    @property
+    def detects(self):
+        return getattr(self.model, 'detects_language', False)
+
+    def find_language(self, audio):
         started = self.clock()
         try:
-            language = detect(audio)
+            return self.model.detect_language(audio) or UNDETECTED
+        finally:
+            self.spent += self.clock() - started
+
+    def detected_language(self, audio):
+        if not self.detects:
+            return None
+        try:
+            return self.find_language(audio)
         except Exception:
-            language = None
-        self.spent += self.clock() - started
-        return language or UNDETECTED
+            return UNDETECTED
 
     def speed(self):
         return {'run_seconds': self.spent, 'audio_seconds': self.heard}
@@ -83,6 +107,8 @@ class LocalMeter:
 
 
 class HostedMeter:
+    detects = False
+
     def __init__(self, model, clock):
         self.model = model
         self.sent_before = model.usage.mark()
@@ -118,13 +144,12 @@ def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
     chosen = voters.configured(corpus.root.parent)
 
     def transcribe(take):
-        if settled := _settled(chosen, model.name, take):
-            return settled
         metered = meter(model, clock)
+        if settled := _settled(chosen, model.name, take, detects=metered.detects):
+            return settled
         if not (metered.outage or metered.refusal):
             try:
-                _run_take(corpus, take, segmenter, metered, take.language)
-                return 'transcribed'
+                return _run_take(corpus, take, segmenter, metered)
             except Exception:
                 if not metered.outage:
                     raise
@@ -135,22 +160,32 @@ def run_corpus(corpus, segmenter, model, clock=time.perf_counter):
     def ended(as_outcome):
         return tuple(take_id for take_id, outcome in outcomes.items() if outcome == as_outcome)
 
-    return Summary(counts['transcribed'], counts['done'], ended('skipped'), failed, ended('unwanted'),
-                   ended('unreached'), meter(model, clock).outage, meter(model, clock).refusal)
+    not_found = tuple((take_id, corpus.take(take_id).state.heard_language) for take_id in ended('not-found'))
+    return Summary(counts['transcribed'], counts['done'], ended('skipped'), failed, not_found, ended('waiting'),
+                   ended('unwanted'), ended('unreached'), meter(model, clock).outage, meter(model, clock).refusal)
 
 
-def _settled(chosen, name, take):
+def _settled(chosen, name, take, *, detects):
     outputs = take.state.model_outputs
     if name in outputs:
         return 'done'
-    if take.language is None:
+    language_state = take.language_state
+    if language_state == store.LanguageState.NOT_FOUND:
+        return 'not-found'
+    if language_state == store.LanguageState.NAMED_OTHER:
         return 'skipped'
+    if language_state == store.LanguageState.UNHEARD and not detects:
+        return 'waiting'
     if voters.is_fallback(name) and not voters.would_vote_with(chosen, name, outputs):
         return 'unwanted'
     return None
 
 
-def _run_take(corpus, take, segmenter, meter, language):
+def _longest(segments, pcm):
+    return max(segments, key=lambda segment: segment.end - segment.start).audio(pcm)
+
+
+def _run_take(corpus, take, segmenter, meter):
     with wave.open(str(take.audio)) as audio:
         pcm = audio.readframes(audio.getnframes())
     if take.state.segments is None:
@@ -158,6 +193,13 @@ def _run_take(corpus, take, segmenter, meter, language):
         corpus.save_segments(take.id, [segment.stored() for segment in segments])
     else:
         segments = [Segment.restore(stored) for stored in take.state.segments]
+    if take.language_state == store.LanguageState.UNHEARD:
+        heard = meter.find_language(_longest(segments, pcm)) if segments else UNDETECTED
+        corpus.save_heard_language(take.id, heard)
+        take = corpus.take(take.id)
+        if take.language is None:
+            return 'not-found'
+    language = take.language
     raw, normalised = [], []
     try:
         for number, segment in enumerate(segments):
@@ -165,14 +207,14 @@ def _run_take(corpus, take, segmenter, meter, language):
             raw += [{**asdict(word), 'segment': number} for word in words]
             normalised += [{**asdict(word), 'segment': number} for word in _normalised(words, language)]
         reported = None
-        if segments:
-            longest = max(segments, key=lambda segment: segment.end - segment.start)
-            reported = meter.detected_language(longest.audio(pcm))
+        if segments and take.language_state == store.LanguageState.NAMED:
+            reported = meter.detected_language(_longest(segments, pcm))
     finally:
         meter.save_cost(corpus, take.id)
     corpus.save_model_output(take.id, meter.model.name,
                              {'language': language, 'raw': raw, 'normalised': normalised, **meter.speed()},
                              reported_language=reported)
+    return 'transcribed'
 
 
 def _scored_words(words, language):
@@ -209,6 +251,7 @@ def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=openrouter.open
                         help='folder with silero_vad.onnx and the model folders (default: models/ of this checkout)')
     parser.add_argument('--openrouter', action='store_true', help=openrouter.HELP)
     parser.add_argument('--mistral', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--ask-again', nargs='*', metavar='TAKE', help=ASK_AGAIN_HELP)
     args = parser.parse_args(argv)
     if args.mistral:
         parser.error(openrouter.FORMER_FLAG)
@@ -224,6 +267,8 @@ def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=openrouter.open
             print(f'The local model {args.model} cannot be loaded: {error}')
             segmenter, local = load(None, args.models)
             status = 1
+        if args.ask_again is not None:
+            _forget_heard(store.OwnerCorpus(corpus), args.ask_again)
         if local:
             status |= _report(local.name, run_corpus(store.OwnerCorpus(corpus), segmenter, local))
         del local
@@ -236,7 +281,7 @@ def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=openrouter.open
                 print(f'{why}: no further calls in this run. '
                       f'Takes left without its output: {len(summary.failed) + len(summary.unreached)}.')
                 status |= _fill_hosted_voter_slot(store.OwnerCorpus(corpus), chosen, args.models, load)
-    except (FileNotFoundError, ImportError, openrouter.Refused, voters.Refused) as error:
+    except (FileNotFoundError, ImportError, openrouter.Refused, voters.Refused, store.CorpusError) as error:
         print(f'The reference run failed: {error}', file=sys.stderr)
         return 1
     except (OSError, ValueError, KeyError, TypeError):
@@ -247,10 +292,21 @@ def main(argv=None, corpus=store.CORPUS, load=_load, open_hosted=openrouter.open
     return status
 
 
+def _forget_heard(corpus, named):
+    if unknown := sorted(set(named) - set(corpus.take_ids())):
+        raise store.CorpusError(', '.join(unknown) + ': not a take of the Owner corpus')
+    asked = sorted(set(named)) or [take.id for take in corpus.takes()
+                                   if take.language_state == store.LanguageState.NOT_FOUND]
+    forgotten = [take_id for take_id in asked if corpus.forget_heard_language(take_id)]
+    print(f'Forgot what was heard in {_listed(forgotten)}.' if forgotten else 'No take has anything heard to forget.')
+    if kept := [take_id for take_id in asked if take_id not in forgotten]:
+        print(f'Left as they are, nothing heard to forget or already transcribed: {_listed(kept)}.')
+
+
 def _fill_hosted_voter_slot(corpus, chosen, models, load):
     name = chosen.get(voters.HOSTED.key, voters.LOCAL_MODELS[FALLBACK].name)
     option, fallback = next((option, local) for option, local in voters.LOCAL_MODELS.items() if local.name == name)
-    outcomes, _, _ = batch.each_take(corpus, lambda take: _settled(chosen, name, take) is None)
+    outcomes, _, _ = batch.each_take(corpus, lambda take: _settled(chosen, name, take, detects=False) is None)
     if not any(outcomes.values()):
         print(f'No take is left for {name} to fill in.')
         return 0
@@ -268,13 +324,25 @@ def _fill_hosted_voter_slot(corpus, chosen, models, load):
     return _report(model.name, run_corpus(corpus, segmenter, model))
 
 
+def _listed(items):
+    return f'{len(items)} ({", ".join(items)})'
+
+
 def _report(name, summary):
     print(f'The reference run with {name}: {summary.transcribed} transcribed, {summary.done} already done, '
-          f'{len(summary.skipped)} skipped, {len(summary.failed)} failed.')
+          f'{len(summary.skipped) + len(summary.not_found) + len(summary.waiting)} skipped, '
+          f'{len(summary.failed)} failed.')
     if summary.unwanted:
         print(f'Not transcribed, {name} would not vote on them: {len(summary.unwanted)}.')
+    languages = ' or '.join(store.LANGUAGES)
     if summary.skipped:
-        print(f'Skipped, no Take record with language {" or ".join(store.LANGUAGES)}: {", ".join(summary.skipped)}')
+        print(f'Skipped, its Take record names another language than {languages}: {_listed(summary.skipped)}')
+    if summary.not_found:
+        heard = [f'{take_id}: {answer}' for take_id, answer in summary.not_found]
+        print(f'Skipped, heard no {languages}: {_listed(heard)}')
+    if summary.waiting:
+        print(f'Skipped, waiting for a model that can tell the language: {_listed(summary.waiting)}. '
+              f'Run with --model {DETECTORS} first, then this command again.')
     return batch.report_failures(summary.failed)
 
 

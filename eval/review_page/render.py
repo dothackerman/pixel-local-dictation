@@ -135,8 +135,11 @@ def _row(batch, target):
 
 def _rate(batch):
     share = f' ({batch.needed_owner / batch.voted:.0%})'.replace('%', ' %') if batch.voted else ''
-    unvoted = batch.takes - batch.voted
-    return f'{batch.needed_owner} of {batch.voted}{share}' + (f', {unvoted} not voted yet' if unvoted else '')
+    apart = ((batch.takes - batch.voted - batch.waiting - batch.left_out, 'not voted yet'),
+             (batch.waiting, 'waiting for a model to hear the language'),
+             (batch.left_out, 'left out for their language'))
+    others = ''.join(f', {count} {why}' for count, why in apart if count)
+    return f'{batch.needed_owner} of {batch.voted}{share}{others}'
 
 
 def _spot_check(batch):

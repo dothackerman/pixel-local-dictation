@@ -19,7 +19,8 @@ from unittest import mock
 from owner_corpus.test_store import Workspace, recorded_writes
 from reference_transcripts import openrouter, run
 from reference_transcripts.segment import Segment, Word
-from reference_transcripts.test_run import HALVES, CorpusWorkspace, ReplayModel, captured, run_main, unused_segmenter
+from reference_transcripts.test_run import (HALVES, CorpusWorkspace, DetectingModel, ReplayModel, captured, run_main,
+                                            unused_segmenter)
 
 CONFIG = {'prompt_logging_off': True, 'input_use_off': True}
 KEY = 'made-up-key-0123'
@@ -519,6 +520,17 @@ class RunTests(CorpusWorkspace):
         send = Transport()
         summary = run.run_corpus(self.corpus, lambda pcm: [], self.open(send))
         self.assertEqual((send.requests, summary.transcribed, summary.failed), ([], 1, ()))
+
+    def test_no_audio_is_sent_to_find_a_language_and_a_found_one_is_sent_along(self):
+        self.add_takes('unnamed', record=None)
+        send = Transport(reply(), reply())
+        waited = run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(send))
+        self.assertEqual((waited.waiting, len(send.requests)), (('unnamed',), 2))
+        local = DetectingModel('en', [], [], [], [])
+        run.run_corpus(self.corpus, lambda pcm: HALVES, local)
+        send = Transport(reply(), reply())
+        run.run_corpus(self.corpus, unused_segmenter, self.open(send))
+        self.assertEqual([json.loads(body)['language'] for _, _, body in send.requests], ['en', 'en'])
 
     def test_a_rerun_sends_nothing_again(self):
         run.run_corpus(self.corpus, lambda pcm: HALVES, self.open(Transport(reply(), reply())))

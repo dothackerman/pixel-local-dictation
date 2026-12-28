@@ -18,6 +18,7 @@ DETECTION_TOKENS = 4
 
 class Qwen:
     name = MODEL
+    detects_language = True
 
     def __init__(self, model, array):
         self.model = model
@@ -54,7 +55,7 @@ def load(models):
 
 LOCAL = LocalModel(name=MODEL, lineage='qwen', environment='models/qwen-venv',
                    files=(*(f'{MODEL}/{name}' for name in MODEL_FILES), *(f'{ALIGNER}/{name}' for name in ALIGNER_FILES)),
-                   load=load)
+                   load=load, detects_language=Qwen.detects_language)
 
 
 def _form(word):

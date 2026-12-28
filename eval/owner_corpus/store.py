@@ -23,6 +23,14 @@ DESCRIPTION = ('Owner corpus store. add verifies one batch folder (Collected tak
 EXIT_STATUS = 'Exit status: 0 batch verified and indexed; 1 batch refused or a file error; 2 wrong usage.'
 
 
+class LanguageState(StrEnum):
+    NAMED = 'named'
+    NAMED_OTHER = 'named-other'
+    FOUND = 'found'
+    NOT_FOUND = 'not-found'
+    UNHEARD = 'unheard'
+
+
 class DecisionKind(StrEnum):
     REVIEW = 'review'
     SPOT_CHECK = 'spot-check'
@@ -49,6 +57,7 @@ class TakeState:
     hosted_costs: list = field(default_factory=list)
     owner_reviews: list = field(default_factory=list)
     voters: list | None = None
+    heard_language: str | None = None
 
     def encode(self):
         return _encode(asdict(self))
@@ -71,8 +80,20 @@ class CollectedTake:
 
     @property
     def language(self):
-        language = (self.take_record or {}).get('language')
+        language = self._named_language or self.state.heard_language
         return language if language in LANGUAGES else None
+
+    @property
+    def language_state(self):
+        if self._named_language:
+            return LanguageState.NAMED if self.language else LanguageState.NAMED_OTHER
+        if self.state.heard_language is None:
+            return LanguageState.UNHEARD
+        return LanguageState.FOUND if self.language else LanguageState.NOT_FOUND
+
+    @property
+    def _named_language(self):
+        return (self.take_record or {}).get('language')
 
     def required_language(self):
         if self.language is None:
@@ -80,8 +101,16 @@ class CollectedTake:
         return self.language
 
     @property
+    def audio_sha256(self):
+        return _digest(self.audio.read_bytes())
+
+    @property
+    def settled(self):
+        return self.state.reference_transcript is not None
+
+    @property
     def in_review_queue(self):
-        return self.state.review is not None and self.state.reference_transcript is None
+        return self.state.review is not None and not self.settled
 
 
 @dataclass(frozen=True)
@@ -241,6 +270,11 @@ class OwnerCorpus:
         return [json.loads(line) for name, known in sorted(self._index()['take_records'].items())
                 for line in (self.root / 'records' / name).read_bytes()[:known['bytes']].splitlines()]
 
+    def save_report(self, name, report):
+        path = self.root / 'reports' / name
+        self._store(path, _encode(report))
+        return path
+
     def save_hosted_run_cost(self, run_id, cost):
         self._store(self.root / 'hosted_runs' / f'{run_id}.json', _encode(cost))
 
@@ -259,6 +293,20 @@ class OwnerCorpus:
         if reported_language is not None:
             output = {**output, 'reported_language': reported_language}
         self._change(take_id, lambda state: replace(state, model_outputs={**state.model_outputs, model: output}))
+
+    def save_heard_language(self, take_id, heard):
+        with self.locked():
+            if self.take(take_id).language_state != LanguageState.UNHEARD:
+                raise CorpusError(take_id + ': has a named language or was heard already')
+            self._change(take_id, lambda state: replace(state, heard_language=heard))
+
+    def forget_heard_language(self, take_id):
+        with self.locked():
+            _, state = self._state(take_id)
+            if state.heard_language is None or state.model_outputs:
+                return False
+            self._change(take_id, lambda state: replace(state, heard_language=None))
+            return True
 
     def accept_reference_transcript(self, take_id, text, voters=None):
         if not isinstance(text, str):

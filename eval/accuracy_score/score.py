@@ -78,8 +78,8 @@ def listed_words(dictionary, language):
     return listed
 
 
-def score_text(reference, hypothesis, language, dictionary=()):
-    r, h = transcript_words(reference, language), transcript_words(hypothesis, language)
+def score_text(reference, hypothesis, language, dictionary=(), *, drop_fillers=False):
+    r, h = (transcript_words(text, language, drop_fillers) for text in (reference, hypothesis))
     alignment = align(r, h)
     listed = listed_words(dictionary, language)
     strict = listed - STOP_WORDS
@@ -88,7 +88,7 @@ def score_text(reference, hypothesis, language, dictionary=()):
                   dictionary_insertions=0, dictionary_substitutions=0,
                   strict_listed_errors=0, strict_dictionary_insertions=0,
                   strict_dictionary_substitutions=0, alignment=alignment)
-    changes = meaning.changes(reference, hypothesis, language, listed)
+    changes = meaning.changes(reference, hypothesis, language, listed, drop_fillers)
     result.update(negation_errors=len(changes.negations), number_value_errors=len(changes.numbers),
                   name_errors=len(changes.names), meaning_changing_errors=len(set().union(*changes)))
     for row in alignment:
@@ -147,7 +147,7 @@ COUNTS = ('errors', 'words', 'listed_errors', 'number_format_errors', 'other_err
           'meaning_changing_errors', 'negation_errors', 'number_value_errors', 'name_errors')
 
 
-def _digest(value):
+def digest(value):
     import hashlib
     import json
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
@@ -206,9 +206,9 @@ def score_report(report, references, dictionary=(), *, run_id, control=None, con
         if set(_runs(control, references)) != set(runs):
             raise ValueError('control take/feed coverage differs')
     dictionary = tuple(dictionary)
-    common = dict(revision=REVISION, run_id=run_id, report_sha256=_digest(report),
-                  references_sha256=_digest(references), dictionary_sha256=_digest(dictionary),
-                  control_run_id=control_run_id or '', control_sha256=_digest(control) if control else '')
+    common = dict(revision=REVISION, run_id=run_id, report_sha256=digest(report),
+                  references_sha256=digest(references), dictionary_sha256=digest(dictionary),
+                  control_run_id=control_run_id or '', control_sha256=digest(control) if control else '')
     totals = {}
     for (name, feed), text in runs.items():
         language, reference = references[name]
@@ -267,7 +267,8 @@ def score_guard_report(report, references, dictionary=(), control=None):
     return [totals[key] for key in sorted(totals)]
 
 
-def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_word_rise, clip_references=None):
+def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_word_rise, clip_references=None,
+                           drop_fillers=False):
     margin(max_word_rise)
     dictionary = tuple(dictionary)
     clip_references = clip_references or {}
@@ -284,7 +285,7 @@ def accuracy_guard_verdict(report, control, references, dictionary=(), *, max_wo
     def count(language, reference, text, control_text):
         counts = Counter()
         for prefix, hypothesis in (('', text), ('control_', control_text)):
-            scored = score_text(reference, hypothesis, language, dictionary)
+            scored = score_text(reference, hypothesis, language, dictionary, drop_fillers=drop_fillers)
             for field in ('errors', 'meaning_changing_errors'):
                 counts[prefix + field] += scored[field]
         return language, counts
