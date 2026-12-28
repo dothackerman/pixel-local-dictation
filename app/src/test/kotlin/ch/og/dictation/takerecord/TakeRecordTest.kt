@@ -89,6 +89,7 @@ class TakeRecordTest {
             step("text prepared") { finish() }
         }
         assertOneRecord("cancel", inserted = false)
+        assertEquals(JSONObject.NULL, records().single().get("take.undecoded_audio.duration"))
     }
 
     @Test fun aTakeInterruptedInTheStopWaitKeepsItsStop() {

@@ -55,7 +55,7 @@ Each take, cancelled and discarded ones included, leaves one **Take record**: a 
 - audio length, and the number and lengths of the pauses the voice detector found (seconds);
 - language, `de` or `en`, only when the transcript holds at least two different common words of one and none of the other, else null; a discarded take has none;
 - the target app’s package name, or `private` for password and no-personalized-learning fields;
-- Stop wait, and the audio still undecoded at Stop (seconds);
+- Stop wait, and the audio still undecoded at Stop, audio captured after Stop included (seconds);
 - outcome: `stop` (Stop was pressed), `discard` (Discard take) or `cancel` (ended with neither, for example because the phone locked);
 - whether the text was inserted, and the configuration the take ran on (the recognizer label described below).
 
