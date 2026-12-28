@@ -13,11 +13,11 @@ app/assets/export-fp32.sh
 mkdir models/parakeet-v3-matmul8 && models/export/venv/bin/python eval/stop_wait_sweep/quant_variant.py models/parakeet-v3-fp32 models/parakeet-v3-matmul8 MatMul
 ln -f models/parakeet-v3-fp32/{decoder.onnx,joiner.onnx,tokens.txt} models/parakeet-v3-matmul8/
 app/assets/fetch-assets.sh
-app/set-signing-password.sh
+tools/signing/set-signing-password.sh
 ANDROID_HOME=~/Android/Sdk ./gradlew :app:assembleRelease
 ```
 
-[assets.lock](app/assets.lock) pins downloaded assets and the built encoder checksum. The signing script requires the release keystore at `~/.keys/pixel-dictation/release.jks`, alias `dictation`, and writes its password to gitignored `local.properties`. The selected FP32 baseline requires additional local model and dictionary provisioning; building the APK alone does not reproduce the installed baseline.
+[assets.lock](app/assets.lock) pins downloaded assets and the built encoder checksum. The signing script requires the release keystore at `~/.keys/pixel-dictation/release.jks`, alias `dictation`, and writes its password to gitignored `local.properties`. To change that password, after it was exposed for instance, run `tools/signing/rotate_signing_password.py` in a terminal: the certificate stays the same, and the old keystore stays beside the new one, still opening with the old password, until you delete it. The selected FP32 baseline requires additional local model and dictionary provisioning; building the APK alone does not reproduce the installed baseline.
 
 ## Use
 

@@ -12,6 +12,7 @@ corpus/
 build/
 .gradle/
 local.properties
+local.properties.*
 .idea/
 *.iml
 .kotlin/

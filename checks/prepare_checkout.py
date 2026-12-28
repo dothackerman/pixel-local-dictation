@@ -22,7 +22,7 @@ GRADLE_HOME = Path('.gradle/home')
 SHARED = Path('.gradle/ro-dep-cache')
 UNLOCKED = shutil.ignore_patterns('*.lock', '*.lck', 'gc.properties')
 INPUTS = {
-    'local.properties': 'app/set-signing-password.sh',
+    'local.properties': 'tools/signing/set-signing-password.sh',
     'app/libs': 'app/assets/fetch-assets.sh',
     'app/src/main/assets': 'app/assets/fetch-assets.sh',
 }
